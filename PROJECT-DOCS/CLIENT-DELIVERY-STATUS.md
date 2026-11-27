@@ -45,8 +45,15 @@ including stale company, parent linkage, totals, payloads and database defaults.
 Valid provider first-linkage remains supported. It also adds 22 journal regressions
 and persistence guards for forged posted creation or eventless promotion. Direct SQL
 posting, mutable HMRC parent history and missing statutory schema remain open.
-Vendor-credit allocation repair is underway after confirming negative applications
-can increase available credit. None of these new changes has Linux runtime evidence yet.
+Vendor-credit allocation now validates raw positive cents, locks credit/bill/vendor
+rows, checks persisted accounting roles and derives balances from actual applications.
+It preserves the persisted total and vendor during stale saves, prohibits foreign
+header links, and displays application history read-only. Two PostgreSQL scenarios
+will require observed contention and one successful allocation with the other
+rejected for insufficient remaining balance. The restore proof expands to twelve
+tables while preserving earlier ledger fixtures. None of these new changes has
+Linux runtime evidence yet. Native AP/GL reconciliation, coordination with payment
+paths, direct SQL and parent cascades remain separate open controls.
 
 Phase B/C remain open: complete native accounting and authoritative subledger,
 inventory/report reconciliation, every canonical acceptance scenario and meaningful

@@ -160,6 +160,11 @@ class VendorCreditResource extends Resource
                     ->schema([
                         Repeater::make('applications')
                             ->relationship()
+                            ->disabled()
+                            ->dehydrated(false)
+                            ->addable(false)
+                            ->deletable(false)
+                            ->reorderable(false)
                             ->schema([
                                 Select::make('bill_id')
                                     ->relationship('bill', 'bill_number')
@@ -262,11 +267,15 @@ class VendorCreditResource extends Resource
                     ->form([
                         Select::make('bill_id')
                             ->label('Bill')
-                            ->relationship('bill', 'bill_number')
+                            ->relationship('bill', 'bill_number', modifyQueryUsing: fn ($query, $record) => $query
+                                ->where('team_id', $record->team_id)->where('vendor_id', $record->vendor_id)
+                                ->whereNotIn('status', ['draft', 'void', 'paid'])->where('payment_status', '!=', 'paid'))
                             ->required()
                             ->searchable(),
                         TextInput::make('amount')
                             ->numeric()
+                            ->minValue('0.01')
+                            ->rules(['regex:/\A(?:0|[1-9][0-9]{0,12})(?:\.[0-9]{1,2})?\z/'])
                             ->required()
                             ->prefix('$')
                             ->maxValue(fn ($record) => $record->amount_remaining),

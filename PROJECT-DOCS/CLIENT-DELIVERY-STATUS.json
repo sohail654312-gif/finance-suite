@@ -63,7 +63,7 @@
         "tests/Feature/FinancialTaxModelBoundaryTest.php",
         "tests/Feature/HmrcBoundaryCoverageTest.php"
       ],
-      "evidence": "Portable PHP syntax and targeted formatting pass; Linux runtime pending",
+      "evidence": "138 new cases added; source review, portable PHP syntax and targeted Pint pass; Linux runtime pending",
       "security_classification": "financial history integrity",
       "external_dependency": null,
       "owner_action": null
@@ -102,11 +102,18 @@
     {
       "id": "P0-VENDOR-CREDIT-ALLOCATION",
       "requirement": "Exact positive vendor-credit allocation bounded by owned persisted unpaid balances",
-      "status": "IN_PROGRESS",
-      "existing": "Confirmed negative applications increase remaining credit; relationship repeater bypasses header recalculation",
-      "remaining": "Implement atomic allocation, immutable applications, derived aggregate values and scoped read-only history; prove regression boundaries",
-      "changed_files": [],
-      "evidence": "Read-only source audit; implementation underway",
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "existing": "Raw positive cents, exact balances, transaction locks, same-team vendor/bill links, persisted actor authority, immutable model application writes, read-only history and derived header aggregates implemented",
+      "remaining": "Execute focused/full suites and two real PostgreSQL contention scenarios; native AP/GL reconciliation, coordination with bill payment paths, raw SQL and parent cascades remain separate open controls",
+      "changed_files": [
+        "app/Models/VendorCredit.php",
+        "app/Models/VendorCreditApplication.php",
+        "app/Filament/App/Resources/VendorCredits/VendorCreditResource.php",
+        "tests/Feature/VendorCreditApplicationBoundaryTest.php",
+        "tests/Postgres/VendorCreditAllocationConcurrencyTest.php",
+        ".github/workflows/release-remediation.yml"
+      ],
+      "evidence": "Source review, portable PHP syntax, targeted Pint and workflow actionlint pass; Linux runtime pending",
       "security_classification": "payable allocation integrity",
       "external_dependency": null,
       "owner_action": null

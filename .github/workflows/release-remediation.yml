@@ -66,11 +66,15 @@ jobs:
           vendor/bin/pint --test app/Models/Invoice.php app/Services/InvoicePostingService.php
           app/Services/PaymentPostingService.php tests/Feature/SubledgerPostingBoundaryTest.php
           tests/Postgres/SubledgerPostingConcurrencyTest.php tests/Feature/BankConnectionDisconnectBoundaryTest.php
+          tests/Postgres/VendorCreditAllocationConcurrencyTest.php
           tests/Unit/DeploymentContractTest.php
           tests/Feature/PostingReversal/RecomputeStatusTest.php
           tests/Feature/ReconciliationPrecisionBoundaryTest.php tests/Feature/AiAutomationTenantBoundaryTest.php
           app/Models/HmrcPayeSubmission.php app/Models/HmrcCorporationTaxSubmission.php
           app/Models/JournalEntry.php tests/Feature/LegacyJournalPostingHistoryTest.php
+          app/Models/VendorCredit.php app/Models/VendorCreditApplication.php
+          app/Filament/App/Resources/VendorCredits/VendorCreditResource.php
+          tests/Feature/VendorCreditApplicationBoundaryTest.php
           tests/Feature/FinancialTaxModelBoundaryTest.php tests/Feature/HmrcBoundaryCoverageTest.php
           modules/accounting-copilot-api/src/Http/Controllers/CopilotRequestController.php
           modules/accounting-automation-pack-api/src/Http/Controllers/AutomationRecipeController.php
@@ -120,6 +124,7 @@ jobs:
           tests/Feature/LegacyJournalPostingHistoryTest.php
           tests/Feature/LegacyJournalBalanceIntegrityTest.php tests/Feature/LegacyPostedJournalLineIntegrityTest.php
           tests/Unit/DoubleEntryAccountingTest.php
+          tests/Feature/VendorCreditApplicationBoundaryTest.php tests/Feature/HostSubledgerIntegrityTest.php
           tests/Unit/DeploymentContractTest.php
       - name: Enforce locked dependency audit
         if: always()
@@ -215,6 +220,8 @@ jobs:
 
       - name: Verify competing subledger posting requests
         run: vendor/bin/pest --compact tests/Postgres/SubledgerPostingConcurrencyTest.php
+      - name: Verify competing vendor-credit allocations
+        run: vendor/bin/pest --compact tests/Postgres/VendorCreditAllocationConcurrencyTest.php
       - name: Prove isolated PostgreSQL backup and restore
         env:
           POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
@@ -223,7 +230,7 @@ jobs:
           docker exec "$POSTGRES_CONTAINER" pg_dump -U finance_test -d finance_suite_test --format=custom > "$RUNNER_TEMP/finance-suite.dump"
           docker exec "$POSTGRES_CONTAINER" createdb -U finance_test finance_suite_restore
           docker exec -i "$POSTGRES_CONTAINER" pg_restore -U finance_test -d finance_suite_restore --exit-on-error < "$RUNNER_TEMP/finance-suite.dump"
-          for table in users teams accounts invoices payments journal_entries journal_entry_lines migrations; do
+          for table in users teams accounts invoices payments journal_entries journal_entry_lines migrations vendors bills vendor_credits vendor_credit_applications; do
             query="SELECT md5(COALESCE(string_agg(row_to_json(t)::text, '' ORDER BY row_to_json(t)::text), '')) FROM $table t"
             before=$(docker exec "$POSTGRES_CONTAINER" psql -U finance_test -d finance_suite_test -Atc "$query")
             after=$(docker exec "$POSTGRES_CONTAINER" psql -U finance_test -d finance_suite_restore -Atc "$query")
