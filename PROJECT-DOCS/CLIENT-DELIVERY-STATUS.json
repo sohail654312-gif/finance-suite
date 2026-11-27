@@ -15,8 +15,8 @@
     "postgres_passed": 8
   },
   "canonical_acceptance": [
-    "FINANCE-SUITE-V1-ACCEPTANCE.md",
-    "FINANCIAL-LIFECYCLE-EVIDENCE.md"
+    "PROJECT-DOCS/FINANCE-SUITE-V1-ACCEPTANCE.md",
+    "PROJECT-DOCS/FINANCIAL-LIFECYCLE-EVIDENCE.md"
   ],
   "release_accepted": false,
   "items": [
@@ -30,8 +30,8 @@
         "composer.lock",
         ".github/workflows/release-security-proposal.yml"
       ],
-      "source_sha": null,
-      "evidence": "Linux proposal run 45934915524 passed; artifact 15170731054 hash verified; local strict metadata and locked audit pass",
+      "source_sha": "0300d79e07268662aed25b89c454813eaf639da2",
+      "evidence": "Linux proposal artifact hash verified; exact fdd092fd strict install, audit, PHPStan, focused and PostgreSQL pass; full coverage run pending",
       "security_classification": "release blocking",
       "external_dependency": null,
       "owner_action": null
@@ -40,13 +40,13 @@
       "id": "P0-RECON-PRECISION",
       "requirement": "Exact financial reconciliation calculations",
       "status": "IMPLEMENTED_UNVERIFIED",
-      "existing": "Reconciliation service and fixtures; floating-point money calculations remain",
-      "remaining": "Run 26 new behavioral cases and all existing reconciliation regressions; preserve public result keys",
+      "existing": "BC Math totals, full decimal rule comparisons, same-team rule accounts and atomic direct reconciliation writes implemented",
+      "remaining": "Complete full-suite exact-source verification; caller identity and wider accounting acceptance remain separate",
       "changed_files": [
         "app/Services/ReconciliationService.php",
         "tests/Feature/ReconciliationPrecisionBoundaryTest.php"
       ],
-      "evidence": "Syntax and Pint pass; runtime CI pending",
+      "evidence": "All 26 new cases plus existing focused regressions pass in fdd092fd run 45945529405 (139 total / 631 assertions); full suite pending",
       "security_classification": "financial integrity",
       "external_dependency": null,
       "owner_action": null
@@ -54,11 +54,16 @@
     {
       "id": "P0-HMRC-HISTORY",
       "requirement": "Persisted-state and tenant guards on locked submission details",
-      "status": "IN_PROGRESS",
-      "existing": "isEditable helpers do not enforce ordinary writes/deletion",
-      "remaining": "Guard models and prove locked/stale/foreign denials; no fabricated statutory support",
-      "changed_files": [],
-      "evidence": null,
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "existing": "Persisted child and parent locks, same-company checks and lifecycle-safe first linkage implemented in PAYE/CT child models",
+      "remaining": "Run full HMRC suites including stale payload/company/linkage cases; raw SQL, mutable parent history and statutory calculation schema remain open",
+      "changed_files": [
+        "app/Models/HmrcPayeSubmission.php",
+        "app/Models/HmrcCorporationTaxSubmission.php",
+        "tests/Feature/FinancialTaxModelBoundaryTest.php",
+        "tests/Feature/HmrcBoundaryCoverageTest.php"
+      ],
+      "evidence": "Portable PHP syntax and targeted formatting pass; Linux runtime pending",
       "security_classification": "financial history integrity",
       "external_dependency": null,
       "owner_action": null
@@ -67,15 +72,42 @@
       "id": "P0-AI-AUTOMATION-AUTHORITY",
       "requirement": "Persisted tenant membership and business role checks",
       "status": "IMPLEMENTED_UNVERIFIED",
-      "existing": "Copilot and automation controllers trust cached selected-team identifiers",
-      "remaining": "Run actual authenticated API positive and tenant/role/revocation regressions",
+      "existing": "Persisted selected-team membership and owner/admin/accountant mutation checks implemented",
+      "remaining": "Complete full-suite exact-source verification; request recording does not provide conversational inference or tool execution",
       "changed_files": [
         "modules/accounting-copilot-api/src/Http/Controllers/CopilotRequestController.php",
         "modules/accounting-automation-pack-api/src/Http/Controllers/AutomationRecipeController.php",
         "tests/Feature/AiAutomationTenantBoundaryTest.php"
       ],
-      "evidence": "Syntax and Pint pass; runtime CI pending",
+      "evidence": "Authenticated positive, tenant, revoked membership/role and token-scope regressions pass in fdd092fd focused run; full suite pending",
       "security_classification": "tenant confidentiality and authority",
+      "external_dependency": null,
+      "owner_action": null
+    },
+    {
+      "id": "P0-JOURNAL-PERSISTENCE",
+      "requirement": "Prevent forged posted state through model persistence including eventless writes",
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "existing": "save/saveOrIgnore guards reject premarked posted creation and draft promotion; private real-posting lifecycle retained",
+      "remaining": "Execute 22 new regressions and existing real posting/reversal suites; direct SQL posting transitions remain OPEN",
+      "changed_files": [
+        "app/Models/JournalEntry.php",
+        "tests/Feature/LegacyJournalPostingHistoryTest.php"
+      ],
+      "evidence": "Source audit, PHP syntax, targeted formatting and diff checks pass; runtime pending",
+      "security_classification": "ledger posting integrity",
+      "external_dependency": null,
+      "owner_action": null
+    },
+    {
+      "id": "P0-VENDOR-CREDIT-ALLOCATION",
+      "requirement": "Exact positive vendor-credit allocation bounded by owned persisted unpaid balances",
+      "status": "IN_PROGRESS",
+      "existing": "Confirmed negative applications increase remaining credit; relationship repeater bypasses header recalculation",
+      "remaining": "Implement atomic allocation, immutable applications, derived aggregate values and scoped read-only history; prove regression boundaries",
+      "changed_files": [],
+      "evidence": "Read-only source audit; implementation underway",
+      "security_classification": "payable allocation integrity",
       "external_dependency": null,
       "owner_action": null
     },
@@ -128,12 +160,34 @@
       "owner_action": "Required only when software is eligible; no credential request now"
     }
   ],
-  "execution_note": "Parallel workers encountered an account usage limit; no paid upgrade was used. Completed reconciliation and API patches were reviewed by parent. HMRC worker resumed after the suggested reset and is completing persisted-history guards and real-lifecycle fixtures.",
+  "execution_note": "Finance Suite-only parallel writers own non-overlapping files. Primary reviews, integrates and verifies exact source. No paid resources, release publication, protected merge or production mutation.",
   "current_security_audit": {
     "date": "2026-11-27",
     "advisories": 0,
     "root_constraints_changed": false,
     "proposal_artifact": 15170731054,
     "artifact_sha256": "a0ed4e2f5a9796831f5e9f128286e5c03e759bff98058a0b4557120f099929b4"
+  },
+  "interim_verification": {
+    "source": "fdd092fd4bca7c31da68d8c98339913494e8569a",
+    "run": "https://github.com/sohail654312-gif/finance-suite/actions/runs/45945529405",
+    "focused_passed": 139,
+    "focused_assertions": 631,
+    "focused_audit": "PASS",
+    "phpstan": "PASS",
+    "frontend": "PASS",
+    "container": "PASS",
+    "postgres": "PASS",
+    "full_suite": "IN_PROGRESS",
+    "applies_to": [
+      "Symfony dependency patch",
+      "reconciliation precision",
+      "Copilot/automation authority"
+    ],
+    "does_not_verify": [
+      "new HMRC guards",
+      "new journal persistence guards",
+      "vendor-credit work"
+    ]
   }
 }

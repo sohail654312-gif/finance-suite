@@ -69,6 +69,9 @@ jobs:
           tests/Unit/DeploymentContractTest.php
           tests/Feature/PostingReversal/RecomputeStatusTest.php
           tests/Feature/ReconciliationPrecisionBoundaryTest.php tests/Feature/AiAutomationTenantBoundaryTest.php
+          app/Models/HmrcPayeSubmission.php app/Models/HmrcCorporationTaxSubmission.php
+          app/Models/JournalEntry.php tests/Feature/LegacyJournalPostingHistoryTest.php
+          tests/Feature/FinancialTaxModelBoundaryTest.php tests/Feature/HmrcBoundaryCoverageTest.php
           modules/accounting-copilot-api/src/Http/Controllers/CopilotRequestController.php
           modules/accounting-automation-pack-api/src/Http/Controllers/AutomationRecipeController.php
           app/Jobs/SyncPlaidTransactionsJob.php
@@ -112,6 +115,11 @@ jobs:
           tests/Feature/PaymentPosting tests/Feature/BankConnectionDisconnectBoundaryTest.php
           tests/Feature/PostingReversal
           tests/Feature/ReconciliationPrecisionBoundaryTest.php tests/Feature/AiAutomationTenantBoundaryTest.php
+          tests/Feature/FinancialTaxModelBoundaryTest.php tests/Feature/HmrcBoundaryCoverageTest.php
+          tests/Feature/HmrcCorporationTaxTest.php tests/Feature/HmrcRtiPayeTest.php
+          tests/Feature/LegacyJournalPostingHistoryTest.php
+          tests/Feature/LegacyJournalBalanceIntegrityTest.php tests/Feature/LegacyPostedJournalLineIntegrityTest.php
+          tests/Unit/DoubleEntryAccountingTest.php
           tests/Unit/DeploymentContractTest.php
       - name: Enforce locked dependency audit
         if: always()

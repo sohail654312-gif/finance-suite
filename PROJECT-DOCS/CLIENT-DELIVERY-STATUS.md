@@ -20,17 +20,33 @@ The normal Linux dependency proposal passed in [run 45934915524](https://github.
 Its artifact 15170731054 was hash-verified and applied unchanged: seven Symfony
 packages, including the required http-foundation companion, now use 8.1.12.
 Current local strict metadata validation and locked audit pass with zero advisories.
-Application compatibility is still unverified on the changed source. The vendor
+Application compatibility has passed the focused Linux checks and awaits full-suite
+evidence on the changed source. The vendor
 documents the [HTTP client fix](https://symfony.com/cve-2026-133750) and
 [Mailer TLS fix](https://symfony.com/cve-2026-133751) at that version boundary.
 
 Reconciliation now uses decimal strings and exact comparisons, rejects matched
 foreign action accounts and rolls direct reconciliation writes back atomically.
-Its 26 new cases require runtime verification. Copilot/automation API changes
+Its 26 new cases passed in the focused Linux run below. Copilot/automation API changes
 recheck persisted selected-team membership and restrict record mutations to
 persisted owners/admins/accountants while retaining read operations. Their actual
-API regressions also await CI. These boundary repairs do not turn the existing
+API regressions passed in that focused run. These boundary repairs do not turn the existing
 Copilot request recorder into a conversational or authoritative AI Accountant.
+
+At exact source `fdd092fd4bca7c31da68d8c98339913494e8569a`,
+[run 45945529405](https://github.com/sohail654312-gif/finance-suite/actions/runs/45945529405)
+passed 139 focused tests / 631 assertions, PHPStan, strict locked dependency audit,
+frontend audit/build, image build and manifest rendering, and PostgreSQL concurrency
+and isolated backup/restore. Full host tests and the unchanged 100% coverage gate
+are still running. These results precede the following patches and do not verify them.
+
+The next candidate adds persisted-state PAYE/CT detail guards with 138 new cases,
+including stale company, parent linkage, totals, payloads and database defaults.
+Valid provider first-linkage remains supported. It also adds 22 journal regressions
+and persistence guards for forged posted creation or eventless promotion. Direct SQL
+posting, mutable HMRC parent history and missing statutory schema remain open.
+Vendor-credit allocation repair is underway after confirming negative applications
+can increase available credit. None of these new changes has Linux runtime evidence yet.
 
 Phase B/C remain open: complete native accounting and authoritative subledger,
 inventory/report reconciliation, every canonical acceptance scenario and meaningful

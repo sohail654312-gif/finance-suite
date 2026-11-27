@@ -77,6 +77,102 @@ class HmrcCorporationTaxSubmission extends Model
         return $this->belongsTo(HmrcSubmission::class);
     }
 
+    #[\Override]
+    public function save(array $options = []): bool
+    {
+        return $this->getConnection()->transaction(function () use ($options): bool {
+            $this->assertEditableSnapshot();
+            $creating = ! $this->exists;
+            $saved = parent::save($options);
+            if ($saved && $creating) {
+                $this->refresh();
+            }
+
+            return $saved;
+        });
+    }
+
+    #[\Override]
+    public function saveOrIgnore(array $options = [], array|string|null $uniqueBy = null): bool
+    {
+        return $this->getConnection()->transaction(function () use ($options, $uniqueBy): bool {
+            $this->assertEditableSnapshot();
+            $saved = parent::saveOrIgnore($options, $uniqueBy);
+            if ($saved) {
+                $this->refresh();
+            }
+
+            return $saved;
+        });
+    }
+
+    #[\Override]
+    public function delete(): ?bool
+    {
+        return $this->getConnection()->transaction(function (): ?bool {
+            $this->assertEditableSnapshot(deleting: true);
+
+            return parent::delete();
+        });
+    }
+
+    private function assertEditableSnapshot(bool $deleting = false): void
+    {
+        $persistedKey = $this->getRawOriginal($this->getKeyName(), $this->getKey());
+        $persisted = $this->exists ? $this->newQuery()->whereKey($persistedKey)->lockForUpdate()->firstOrFail() : null;
+        $dirty = $this->getDirty();
+        if ($persisted !== null && ($deleting || $dirty !== [])
+            && (string) $persisted->company_id !== (string) $this->getRawOriginal('company_id')) {
+            throw new \DomainException('Corporation tax snapshot ownership changed; reload before making changes.');
+        }
+
+        if ($persisted !== null && ($deleting || $dirty !== [])
+            && (string) $persisted->hmrc_submission_id !== (string) $this->getRawOriginal('hmrc_submission_id')) {
+            throw new \DomainException('Corporation tax snapshot linkage changed; reload before making changes.');
+        }
+
+        $parentId = array_key_exists('hmrc_submission_id', $dirty) || $persisted === null
+            ? $this->hmrc_submission_id : $persisted->hmrc_submission_id;
+        $companyId = array_key_exists('company_id', $dirty) || $persisted === null
+            ? $this->company_id : $persisted->company_id;
+        $parentIds = array_filter([$persisted?->hmrc_submission_id, $parentId], static fn (mixed $id): bool => $id !== null);
+        $parents = (new HmrcSubmission())->setConnection($this->getConnectionName())->newQuery()
+            ->whereKey($parentIds)->orderBy('id')->lockForUpdate()->get()->keyBy('id');
+        $originalParent = $persisted?->hmrc_submission_id === null ? null : $parents->get($persisted->hmrc_submission_id);
+
+        // Validate stored linkage before allowing an unlink or reparent request.
+        if ($persisted?->hmrc_submission_id !== null && ($originalParent === null
+            || (string) $originalParent->company_id !== (string) $persisted->company_id
+            || (! $originalParent->isEditable() && ($deleting || $this->isDirty())))) {
+            throw new \DomainException('Corporation tax submission history cannot be changed or deleted.');
+        }
+
+        if ($deleting || $parentId === null) {
+            return;
+        }
+
+        $parent = $parents->get($parentId);
+        if ($parent === null || (string) $parent->company_id !== (string) $companyId) {
+            throw new \DomainException('Corporation tax submissions require an HMRC submission for the same company.');
+        }
+
+        if (! $parent->isEditable() && ($persisted === null || ($this->isDirty()
+            && ($persisted->hmrc_submission_id !== null || $parent->status !== 'submitted'
+                || array_diff(array_keys($this->getDirty()), ['hmrc_submission_id']) !== [])))) {
+            // Provider services link an existing, unchanged draft after a response.
+            throw new \DomainException('Corporation tax submission history cannot be created or changed while linking a filing.');
+        }
+
+        if ($persisted !== null && $persisted->hmrc_submission_id === null && ! $parent->isEditable()) {
+            // Compare with the original payload, using Eloquent's cast-aware equivalence.
+            $snapshot = clone $persisted;
+            $snapshot->setRawAttributes(array_replace(array_fill_keys($this->getFillable(), null), $this->getRawOriginal()));
+            if ($snapshot->isDirty(array_diff($this->getFillable(), ['hmrc_submission_id']))) {
+                throw new \DomainException('Corporation tax financial snapshot changed; reload before linking a filing.');
+            }
+        }
+    }
+
     /**
      * Calculate corporation tax from financial data.
      */

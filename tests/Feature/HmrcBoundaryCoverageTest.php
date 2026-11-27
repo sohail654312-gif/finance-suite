@@ -151,11 +151,12 @@ it('propagates provider transport failure without caching a grant', function ():
 it('preserves HMRC child submission lifecycle and calendar-day deadlines without inventing acknowledgements', function (string $status, bool $editable, bool $submitted): void {
     $company = Company::factory()->create();
     $record = HmrcSubmission::create(['company_id' => $company->company_id, 'submission_type' => 'paye_rti',
-        'tax_period_from' => '2026-04-06', 'tax_period_to' => '2026-05-05', 'status' => $status]);
+        'tax_period_from' => '2026-04-06', 'tax_period_to' => '2026-05-05', 'status' => 'draft']);
     $paye = HmrcPayeSubmission::create(['company_id' => $company->company_id, 'hmrc_submission_id' => $record->id,
         'tax_year' => '2026-27', 'tax_month' => 1, 'payment_date' => '2026-05-05']);
     $ct = HmrcCorporationTaxSubmission::create(['company_id' => $company->company_id, 'hmrc_submission_id' => $record->id,
         'accounting_period_start' => '2025-04-01', 'accounting_period_end' => '2026-03-31', 'filing_due_date' => '2026-05-05', 'payment_due_date' => '2026-05-05']);
+    $record->update(['status' => $status]);
     $this->travelTo(new DateTimeImmutable('2026-05-05 23:59:59'));
     expect($paye->status)->toBe($status)->and($paye->isEditable())->toBe($editable)->and($paye->isLate())->toBeFalse()
         ->and($ct->status)->toBe($status)->and($ct->isEditable())->toBe($editable)->and($ct->isOverdue())->toBeFalse()
@@ -185,8 +186,9 @@ it('does not recalculate unsupported PAYE or corporation tax schemas or mark dra
 it('uses the actual submission calendar date when deciding whether a PAYE record was late', function (string $submittedAt, bool $late): void {
     $company = Company::factory()->create();
     $record = HmrcSubmission::create(['company_id' => $company->company_id, 'submission_type' => 'paye_rti',
-        'tax_period_from' => '2026-04-06', 'tax_period_to' => '2026-05-05', 'status' => 'submitted', 'submitted_at' => $submittedAt]);
+        'tax_period_from' => '2026-04-06', 'tax_period_to' => '2026-05-05', 'status' => 'draft', 'submitted_at' => $submittedAt]);
     $paye = HmrcPayeSubmission::create(['company_id' => $company->company_id, 'hmrc_submission_id' => $record->id,
         'tax_year' => '2026-27', 'tax_month' => 1, 'payment_date' => '2026-05-05']);
+    $record->update(['status' => 'submitted']);
     expect($paye->isLate())->toBe($late);
 })->with([['2026-05-05 23:59:59', false], ['2026-05-06 00:00:00', true], ['2026-05-04 12:00:00', false]]);

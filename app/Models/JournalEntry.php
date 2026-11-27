@@ -56,6 +56,41 @@ class JournalEntry extends Model implements ApprovableRecord
     ];
 
     #[\Override]
+    public function save(array $options = []): bool
+    {
+        $this->assertPostingThroughLifecycle();
+
+        return parent::save($options);
+    }
+
+    #[\Override]
+    public function saveOrIgnore(array $options = [], array|string|null $uniqueBy = null): bool
+    {
+        $this->assertPostingThroughLifecycle();
+
+        return parent::saveOrIgnore($options, $uniqueBy);
+    }
+
+    /**
+     * Guard persistence methods directly because quiet writes skip model events
+     * and saveOrIgnore() inserts without calling save().
+     */
+    private function assertPostingThroughLifecycle(): void
+    {
+        if ($this->postingThroughLifecycle) {
+            return;
+        }
+
+        $forgedPosting = $this->exists
+            ? ($this->isDirty('is_posted') && $this->is_posted) || $this->isDirty('posted_at')
+            : $this->is_posted || $this->posted_at !== null;
+
+        if ($forgedPosting) {
+            throw new \DomainException('Journal posting state can only change through the posting lifecycle.');
+        }
+    }
+
+    #[\Override]
     protected static function boot()
     {
         parent::boot();
@@ -81,15 +116,6 @@ class JournalEntry extends Model implements ApprovableRecord
         // so they skip this guard — acceptable because posted entries are already immutable. Upgrade path:
         // add a JournalEntryLine saving() guard if line-level backdating ever becomes possible.
         static::saving(function (JournalEntry $journalEntry): void {
-            // The posted state is not a user-editable field. The trusted posting
-            // method first validates persisted lines, account ownership and
-            // locked periods, then updates balances and history atomically.
-            if ($journalEntry->exists && ! $journalEntry->postingThroughLifecycle
-                && (($journalEntry->isDirty('is_posted') && $journalEntry->is_posted)
-                    || $journalEntry->isDirty('posted_at'))) {
-                throw new \DomainException('Journal posting state can only change through the posting lifecycle.');
-            }
-
             if ($journalEntry->exists && static::query()->whereKey($journalEntry->getKey())->where('is_posted', true)->exists()) {
                 throw new \DomainException('Posted journal entries are immutable; create a reversal instead.');
             }
