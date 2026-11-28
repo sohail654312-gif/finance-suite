@@ -54,6 +54,7 @@ it('rejects API vendor reassignment and deletion after allocation', function ():
 });
 
 it('guards allocated bill model writes including quiet saves and insert ignore', function (string $method, string $change): void {
+    $this->payableBill->refresh();
     $snapshot = $this->payableBill->getRawOriginal();
     $value = match ($change) {
         'total_amount' => '59.99',

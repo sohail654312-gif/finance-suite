@@ -67,3 +67,30 @@ it('retains authorized deletion for an unallocated vendor without touching other
         ->and($this->vendorHistoryCredit->fresh()->amount_applied)->toBe('60.00')
         ->and(VendorCreditApplication::count())->toBe(1);
 });
+
+it('preserves cash payment history when a vendor has no credit applications', function (): void {
+    $vendor = Vendor::factory()->create(['team_id' => $this->vendorHistoryTeam->getKey(), 'phone' => '02012345679']);
+    $bill = Bill::factory()->create([
+        'team_id' => $this->vendorHistoryTeam->getKey(), 'vendor_id' => $vendor->getKey(),
+        'total_amount' => '100.00', 'amount_paid' => '0.00', 'status' => 'open',
+        'payment_status' => 'unpaid', 'due_date' => '2027-01-01',
+    ]);
+    $bill->recordPayment(['payment_date' => '2026-11-02', 'amount' => '20.00']);
+
+    expect($vendor->hasCreditAllocationHistory())->toBeFalse()
+        ->and($vendor->hasBillPaymentHistory())->toBeTrue()
+        ->and(VendorResource::canDelete($vendor))->toBeFalse()
+        ->and(fn () => $vendor->delete())->toThrow(DomainException::class)
+        ->and(fn () => $vendor->deleteQuietly())->toThrow(DomainException::class);
+
+    Livewire::test(EditVendor::class, ['record' => $vendor->getRouteKey()])
+        ->assertOk()
+        ->assertActionHidden('delete')
+        ->fillForm(['status' => 'inactive'])
+        ->call('save')
+        ->assertHasNoFormErrors();
+
+    expect($vendor->fresh()->status)->toBe('inactive')
+        ->and($bill->fresh()->amount_paid)->toBe('20.00')
+        ->and($bill->payments()->sole()->amount)->toBe('20.00');
+});

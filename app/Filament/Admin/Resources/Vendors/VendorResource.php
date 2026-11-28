@@ -37,7 +37,8 @@ class VendorResource extends Resource
     #[\Override]
     public static function canDelete(Model $record): bool
     {
-        return $record instanceof Vendor && ! $record->hasCreditAllocationHistory() && parent::canDelete($record);
+        return $record instanceof Vendor && ! $record->hasCreditAllocationHistory()
+            && ! $record->hasBillPaymentHistory() && parent::canDelete($record);
     }
 
     #[\Override]
@@ -103,7 +104,8 @@ class VendorResource extends Resource
                     // Needs an email to send the signed link to.
                     ->visible(fn (Vendor $record): bool => filled($record->email))
                     ->action(fn (Vendor $record) => $record->notify(new PortalAccessNotification('vendor'))),
-                DeleteAction::make(),
+                DeleteAction::make()
+                    ->visible(fn (Vendor $record): bool => static::canDelete($record)),
             ]);
     }
 
