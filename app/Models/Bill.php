@@ -85,6 +85,94 @@ class Bill extends Model implements ApprovableRecord, Documentable
         'last_generated' => 'date',
     ];
 
+    #[\Override]
+    public function save(array $options = []): bool
+    {
+        return $this->getConnection()->transaction(function () use ($options): bool {
+            $this->assertAllocationHistory();
+
+            return parent::save($options);
+        });
+    }
+
+    #[\Override]
+    public function saveOrIgnore(array $options = [], array|string|null $uniqueBy = null): bool
+    {
+        return $this->getConnection()->transaction(function () use ($options, $uniqueBy): bool {
+            $this->assertAllocationHistory();
+
+            return parent::saveOrIgnore($options, $uniqueBy);
+        });
+    }
+
+    #[\Override]
+    public function delete(): ?bool
+    {
+        return $this->getConnection()->transaction(function (): ?bool {
+            $this->assertAllocationHistory(deleting: true);
+
+            return parent::delete();
+        });
+    }
+
+    private function assertAllocationHistory(bool $deleting = false): void
+    {
+        if (! $this->exists) {
+            return;
+        }
+
+        $key = $this->getRawOriginal($this->getKeyName(), $this->getKey());
+        $persisted = $this->newQuery()->withTrashed()->whereKey($key)->lockForUpdate()->firstOrFail();
+        $applications = (new VendorCreditApplication())->setConnection($this->getConnectionName())->newQuery()
+            ->where('bill_id', $key)->get();
+        if ($applications->isEmpty()) {
+            return;
+        }
+        if ($deleting || $this->isDirty($this->getKeyName())) {
+            throw new \DomainException('An allocated bill cannot be deleted or change its identity.');
+        }
+
+        $dirty = $this->getDirty();
+        foreach (['vendor_id', 'team_id'] as $attribute) {
+            $effective = array_key_exists($attribute, $dirty) ? $this->getAttribute($attribute) : $persisted->getAttribute($attribute);
+            if ((string) $effective !== (string) $persisted->getAttribute($attribute)
+                || (string) $persisted->getAttribute($attribute) !== (string) $this->getRawOriginal($attribute)) {
+                throw new \DomainException('An allocated bill cannot change vendor or team; reload stale ownership.');
+            }
+        }
+
+        $credits = '0.00';
+        foreach ($applications as $application) {
+            $credits = bcadd($credits, VendorCredit::canonicalAmount($application->getRawOriginal('amount_applied'), positive: true), 2);
+        }
+        $payments = '0.00';
+        foreach ($persisted->payments()->cursor() as $payment) {
+            $payments = bcadd($payments, VendorCredit::canonicalAmount($payment->getRawOriginal('amount'), positive: true), 2);
+        }
+
+        $raw = $this->getAttributes();
+        $total = VendorCredit::canonicalAmount($raw['total_amount'] ?? null);
+        $paid = VendorCredit::canonicalAmount($raw['amount_paid'] ?? $persisted->getRawOriginal('amount_paid') ?? '0.00');
+        $total = array_key_exists('total_amount', $dirty) ? $total : VendorCredit::canonicalAmount($persisted->getRawOriginal('total_amount'));
+        $paid = array_key_exists('amount_paid', $dirty) ? $paid : VendorCredit::canonicalAmount($persisted->getRawOriginal('amount_paid') ?? '0.00');
+        if (array_key_exists('amount_paid', $dirty) && bccomp($paid, $payments, 2) !== 0) {
+            throw new \DomainException('Allocated bill payments must match the persisted payment records.');
+        }
+        $settled = bcadd($credits, bccomp($paid, $payments, 2) > 0 ? $paid : $payments, 2);
+        if (bccomp($settled, $total, 2) > 0) {
+            throw new \DomainException('The bill total cannot be less than its persisted payments and credit applications.');
+        }
+        $fullySettled = bccomp($settled, $total, 2) === 0;
+        $status = array_key_exists('status', $dirty) ? $this->status : $persisted->status;
+        $paymentStatus = array_key_exists('payment_status', $dirty) ? $this->payment_status : $persisted->payment_status;
+        if (((($status === 'paid') || ($paymentStatus === 'paid')) && ! $fullySettled)
+            || (array_key_exists('status', $dirty) && ! in_array($status, ['open', 'overdue', 'paid'], true))
+            || (array_key_exists('payment_status', $dirty) && ! in_array($paymentStatus, ['partial', 'paid'], true))
+            || ($this->isDirty('deleted_at') && $this->deleted_at !== null)) {
+            throw new \DomainException('Allocated bill status must preserve its persisted settlement history.');
+        }
+    }
+
     // Recurrence hooks (App\Concerns\Recurring)
     protected function recurringNumberColumn(): ?string
     {
@@ -218,22 +306,24 @@ class Bill extends Model implements ApprovableRecord, Documentable
 
     public function recordPayment(array $paymentData)
     {
-        $payment = $this->payments()->create($paymentData);
+        return $this->getConnection()->transaction(function () use ($paymentData): BillPayment {
+            $payment = $this->payments()->create($paymentData);
 
-        // Update amount paid
-        $this->amount_paid = $this->payments()->sum('amount');
+            // Update amount paid
+            $this->amount_paid = $this->payments()->sum('amount');
 
-        // Update payment status
-        if ($this->amount_paid >= $this->total_amount) {
-            $this->payment_status = 'paid';
-            $this->status = 'paid';
-        } elseif ($this->amount_paid > 0) {
-            $this->payment_status = 'partial';
-        }
+            // Update payment status
+            if ($this->amount_paid >= $this->total_amount) {
+                $this->payment_status = 'paid';
+                $this->status = 'paid';
+            } elseif ($this->amount_paid > 0) {
+                $this->payment_status = 'partial';
+            }
 
-        $this->save();
+            $this->save();
 
-        return $payment;
+            return $payment;
+        });
     }
 
     public function approvalAmount(): float

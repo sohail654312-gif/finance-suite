@@ -75,6 +75,9 @@ jobs:
           app/Models/VendorCredit.php app/Models/VendorCreditApplication.php
           app/Filament/App/Resources/VendorCredits/VendorCreditResource.php
           tests/Feature/VendorCreditApplicationBoundaryTest.php
+          app/Models/Bill.php app/Models/Vendor.php app/Http/Controllers/Api/BillController.php
+          app/Filament/Admin/Resources/Vendors/VendorResource.php
+          tests/Feature/PayableAllocationHistoryBoundaryTest.php tests/Feature/VendorHistoryResourceBoundaryTest.php
           tests/Feature/FinancialTaxModelBoundaryTest.php tests/Feature/HmrcBoundaryCoverageTest.php
           modules/accounting-copilot-api/src/Http/Controllers/CopilotRequestController.php
           modules/accounting-automation-pack-api/src/Http/Controllers/AutomationRecipeController.php
@@ -125,6 +128,8 @@ jobs:
           tests/Feature/LegacyJournalBalanceIntegrityTest.php tests/Feature/LegacyPostedJournalLineIntegrityTest.php
           tests/Unit/DoubleEntryAccountingTest.php
           tests/Feature/VendorCreditApplicationBoundaryTest.php tests/Feature/HostSubledgerIntegrityTest.php
+          tests/Feature/PayableAllocationHistoryBoundaryTest.php tests/Feature/VendorHistoryResourceBoundaryTest.php
+          tests/Feature/Api/BillApiTest.php tests/Feature/Recurring/RecurringBillTest.php
           tests/Unit/DeploymentContractTest.php
       - name: Enforce locked dependency audit
         if: always()

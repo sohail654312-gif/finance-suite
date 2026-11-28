@@ -56,6 +56,37 @@ class Vendor extends Authenticatable implements FilamentUser
         'password' => 'hashed',
     ];
 
+    #[\Override]
+    public function delete(): ?bool
+    {
+        if (! $this->exists) {
+            return parent::delete();
+        }
+
+        return $this->getConnection()->transaction(function (): ?bool {
+            $key = $this->getRawOriginal($this->getKeyName(), $this->getKey());
+            $this->newQuery()->whereKey($key)->lockForUpdate()->firstOrFail();
+            if ($this->hasCreditAllocationHistory()) {
+                throw new \DomainException('A vendor with credit allocation history cannot be deleted; mark it inactive instead.');
+            }
+
+            return parent::delete();
+        });
+    }
+
+    public function hasCreditAllocationHistory(): bool
+    {
+        $key = $this->getRawOriginal($this->getKeyName(), $this->getKey());
+        $hasAllocatedCredits = $this->getConnection()->table('vendor_credit_applications as applications')
+            ->join('vendor_credits as credits', 'credits.vendor_credit_id', '=', 'applications.vendor_credit_id')
+            ->where('credits.vendor_id', $key)->exists();
+        $hasAllocatedBills = $this->getConnection()->table('vendor_credit_applications as applications')
+            ->join('bills', 'bills.bill_id', '=', 'applications.bill_id')
+            ->where('bills.vendor_id', $key)->exists();
+
+        return $hasAllocatedCredits || $hasAllocatedBills;
+    }
+
     /**
      * Vendors may reach only their own portal — never the staff panels.
      */
