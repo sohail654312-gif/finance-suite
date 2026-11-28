@@ -19,6 +19,7 @@ use Illuminate\Database\Eloquent\SoftDeletes;
  * Vendor credits can be applied to future bills from the vendor.
  *
  * @property int $vendor_credit_id
+ * @property int|null $team_id
  * @property int $vendor_id
  * @property string $vendor_credit_number
  * @property string $credit_date
@@ -226,6 +227,8 @@ class VendorCredit extends Model
 
     /**
      * Get the vendor that owns the credit
+     *
+     * @return BelongsTo<Vendor, $this>
      */
     public function vendor(): BelongsTo
     {
