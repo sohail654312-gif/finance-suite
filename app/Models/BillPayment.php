@@ -70,7 +70,7 @@ class BillPayment extends Model
         return $this->getConnection()->transaction(function () use ($persist, $deleting, $rawAmount): ?bool {
             $key = $this->getRawOriginal($this->getKeyName(), $this->getKey());
             $snapshot = $this->exists ? $this->newQuery()->whereKey($key)->firstOrFail() : null;
-            $billId = $snapshot?->bill_id ?? $this->bill_id;
+            $billId = $snapshot === null ? $this->bill_id : $snapshot->bill_id;
             $bill = (new Bill())->setConnection($this->getConnectionName())->newQuery()->withTrashed()
                 ->whereKey($billId)->lockForUpdate()->first();
             if ($bill === null || $bill->trashed()) {
