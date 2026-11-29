@@ -9,6 +9,7 @@ use App\Filament\App\Resources\Customers\Pages\EditCustomer;
 use App\Filament\App\Resources\Customers\Pages\ListCustomers;
 use App\Models\Customer;
 use App\Notifications\PortalAccessNotification;
+use App\Support\PersistedTeamAccess;
 use Filament\Actions\Action;
 use Filament\Actions\BulkActionGroup;
 use Filament\Actions\DeleteAction;
@@ -23,6 +24,8 @@ use Filament\Tables\Filters\Filter;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Filters\TernaryFilter;
 use Filament\Tables\Table;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Model;
 
 class CustomerResource extends Resource
 {
@@ -34,12 +37,41 @@ class CustomerResource extends Resource
     #[\Override]
     protected static string|\BackedEnum|null $navigationIcon = 'heroicon-o-rectangle-stack';
 
+    protected static bool $isScopedToTenant = false;
+
+    #[\Override]
+    public static function getEloquentQuery(): Builder
+    {
+        return parent::getEloquentQuery()->where('customers.team_id', PersistedTeamAccess::selectedTeamId() ?? -1);
+    }
+
+    #[\Override]
+    public static function canCreate(): bool
+    {
+        return PersistedTeamAccess::selectedTeamId(write: true) !== null && parent::canCreate();
+    }
+
+    #[\Override]
+    public static function canEdit(Model $record): bool
+    {
+        return PersistedTeamAccess::canWriteRecord($record) && parent::canEdit($record);
+    }
+
+    #[\Override]
+    public static function canDelete(Model $record): bool
+    {
+        return $record instanceof Customer && PersistedTeamAccess::canWriteRecord($record)
+            && ! $record->hasCreditApplicationHistory() && parent::canDelete($record);
+    }
+
     #[\Override]
     public static function form(Schema $schema): Schema
     {
         return $schema
             ->components([
-                TextInput::make('customer_name'),
+                TextInput::make('customer_name')
+                    ->helperText(fn (?Customer $record): ?string => $record !== null && $record->hasCreditApplicationHistory()
+                        ? 'This customer is retained with its applied credit history.' : null),
                 TextInput::make('customer_last_name'),
                 TextInput::make('customer_address'),
                 TextInput::make('customer_email'),
@@ -111,11 +143,14 @@ class CustomerResource extends Resource
                     ->icon('heroicon-o-envelope')
                     ->requiresConfirmation()
                     ->action(fn (Customer $record) => $record->notify(new PortalAccessNotification('customer'))),
-                DeleteAction::make(),
+                DeleteAction::make()
+                    ->visible(fn (Customer $record): bool => static::canDelete($record)),
             ])
             ->toolbarActions([
                 BulkActionGroup::make([
-                    DeleteBulkAction::make(),
+                    DeleteBulkAction::make()
+                        ->fetchSelectedRecords()
+                        ->authorizeIndividualRecords(fn (Customer $record): bool => static::canDelete($record)),
                 ]),
             ]);
     }

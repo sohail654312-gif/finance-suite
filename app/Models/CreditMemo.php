@@ -7,8 +7,10 @@ namespace App\Models;
 use App\Concerns\HasDocuments;
 use App\Contracts\Documentable;
 use App\Traits\IsTenantModel;
+use DomainException;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Support\Collection;
 
@@ -59,6 +61,150 @@ class CreditMemo extends Model implements Documentable
         'amount_applied' => 'decimal:2',
     ];
 
+    #[\Override]
+    protected $attributes = [
+        'subtotal_amount' => '0.00',
+        'tax_amount' => '0.00',
+        'total_amount' => '0.00',
+        'amount_applied' => '0.00',
+    ];
+
+    private bool $refreshingApplications = false;
+
+    #[\Override]
+    public function save(array $options = []): bool
+    {
+        return $this->getConnection()->transaction(function () use ($options): bool {
+            $this->assertApplicationHistory();
+
+            return parent::save($options);
+        });
+    }
+
+    #[\Override]
+    public function saveOrIgnore(array $options = [], array|string|null $uniqueBy = null): bool
+    {
+        return $this->getConnection()->transaction(function () use ($options, $uniqueBy): bool {
+            $this->assertApplicationHistory();
+
+            return parent::saveOrIgnore($options, $uniqueBy);
+        });
+    }
+
+    #[\Override]
+    public function delete(): ?bool
+    {
+        return $this->getConnection()->transaction(function (): ?bool {
+            $this->assertApplicationHistory(deleting: true);
+
+            return parent::delete();
+        });
+    }
+
+    public function hasApplicationHistory(): bool
+    {
+        return $this->getConnection()->table('credit_memo_applications')
+            ->where('credit_memo_id', $this->getRawOriginal($this->getKeyName(), $this->getKey()))->exists();
+    }
+
+    public function applicationTotal(): string
+    {
+        $total = '0.00';
+        foreach ($this->applications()->cursor() as $application) {
+            $total = bcadd($total, VendorCredit::canonicalAmount($application->getRawOriginal('amount_applied'), positive: true), 2);
+        }
+
+        return $total;
+    }
+
+    public function refreshApplicationTotals(): void
+    {
+        $this->amount_applied = $this->applicationTotal();
+        $this->status = bccomp((string) $this->amount_applied, VendorCredit::canonicalAmount($this->getRawOriginal('total_amount')), 2) >= 0 ? 'applied' : 'open';
+        $this->refreshingApplications = true;
+        try {
+            if (! $this->save()) {
+                throw new DomainException('Credit memo application totals could not be persisted.');
+            }
+        } finally {
+            $this->refreshingApplications = false;
+        }
+    }
+
+    private function assertApplicationHistory(bool $deleting = false): void
+    {
+        if (! $this->exists) {
+            return;
+        }
+        $key = $this->getRawOriginal($this->getKeyName(), $this->getKey());
+        $persisted = $this->newQuery()->withTrashed()->whereKey($key)->lockForUpdate()->firstOrFail();
+        if (! $persisted->hasApplicationHistory()) {
+            return;
+        }
+        if ($deleting || $this->isDirty($this->getKeyName()) || ($this->isDirty('deleted_at') && $this->deleted_at !== null)) {
+            throw new DomainException('A credit memo with application history cannot be deleted or change identity.');
+        }
+        $rawTotal = VendorCredit::canonicalAmount($this->getAttributes()['total_amount'] ?? null);
+        $dirty = $this->getDirty();
+        foreach (['customer_id', 'team_id', 'invoice_id'] as $attribute) {
+            $effective = array_key_exists($attribute, $dirty) ? $this->getAttribute($attribute) : $persisted->getAttribute($attribute);
+            if ((string) $effective !== (string) $persisted->getAttribute($attribute)
+                || (string) $persisted->getAttribute($attribute) !== (string) $this->getRawOriginal($attribute)) {
+                throw new DomainException('Allocated credit memo ownership and source invoice cannot change; reload stale linkage.');
+            }
+        }
+        $customerOwned = (new Customer())->setConnection($this->getConnectionName())->newQuery()
+            ->whereKey($persisted->customer_id)->where('team_id', $persisted->team_id)->exists();
+        $sourceInvoiceOwned = $persisted->invoice_id === null || (new Invoice())->setConnection($this->getConnectionName())->newQuery()
+            ->whereKey($persisted->invoice_id)->where('customer_id', $persisted->customer_id)->where('team_id', $persisted->team_id)->exists();
+        $foreignApplication = $this->getConnection()->table('credit_memo_applications as applications')
+            ->leftJoin('invoices', 'invoices.id', '=', 'applications.invoice_id')
+            ->where('applications.credit_memo_id', $key)->where(function ($query) use ($persisted): void {
+                $query->whereNull('invoices.id')->orWhereNull('invoices.team_id')
+                    ->orWhere('invoices.team_id', '!=', $persisted->team_id)
+                    ->orWhere('invoices.customer_id', '!=', $persisted->customer_id);
+            })->exists();
+        if ((int) $persisted->team_id < 1 || ! $customerOwned || ! $sourceInvoiceOwned || $foreignApplication) {
+            throw new DomainException('Allocated credit memo references must retain the same customer and team.');
+        }
+        $applied = $persisted->applicationTotal();
+        if (! $this->refreshingApplications && bccomp(VendorCredit::canonicalAmount($persisted->getRawOriginal('amount_applied')), $applied, 2) !== 0) {
+            throw new DomainException('Credit memo history does not match its applied summary; reconcile before changing it.');
+        }
+        $total = array_key_exists('total_amount', $dirty) ? $rawTotal : VendorCredit::canonicalAmount($persisted->getRawOriginal('total_amount'));
+        if (bccomp($total, $applied, 2) < 0) {
+            throw new DomainException('Credit memo total cannot be less than its applications.');
+        }
+        $status = array_key_exists('status', $dirty) ? $this->status : $persisted->status;
+        $expectedStatus = bccomp($applied, $total, 2) === 0 ? 'applied' : 'open';
+        if ($status !== $expectedStatus) {
+            throw new DomainException('Allocated credit memo status must preserve its application history.');
+        }
+        $persisted->authorizeCreditActor();
+        $this->amount_applied = $applied;
+        $this->status = $expectedStatus;
+    }
+
+    public function authorizeCreditActor(): void
+    {
+        if (! auth()->check() && request()->route() === null) {
+            return;
+        }
+        $identity = auth()->user();
+        $actor = $identity instanceof User ? (new User())->setConnection($this->getConnectionName())->newQuery()
+            ->whereKey($identity->getKey())->lockForUpdate()->first() : null;
+        $teamId = (int) $this->team_id;
+        $team = (new Team())->setConnection($this->getConnectionName())->newQuery()->whereKey($teamId)->lockForUpdate()->first();
+        if ($teamId < 1 || $actor === null || $team === null || (int) $actor->current_team_id !== $teamId) {
+            throw new DomainException('Credit memo changes require the persisted selected team.');
+        }
+        if ((int) $team->user_id !== (int) $actor->getKey()
+            && $this->getConnection()->table('team_user')->where('team_id', $teamId)->where('user_id', $actor->getKey())
+                ->whereIn('role', ['admin', 'accountant'])->lockForUpdate()->first() === null) {
+            throw new DomainException('Credit memo changes require a current accounting team role.');
+        }
+    }
+
     // Relationships
     public function customer()
     {
@@ -82,20 +228,26 @@ class CreditMemo extends Model implements Documentable
         return $this->hasMany(CreditMemoItem::class, 'credit_memo_id', 'credit_memo_id');
     }
 
-    public function applications()
+    /** @return HasMany<CreditMemoApplication, $this> */
+    public function applications(): HasMany
     {
         return $this->hasMany(CreditMemoApplication::class, 'credit_memo_id', 'credit_memo_id');
     }
 
     // Calculated Attributes
-    public function getAmountRemainingAttribute(): int|float
+    public function getAmountRemainingAttribute(): string
     {
-        return $this->total_amount - $this->amount_applied;
+        $source = $this->exists ? $this->newQuery()->withTrashed()
+            ->whereKey($this->getRawOriginal($this->getKeyName(), $this->getKey()))->firstOrFail() : $this;
+        $applied = VendorCredit::canonicalAmount($source->getAttributes()['amount_applied'] ?? '0.00');
+        $rows = $source->exists ? $source->applicationTotal() : '0.00';
+
+        return bcsub(VendorCredit::canonicalAmount($source->getAttributes()['total_amount'] ?? '0.00'), bccomp($applied, $rows, 2) > 0 ? $applied : $rows, 2);
     }
 
     public function getIsFullyAppliedAttribute(): bool
     {
-        return $this->amount_applied >= $this->total_amount;
+        return bccomp($this->amount_remaining, '0.00', 2) <= 0;
     }
 
     // Business Logic Methods
@@ -133,40 +285,42 @@ class CreditMemo extends Model implements Documentable
     {
         $this->subtotal_amount = $this->items()->sum('amount');
         $this->calculateTax();
-        $this->save();
+        if ($this->hasApplicationHistory() && $this->status !== 'void') {
+            $this->status = bccomp($this->applicationTotal(), VendorCredit::canonicalAmount($this->getAttributes()['total_amount']), 2) === 0 ? 'applied' : 'open';
+        }
+        if (! $this->save()) {
+            throw new DomainException('Credit memo totals could not be persisted.');
+        }
     }
 
-    public function applyToInvoice($invoiceId, $amount, $applicationDate = null)
+    public function applyToInvoice(int $invoiceId, mixed $amount, mixed $applicationDate = null): CreditMemoApplication
     {
-        if ($this->amount_remaining < $amount) {
-            throw new \Exception('Cannot apply more than the remaining credit memo amount.');
-        }
+        $amount = VendorCredit::canonicalAmount($amount, positive: true);
 
-        $invoice = Invoice::find($invoiceId);
-        if (! $invoice) {
-            throw new \Exception('Invoice not found.');
-        }
+        return $this->getConnection()->transaction(function () use ($invoiceId, $amount, $applicationDate): CreditMemoApplication {
+            if (! $this->exists || $this->isDirty($this->getKeyName())) {
+                throw new DomainException('Credit applications require an unchanged persisted memo identity.');
+            }
+            $source = $this->newQuery()->whereKey($this->getRawOriginal($this->getKeyName()))->lockForUpdate()->firstOrFail();
+            if (bccomp($source->amount_remaining, $amount, 2) < 0) {
+                throw new DomainException('Cannot apply more than the remaining credit memo amount.');
+            }
+            $invoice = (new Invoice())->setConnection($this->getConnectionName())->newQuery()->whereKey($invoiceId)->first();
+            if ($invoice === null) {
+                throw new DomainException('Invoice not found.');
+            }
+            if ((string) $invoice->customer_id !== (string) $source->customer_id) {
+                throw new DomainException('Credit memo and invoice must belong to the same customer.');
+            }
+            $application = $source->applications()->create(['invoice_id' => $invoiceId,
+                'amount_applied' => $amount, 'application_date' => $applicationDate ?? now()]);
+            if (! $application->exists) {
+                throw new DomainException('Credit memo application could not be persisted.');
+            }
+            $this->refresh();
 
-        if ($invoice->customer_id !== $this->customer_id) {
-            throw new \Exception('Credit memo and invoice must belong to the same customer.');
-        }
-
-        // Create application record
-        $application = $this->applications()->create([
-            'invoice_id' => $invoiceId,
-            'amount_applied' => $amount,
-            'application_date' => $applicationDate ?? now(),
-        ]);
-
-        // Update amount applied
-        $this->amount_applied = $this->applications()->sum('amount_applied');
-
-        // Update status
-        $this->status = $this->amount_applied >= $this->total_amount ? 'applied' : 'open';
-
-        $this->save();
-
-        return $application;
+            return $application;
+        });
     }
 
     public function markAsVoid(): void
