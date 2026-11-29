@@ -286,3 +286,39 @@ it('uses persisted line amounts instead of a cached items collection when recalc
         ->and($this->credit->total_amount)->toBe('12.34')
         ->and($this->credit->amount_remaining)->toBe('12.34');
 });
+
+it('cannot hide persisted cash behind an underreported legacy bill summary', function (): void {
+    $this->creditBill->recordPayment(['payment_date' => '2026-11-01', 'amount' => '60.00']);
+    // Reproduce a divergent legacy/imported summary without altering cash evidence.
+    Bill::query()->whereKey($this->creditBill->getKey())->update(['amount_paid' => '0.00']);
+
+    expect(fn () => $this->credit->applyToBill($this->creditBill->getKey(), '40.01'))
+        ->toThrow(DomainException::class, 'Credit application exceeds the remaining credit or unpaid bill balance.')
+        ->and(VendorCreditApplication::count())->toBe(0)
+        ->and($this->credit->fresh()->amount_remaining)->toBe('100.00')
+        ->and($this->creditBill->payments()->sole()->amount)->toBe('60.00');
+
+    $this->credit->applyToBill($this->creditBill->getKey(), '40.00');
+    expect($this->credit->amount_applied)->toBe('40.00')
+        ->and($this->creditBill->fresh()->amount_due)->toBe('0.00')
+        ->and($this->creditBill->fresh()->amount_paid)->toBe('0.00');
+});
+
+it('rolls back credit allocation when the authoritative summary save is cancelled', function (): void {
+    $dispatcher = VendorCredit::getEventDispatcher();
+    $isolated = clone $dispatcher;
+    $key = $this->credit->getKey();
+    $isolated->listen('eloquent.saving: '.VendorCredit::class, static function (VendorCredit $credit) use ($key): ?bool {
+        return $credit->getKey() === $key && $credit->isDirty('amount_applied') ? false : null;
+    });
+    VendorCredit::setEventDispatcher($isolated);
+    try {
+        expect(fn () => $this->credit->applyToBill($this->creditBill->getKey(), '10.00'))
+            ->toThrow(DomainException::class, 'Credit application summary could not be persisted.')
+            ->and(VendorCreditApplication::count())->toBe(0)
+            ->and($this->credit->fresh()->amount_applied)->toBe('0.00')
+            ->and($this->credit->fresh()->amount_remaining)->toBe('100.00');
+    } finally {
+        VendorCredit::setEventDispatcher($dispatcher);
+    }
+});

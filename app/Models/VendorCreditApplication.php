@@ -98,6 +98,14 @@ class VendorCreditApplication extends Model
             $creditTotal = VendorCredit::canonicalAmount($credit->getRawOriginal('total_amount'), positive: true);
             $billTotal = VendorCredit::canonicalAmount($bill->getRawOriginal('total_amount'), positive: true);
             $billPaid = VendorCredit::canonicalAmount($bill->getRawOriginal('amount_paid') ?? '0.00');
+            $cash = '0.00';
+            foreach ((new BillPayment())->setConnection($this->getConnectionName())->newQuery()
+                ->where('bill_id', $bill->getKey())->cursor() as $payment) {
+                $cash = bcadd($cash, VendorCredit::canonicalAmount($payment->getRawOriginal('amount'), positive: true), 2);
+            }
+            // Imported or SQL-divergent summaries must never hide real cash.
+            // Keep a larger legacy summary conservative until it is reconciled.
+            $billPaid = bccomp($cash, $billPaid, 2) > 0 ? $cash : $billPaid;
             if (bccomp(bcadd($creditApplied, $amount, 2), $creditTotal, 2) > 0
                 || bccomp(bcadd(bcadd($billPaid, $billApplied, 2), $amount, 2), $billTotal, 2) > 0) {
                 throw new DomainException('Credit application exceeds the remaining credit or unpaid bill balance.');
@@ -105,8 +113,8 @@ class VendorCreditApplication extends Model
 
             $this->amount_applied = $amount;
             $saved = $persist();
-            if ($saved) {
-                $credit->save();
+            if ($saved && ! $credit->save()) {
+                throw new DomainException('Credit application summary could not be persisted.');
             }
 
             return $saved;
