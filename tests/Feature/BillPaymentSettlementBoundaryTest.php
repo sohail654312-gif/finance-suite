@@ -101,7 +101,7 @@ it('counts credit applications alongside cash for caps status changes and exact 
 it('rejects payment increases beyond the current cap and preserves every persisted value', function (bool $quiet): void {
     $payment = $this->settlementBill->recordPayment(['payment_date' => '2026-11-01', 'amount' => '60.00']);
     $other = $this->settlementBill->recordPayment(['payment_date' => '2026-11-02', 'amount' => '20.00']);
-    $snapshot = $payment->getRawOriginal();
+    $snapshot = $payment->refresh()->getRawOriginal();
     $payment->amount = '80.01';
     expect(fn () => $payment->{$quiet ? 'saveQuietly' : 'save'}())->toThrow(DomainException::class)
         ->and($payment->fresh()->getRawOriginal())->toBe($snapshot)
@@ -113,7 +113,7 @@ it('rejects source reparenting and changed primary keys including quiet deletion
     $payment = $this->settlementBill->recordPayment(['payment_date' => '2026-11-01', 'amount' => '10.00']);
     $key = $payment->getKey();
     $otherBill = Bill::factory()->create(['team_id' => $this->settlementOwner->current_team_id, 'vendor_id' => $this->settlementVendor->getKey()]);
-    $snapshot = $payment->getRawOriginal();
+    $snapshot = $payment->refresh()->getRawOriginal();
     $operation === 'reparent' ? $payment->bill_id = $otherBill->getKey() : $payment->setAttribute('payment_id', 999999);
     expect(fn () => $operation === 'delete' ? $payment->deleteQuietly() : $payment->saveQuietly())
         ->toThrow(DomainException::class)
