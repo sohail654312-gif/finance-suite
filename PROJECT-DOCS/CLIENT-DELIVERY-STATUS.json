@@ -1,21 +1,27 @@
 {
-  "updated": "2026-11-28",
+  "updated": "2026-11-29",
   "scope": "Finance Suite only; no CIGO, Business OS, MVP or X repository changes",
-  "last_verified_source": "fdd092fd4bca7c31da68d8c98339913494e8569a",
-  "last_full_run": "https://github.com/sohail654312-gif/finance-suite/actions/runs/45945529405",
+  "last_verified_source": "3193b7871c4245a1f8f7ccdb50a92e19842c1e63",
+  "last_full_run": "https://github.com/sohail654312-gif/finance-suite/actions/runs/46166102052",
   "baseline": {
-    "host_passed": 1894,
-    "assertions": 8249,
+    "host_passed": 2173,
+    "assertions": 9705,
     "failures": 0,
+    "errors": 0,
     "skipped": 0,
-    "host_covered": 13201,
-    "host_executable": 14797,
-    "host_coverage_percent": 89.21402987091979,
+    "host_covered": 13543,
+    "host_executable": 15109,
+    "host_uncovered": 1566,
+    "host_coverage_percent": 89.63531669865642,
     "required_host_coverage_percent": 100,
-    "postgres_passed": 8,
-    "postgres_assertions": 96,
-    "restored_tables": 8,
-    "raw_artifact": "Expired after the existing one-day retention; completed job logs remain available. Earlier 8003 raw reports remain preserved separately."
+    "focused_passed": 546,
+    "focused_assertions": 2746,
+    "postgres_passed": 10,
+    "postgres_assertions": 127,
+    "restored_tables": 12,
+    "artifact_id": 15273150627,
+    "archive_sha256": "30073bfbdae4edf5f3beadd633d5be0961c66d48690a14d01ef6244a5a928deb",
+    "raw_reports": "JUnit and Clover downloaded, archive digest verified and preserved in task outputs as finance-suite-3193-*."
   },
   "canonical_acceptance": [
     "PROJECT-DOCS/FINANCE-SUITE-V1-ACCEPTANCE.md",
@@ -34,11 +40,11 @@
         ".github/workflows/release-security-proposal.yml"
       ],
       "source_sha": "0300d79e07268662aed25b89c454813eaf639da2",
-      "evidence": "Exact fdd092fd run 45945529405: 1894 full tests / 8249 assertions, 139 focused / 631 assertions, unchanged PHPStan, formatting, audits, container and PostgreSQL pass; 100% coverage gate remains FAIL at 13201/14797.",
+      "evidence": "Exact 3193b787 run 46166102052: 2173 full tests / 9705 assertions, zero failures/errors/skips; 546 focused / 2746 assertions; unchanged PHPStan, formatting, audits, container/frontend and 10 PostgreSQL cases / 127 assertions with twelve-table restore pass. Artifact 15273150627 digest verified. Coverage gate remains FAIL at 13543/15109.",
       "security_classification": "release blocking",
       "external_dependency": null,
       "owner_action": null,
-      "verified_source": "fdd092fd4bca7c31da68d8c98339913494e8569a"
+      "verified_source": "3193b7871c4245a1f8f7ccdb50a92e19842c1e63"
     },
     {
       "id": "P0-RECON-PRECISION",
@@ -50,28 +56,29 @@
         "app/Services/ReconciliationService.php",
         "tests/Feature/ReconciliationPrecisionBoundaryTest.php"
       ],
-      "evidence": "Exact fdd092fd run 45945529405: 1894 full tests / 8249 assertions, 139 focused / 631 assertions, unchanged PHPStan, formatting, audits, container and PostgreSQL pass; 100% coverage gate remains FAIL at 13201/14797.",
+      "evidence": "Exact 3193b787 run 46166102052: 2173 full tests / 9705 assertions, zero failures/errors/skips; 546 focused / 2746 assertions; unchanged PHPStan, formatting, audits, container/frontend and 10 PostgreSQL cases / 127 assertions with twelve-table restore pass. Artifact 15273150627 digest verified. Coverage gate remains FAIL at 13543/15109.",
       "security_classification": "financial integrity",
       "external_dependency": null,
       "owner_action": null,
-      "verified_source": "fdd092fd4bca7c31da68d8c98339913494e8569a"
+      "verified_source": "3193b7871c4245a1f8f7ccdb50a92e19842c1e63"
     },
     {
       "id": "P0-HMRC-HISTORY",
       "requirement": "Persisted-state and tenant guards on locked submission details",
-      "status": "IMPLEMENTED_UNVERIFIED",
+      "status": "VERIFIED",
       "existing": "Persisted child and parent locks, same-company checks and lifecycle-safe first linkage implemented in PAYE/CT child models",
-      "remaining": "Run full HMRC suites including stale payload/company/linkage cases; raw SQL, mutable parent history and statutory calculation schema remain open",
+      "remaining": "Bounded child snapshot guard verified; raw SQL, mutable parent history and statutory calculation schema remain open",
       "changed_files": [
         "app/Models/HmrcPayeSubmission.php",
         "app/Models/HmrcCorporationTaxSubmission.php",
         "tests/Feature/FinancialTaxModelBoundaryTest.php",
         "tests/Feature/HmrcBoundaryCoverageTest.php"
       ],
-      "evidence": "Exact 47746d12 run 46165159058 focused: 483 passed / 2470 assertions; PHPStan, audit and formatting pass. Full host and PostgreSQL evidence pending; later Bill/Vendor guards not included.",
+      "evidence": "Exact 3193b787 run 46166102052: 2173 full tests / 9705 assertions, zero failures/errors/skips; 546 focused / 2746 assertions; unchanged PHPStan, formatting, audits, container/frontend and 10 PostgreSQL cases / 127 assertions with twelve-table restore pass. Artifact 15273150627 digest verified. Coverage gate remains FAIL at 13543/15109.",
       "security_classification": "financial history integrity",
       "external_dependency": null,
-      "owner_action": null
+      "owner_action": null,
+      "verified_source": "3193b7871c4245a1f8f7ccdb50a92e19842c1e63"
     },
     {
       "id": "P0-AI-AUTOMATION-AUTHORITY",
@@ -84,33 +91,34 @@
         "modules/accounting-automation-pack-api/src/Http/Controllers/AutomationRecipeController.php",
         "tests/Feature/AiAutomationTenantBoundaryTest.php"
       ],
-      "evidence": "Exact fdd092fd run 45945529405: 1894 full tests / 8249 assertions, 139 focused / 631 assertions, unchanged PHPStan, formatting, audits, container and PostgreSQL pass; 100% coverage gate remains FAIL at 13201/14797.",
+      "evidence": "Exact 3193b787 run 46166102052: 2173 full tests / 9705 assertions, zero failures/errors/skips; 546 focused / 2746 assertions; unchanged PHPStan, formatting, audits, container/frontend and 10 PostgreSQL cases / 127 assertions with twelve-table restore pass. Artifact 15273150627 digest verified. Coverage gate remains FAIL at 13543/15109.",
       "security_classification": "tenant confidentiality and authority",
       "external_dependency": null,
       "owner_action": null,
-      "verified_source": "fdd092fd4bca7c31da68d8c98339913494e8569a"
+      "verified_source": "3193b7871c4245a1f8f7ccdb50a92e19842c1e63"
     },
     {
       "id": "P0-JOURNAL-PERSISTENCE",
       "requirement": "Prevent forged posted state through model persistence including eventless writes",
-      "status": "IMPLEMENTED_UNVERIFIED",
+      "status": "VERIFIED",
       "existing": "save/saveOrIgnore guards reject premarked posted creation and draft promotion; private real-posting lifecycle retained",
-      "remaining": "Execute 22 new regressions and existing real posting/reversal suites; direct SQL posting transitions remain OPEN",
+      "remaining": "Bounded model persistence guard verified; direct SQL posting transitions remain OPEN",
       "changed_files": [
         "app/Models/JournalEntry.php",
         "tests/Feature/LegacyJournalPostingHistoryTest.php"
       ],
-      "evidence": "Exact 47746d12 run 46165159058 focused: 483 passed / 2470 assertions; PHPStan, audit and formatting pass. Full host and PostgreSQL evidence pending; later Bill/Vendor guards not included.",
+      "evidence": "Exact 3193b787 run 46166102052: 2173 full tests / 9705 assertions, zero failures/errors/skips; 546 focused / 2746 assertions; unchanged PHPStan, formatting, audits, container/frontend and 10 PostgreSQL cases / 127 assertions with twelve-table restore pass. Artifact 15273150627 digest verified. Coverage gate remains FAIL at 13543/15109.",
       "security_classification": "ledger posting integrity",
       "external_dependency": null,
-      "owner_action": null
+      "owner_action": null,
+      "verified_source": "3193b7871c4245a1f8f7ccdb50a92e19842c1e63"
     },
     {
       "id": "P0-VENDOR-CREDIT-ALLOCATION",
       "requirement": "Exact positive vendor-credit allocation bounded by owned persisted unpaid balances",
-      "status": "IMPLEMENTED_UNVERIFIED",
+      "status": "VERIFIED",
       "existing": "Raw positive cents, exact balances, transaction locks, same-team vendor/bill links, persisted actor authority, immutable model application writes, read-only history and derived header aggregates implemented",
-      "remaining": "Execute focused/full suites and two real PostgreSQL contention scenarios; native AP/GL reconciliation, coordination with bill payment paths, raw SQL and parent cascades remain separate open controls",
+      "remaining": "Bounded credit allocation verified including two observed PostgreSQL races; cash-payment persistence and full native AP/GL/SQL controls remain separate work",
       "changed_files": [
         "app/Models/VendorCredit.php",
         "app/Models/VendorCreditApplication.php",
@@ -119,19 +127,20 @@
         "tests/Postgres/VendorCreditAllocationConcurrencyTest.php",
         ".github/workflows/release-remediation.yml"
       ],
-      "evidence": "Exact 47746d12 run 46165159058 focused: 483 passed / 2470 assertions; PHPStan, audit and formatting pass. Full host and PostgreSQL evidence pending; later Bill/Vendor guards not included.",
+      "evidence": "Exact 3193b787 run 46166102052: 2173 full tests / 9705 assertions, zero failures/errors/skips; 546 focused / 2746 assertions; unchanged PHPStan, formatting, audits, container/frontend and 10 PostgreSQL cases / 127 assertions with twelve-table restore pass. Artifact 15273150627 digest verified. Coverage gate remains FAIL at 13543/15109.",
       "security_classification": "payable allocation integrity",
       "external_dependency": null,
-      "owner_action": null
+      "owner_action": null,
+      "verified_source": "3193b7871c4245a1f8f7ccdb50a92e19842c1e63"
     },
     {
       "id": "P0-HOST-COVERAGE",
       "requirement": "Existing 100% host gate",
       "status": "IN_PROGRESS",
-      "existing": "1596 uncovered host executable lines in completed fdd092fd run; coverage requirement remains 100%",
+      "existing": "1566 uncovered host executable lines at verified 3193b787; required coverage remains 100%",
       "remaining": "Meaningful behavioral coverage; no exclusions or lowered threshold",
       "changed_files": [],
-      "evidence": "Completed run 45945529405 job 140329808480; raw artifact expired, current candidate will produce fresh reports.",
+      "evidence": "Verified Clover/JUnit artifact 15273150627; reports preserved in task outputs",
       "security_classification": "mandatory release gate",
       "external_dependency": null,
       "owner_action": null
@@ -175,9 +184,9 @@
     {
       "id": "P0-PAYABLE-SOURCE-HISTORY",
       "requirement": "Preserve allocated bill source and vendor cascade history",
-      "status": "IMPLEMENTED_UNVERIFIED",
+      "status": "VERIFIED",
       "existing": "Persisted allocated-bill save/delete guards, exact settlement bounds, stale-state checks, API validation responses, atomic recordPayment rollback and guarded Vendor deletion implemented. Resource deletion is unavailable for allocated vendors; actual UI supports inactivation.",
-      "remaining": "Run 55 new bill/vendor cases and two actual vendor-resource flows plus existing bill/recurrence regressions and full exact-source checks. Independent BillPayment persistence, SQL/cascades outside model entry points and full native AP/GL acceptance remain open.",
+      "remaining": "Bounded allocated bill/vendor public-flow guards verified; independent BillPayment, SQL/cascades outside model entry points and complete native AP/GL remain open",
       "changed_files": [
         "app/Models/Bill.php",
         "app/Models/Vendor.php",
@@ -186,13 +195,33 @@
         "tests/Feature/PayableAllocationHistoryBoundaryTest.php",
         "tests/Feature/VendorHistoryResourceBoundaryTest.php"
       ],
-      "evidence": "Source review, PHP syntax, targeted Pint and actionlint pass; Linux runtime pending for these files.",
+      "evidence": "Exact 3193b787 run 46166102052: 2173 full tests / 9705 assertions, zero failures/errors/skips; 546 focused / 2746 assertions; unchanged PHPStan, formatting, audits, container/frontend and 10 PostgreSQL cases / 127 assertions with twelve-table restore pass. Artifact 15273150627 digest verified. Coverage gate remains FAIL at 13543/15109.",
       "security_classification": "payable settlement and history integrity",
+      "external_dependency": null,
+      "owner_action": null,
+      "verified_source": "3193b7871c4245a1f8f7ccdb50a92e19842c1e63"
+    },
+    {
+      "id": "P0-BILL-PAYMENT-LIFECYCLE",
+      "requirement": "Exact atomic payment and credit settlement with persisted authority",
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "existing": "Transactional BillPayment save/saveOrIgnore/update/delete rechecks persisted bill/vendor/bank and accounting-role authority; exact cash-plus-credit caps and summaries, rejected-write rollback, event cancellation checks and exact persisted amount_due implemented.",
+      "remaining": "Run 59 new dataset cases, existing settlement and host regressions, unchanged static/audit gates and two real cash/cash plus cash/credit PostgreSQL races. Native AP/GL, provider acknowledgements, durable audit/idempotency and raw SQL remain separate requirements.",
+      "changed_files": [
+        "app/Models/BillPayment.php",
+        "app/Models/Bill.php",
+        "tests/Feature/BillPaymentSettlementBoundaryTest.php",
+        "tests/Feature/HostSubledgerIntegrityTest.php",
+        "tests/Postgres/BillSettlementConcurrencyTest.php",
+        ".github/workflows/release-remediation.yml"
+      ],
+      "evidence": "Parent source review, PHP syntax, Pint and workflow actionlint pass. Only the existing supplier-payment fixture gained owned vendor/team links; every prior assertion remains. New source has no Linux runtime evidence yet.",
+      "security_classification": "cash/payable settlement integrity",
       "external_dependency": null,
       "owner_action": null
     }
   ],
-  "execution_note": "Finance Suite-only parallel writers own non-overlapping files. Primary reviews, integrates and verifies exact source. No paid resources, release publication, protected merge or production mutation.",
+  "execution_note": "Finance Suite-only parallel writers own non-overlapping paths. Parent integrated bounded source fixes and preserved exact 3193b787 raw evidence. New BillPayment candidate requires its own verification; no earlier result is inherited. No purchase, protected merge, publication or production mutation.",
   "current_security_audit": {
     "date": "2026-11-28",
     "advisories": 0,
@@ -202,20 +231,11 @@
     "evidence": "8f3bff01 strict Linux audit step passed on 28 November; new source must repeat its own audit."
   },
   "interim_verification": {
-    "source": "47746d125ffba3b3f2bb47405ffde373893b85f0",
-    "run": "https://github.com/sohail654312-gif/finance-suite/actions/runs/46165159058",
-    "status": "IN_PROGRESS",
-    "predecessor_failure": "8f3bff01 job 141040428772 failed PHPStan on missing VendorCredit tenant annotation and generic vendor relation. Corrected without suppressions in 47746d12; runtime had not executed at the failing source.",
-    "focused_passed": 483,
-    "focused_assertions": 2470,
-    "phpstan": "PASS",
-    "audit": "PASS",
-    "focused_formatting": "PASS (76 files)",
-    "full_suite": "Superseded for the next code candidate; no full-suite result inherited",
-    "postgres": "PASS (10 cases / 127 assertions)",
-    "scope_note": "This exact-source result excludes the subsequent allocated Bill and Vendor cascade guards.",
-    "restored_tables": 12,
-    "container": "PASS",
-    "frontend": "PASS"
+    "source": "3193b7871c4245a1f8f7ccdb50a92e19842c1e63",
+    "run": "https://github.com/sohail654312-gif/finance-suite/actions/runs/46166102052",
+    "status": "COMPLETED",
+    "full_tests": "PASS",
+    "host_coverage_gate": "FAIL",
+    "release_accepted": false
   }
 }

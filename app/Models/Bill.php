@@ -13,6 +13,7 @@ use App\Traits\IsTenantModel;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Support\Collection;
 
@@ -234,7 +235,8 @@ class Bill extends Model implements ApprovableRecord, Documentable
         return $this->hasMany(BillItem::class, 'bill_id', 'bill_id');
     }
 
-    public function payments()
+    /** @return HasMany<BillPayment, $this> */
+    public function payments(): HasMany
     {
         return $this->hasMany(BillPayment::class, 'bill_id', 'bill_id');
     }
@@ -245,9 +247,24 @@ class Bill extends Model implements ApprovableRecord, Documentable
     }
 
     // Calculated Attributes
-    public function getAmountDueAttribute(): int|float
+    public function getAmountDueAttribute(): string
     {
-        return $this->total_amount - $this->amount_paid;
+        $source = $this->exists ? $this->newQuery()->withTrashed()
+            ->whereKey($this->getRawOriginal($this->getKeyName(), $this->getKey()))->firstOrFail() : $this;
+        $cash = '0.00';
+        $credits = '0.00';
+        if ($source->exists) {
+            foreach ($source->payments()->cursor() as $payment) {
+                $cash = bcadd($cash, VendorCredit::canonicalAmount($payment->getRawOriginal('amount'), positive: true), 2);
+            }
+            foreach ((new VendorCreditApplication())->setConnection($this->getConnectionName())->newQuery()->where('bill_id', $source->getKey())->cursor() as $application) {
+                $credits = bcadd($credits, VendorCredit::canonicalAmount($application->getRawOriginal('amount_applied'), positive: true), 2);
+            }
+        }
+        $headerCash = VendorCredit::canonicalAmount($source->getAttributes()['amount_paid'] ?? '0.00');
+        $cash = bccomp($headerCash, $cash, 2) > 0 ? $headerCash : $cash;
+
+        return bcsub(VendorCredit::canonicalAmount($source->getAttributes()['total_amount'] ?? '0.00'), bcadd($cash, $credits, 2), 2);
     }
 
     public function getDaysOverdueAttribute(): int|float
@@ -304,26 +321,18 @@ class Bill extends Model implements ApprovableRecord, Documentable
         $this->save();
     }
 
-    public function recordPayment(array $paymentData)
+    public function recordPayment(array $paymentData): BillPayment
     {
-        return $this->getConnection()->transaction(function () use ($paymentData): BillPayment {
-            $payment = $this->payments()->create($paymentData);
+        if (! $this->exists || $this->isDirty($this->getKeyName())) {
+            throw new \DomainException('Bill payments require an unchanged persisted bill identity.');
+        }
+        $payment = $this->payments()->create($paymentData);
+        if (! $payment->exists) {
+            throw new \DomainException('Bill payment could not be persisted.');
+        }
+        $this->refresh();
 
-            // Update amount paid
-            $this->amount_paid = $this->payments()->sum('amount');
-
-            // Update payment status
-            if ($this->amount_paid >= $this->total_amount) {
-                $this->payment_status = 'paid';
-                $this->status = 'paid';
-            } elseif ($this->amount_paid > 0) {
-                $this->payment_status = 'partial';
-            }
-
-            $this->save();
-
-            return $payment;
-        });
+        return $payment;
     }
 
     public function approvalAmount(): float

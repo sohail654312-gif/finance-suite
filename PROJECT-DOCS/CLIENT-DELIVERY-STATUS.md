@@ -1,90 +1,58 @@
-# Finance Suite client-delivery work — 28 November 2026
+# Finance Suite client-delivery verification
 
-The latest mission is Finance Suite only. Other Codeedge repositories remain unchanged.
-The [machine-readable ledger](CLIENT-DELIVERY-STATUS.json) separates implementation,
-verification and acceptance. It supplements the canonical 18 accounting gates and
-32-stage lifecycle; it does not replace them or change the 100% host coverage gate.
+Scope remains Finance Suite only. The [machine-readable requirement ledger](CLIENT-DELIVERY-STATUS.json)
+separates implementation, verification and acceptance. Other Codeedge repositories
+remain unchanged. The canonical [18 accounting gates](FINANCE-SUITE-V1-ACCEPTANCE.md)
+and [32-stage lifecycle](FINANCIAL-LIFECYCLE-EVIDENCE.md) remain the acceptance basis.
 
-Verified test baseline: `fdd092fd4bca7c31da68d8c98339913494e8569a`, 1,894 host tests /
-8,249 assertions, zero failures/skips, eight dedicated PostgreSQL cases / 96 assertions
-and exact isolated restoration across eight tables. Host coverage is
-13,201/14,797 = 89.2140%; the 100% release gate correctly fails. The one-day artifact
-has expired; completed logs remain available. Earlier 8003 raw reports and the
-continuation package are preserved separately in the task's outputs directory.
+Verified source: `3193b7871c4245a1f8f7ccdb50a92e19842c1e63`.
+[Run 46166102052](https://github.com/sohail654312-gif/finance-suite/actions/runs/46166102052)
+passed **2,173 host tests / 9,705 assertions**, with zero failures, errors or skips.
+Focused regressions passed **546 tests / 2,746 assertions**. PostgreSQL passed
+**ten cases / 127 assertions**, including real competing allocation requests,
+and twelve isolated restored tables matched. PHPStan, full/targeted formatting,
+strict audits, module validation, foundation checks, frontend/container builds
+and deployment-manifest rendering passed. Nothing was deployed or published.
 
-Phase A is active: resolve twelve fresh Symfony advisories with a normal Linux
-Composer-generated lock; repair reconciliation precision, locked HMRC detail
-mutations, and persisted Copilot/automation membership and role boundaries.
-Parallel writers own non-overlapping paths; only the primary writer commits/pushes.
-Every source change requires focused and full exact-SHA evidence before VERIFIED.
+The unchanged coverage gate correctly **FAILS**: **13,543 / 15,109 = 89.6353%**;
+**1,566 executable lines remain uncovered**, and 100% is required. Artifact
+15273150627 was downloaded and verified against archive SHA-256
+`30073bfbdae4edf5f3beadd633d5be0961c66d48690a14d01ef6244a5a928deb`.
+Raw JUnit/Clover reports and the parsed gap summary are preserved in task outputs.
+Earlier results remain historical; no result is transferred to changed source.
 
-The normal Linux dependency proposal passed in [run 45934915524](https://github.com/sohail654312-gif/finance-suite/actions/runs/45934915524).
-Its artifact 15170731054 was hash-verified and applied unchanged: seven Symfony
-packages, including the required http-foundation companion, now use 8.1.12.
-Current local strict metadata validation and locked audit pass with zero advisories.
-Application compatibility passed both focused and full Linux suites at fdd092fd. The vendor
-documents the [HTTP client fix](https://symfony.com/cve-2026-133750) and
-[Mailer TLS fix](https://symfony.com/cve-2026-133751) at that version boundary.
+Bounded verified fixes include compatible Symfony 8.1.12 security updates from a
+normal Linux Composer proposal, decimal reconciliation, persisted Copilot/automation
+authority, eventless journal persistence guards, locked PAYE/CT child snapshots,
+vendor-credit allocation and allocated bill/vendor history protection. Valid
+posting, reversal, filing linkage, ordinary notes and unallocated deletion controls
+remain covered. Vendor inactivation is available when history prevents deletion.
 
-Reconciliation now uses decimal strings and exact comparisons, rejects matched
-foreign action accounts and rolls direct reconciliation writes back atomically.
-Its 26 new cases passed in the focused Linux run below. Copilot/automation API changes
-recheck persisted selected-team membership and restrict record mutations to
-persisted owners/admins/accountants while retaining read operations. Their actual
-API regressions passed in that focused run. These boundary repairs do not turn the existing
-Copilot request recorder into a conversational or authoritative AI Accountant.
+The initial allocated-bill candidate exposed a test-snapshot error and missing UI
+visibility wiring. The strict raw-row comparison now begins with a persisted
+snapshot, and both delete actions use the resource guard. The final 3193b787 run
+passed those actual API, model and Livewire regressions; no assertion or gate was removed.
 
-At exact source `fdd092fd4bca7c31da68d8c98339913494e8569a`,
-[run 45945529405](https://github.com/sohail654312-gif/finance-suite/actions/runs/45945529405)
-passed 139 focused tests / 631 assertions, PHPStan, strict locked dependency audit,
-frontend audit/build, image build and manifest rendering, and PostgreSQL concurrency
-and isolated backup/restore. All 1,894 full tests passed; the unchanged 100% coverage
-gate failed. These results precede the following patches and do not verify them.
+The next increment addresses independent legacy BillPayment writes: raw positive
+cents, transaction-held source/authority checks, exact cash-plus-credit caps,
+derived summaries and exact amount due. Two further PostgreSQL scenarios exercise
+cash/cash and cash/credit contention, and the restore proof will include
+bill_payments. This later work is **IMPLEMENTED_UNVERIFIED** until its own Linux
+execution completes; it is excluded from the verified source above.
 
-The next candidate adds persisted-state PAYE/CT detail guards with 138 new cases,
-including stale company, parent linkage, totals, payloads and database defaults.
-Valid provider first-linkage remains supported. It also adds 22 journal regressions
-and persistence guards for forged posted creation or eventless promotion. Direct SQL
-posting, mutable HMRC parent history and missing statutory schema remain open.
-Vendor-credit allocation now validates raw positive cents, locks credit/bill/vendor
-rows, checks persisted accounting roles and derives balances from actual applications.
-It preserves the persisted total and vendor during stale saves, prohibits foreign
-header links, and displays application history read-only. Two PostgreSQL scenarios
-will require observed contention and one successful allocation with the other
-rejected for insufficient remaining balance. The restore proof expands to twelve
-tables while preserving earlier ledger fixtures. These changes passed the focused
-Linux run below; full and PostgreSQL evidence remain pending. Native AP/GL reconciliation, coordination with payment
-paths, direct SQL and parent cascades remain separate open controls.
+Remaining engineering includes direct SQL posting/history boundaries, full native
+AR/AP and parallel-ledger reconciliation, inventory, tax/FX, reports, complete
+period/year-end evidence and meaningful coverage of every remaining host line.
+Statutory PAYE/CT calculations remain unavailable where persisted schema is missing;
+test-only columns or simplified tax expectations do not certify them. Model payment
+records are not live provider acknowledgements or proof of GL posting/audit completeness.
 
-The 8f3bff01 candidate failed PHPStan before runtime execution because the new
-vendor-credit tenant field and vendor relation needed precise model annotations.
-These were corrected without suppression at `47746d125ffba3b3f2bb47405ffde373893b85f0`;
-[run 46165159058](https://github.com/sohail654312-gif/finance-suite/actions/runs/46165159058)
-passed 483 focused cases / 2,470 assertions, unchanged PHPStan, formatting and locked
-audit. PostgreSQL passed ten cases / 127 assertions, including both allocation races;
-twelve-table isolated restore comparisons, container and frontend checks also passed.
-Its full run is superseded by the next candidate without inheriting a full-suite result.
+The AI Accountant, authorized financial tools, English/Urdu/Roman Urdu conversation,
+controlled drafts/automation, onboarding, extraction and voice remain separate work.
+The existing Copilot request recorder is not conversational inference or authoritative
+tool execution. No model receives unrestricted SQL, commands or provider credentials.
 
-The next increment adds 55 allocated-bill and vendor-history cases, plus two actual
-vendor-resource flows. It bounds bill source edits by exact settled totals, preserves
-source identity and history, maps API denials to validation errors and atomically rolls
-back rejected recordPayment inserts. A vendor with allocation history cannot be deleted;
-the resource supports inactivation instead. Syntax, formatting and workflow checks pass;
-these later files still need Linux runtime verification. Independent legacy BillPayment writes and raw SQL remain
-open; neither these repairs nor passing tests establish native AP/GL reconciliation.
-
-Phase B/C remain open: complete native accounting and authoritative subledger,
-inventory/report reconciliation, every canonical acceptance scenario and meaningful
-coverage of all remaining host lines. Statutory calculations cannot be certified
-through fabricated schema or simplified financial expectations.
-
-AI Accountant, secure financial tools, multilingual conversation, automation,
-onboarding, receipt extraction and voice are tracked independently. Existing Copilot
-recording is not conversational AI. No model receives unrestricted SQL, commands,
-provider credentials or authority to post financial records. No paid inference or
-external financial action is authorized by this engineering mission.
-
-Production is not deployed. Missing hosting credentials and independent reviews
-remain external requirements after software gates; unresolved code is engineering
-work rather than an external blocker. No release acceptance or completion percentage
-is claimed.
+Production is not deployed. Authorized infrastructure and independent operational
+and release review remain external requirements after the engineering gates.
+No paid resources, protected merge, release tag or production action was used.
+Commercial delivery is not accepted, and no overall completion percentage is claimed.
