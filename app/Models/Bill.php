@@ -6,6 +6,7 @@ namespace App\Models;
 
 use App\Concerns\Approvable;
 use App\Concerns\HasDocuments;
+use App\Concerns\HasPayableLedgerPosting;
 use App\Concerns\Recurring;
 use App\Contracts\ApprovableRecord;
 use App\Contracts\Documentable;
@@ -32,6 +33,7 @@ class Bill extends Model implements ApprovableRecord, Documentable
     use Approvable;
     use HasDocuments;
     use HasFactory, SoftDeletes;
+    use HasPayableLedgerPosting;
     use IsTenantModel;
     use Recurring;
 
@@ -73,6 +75,7 @@ class Bill extends Model implements ApprovableRecord, Documentable
 
     #[\Override]
     protected $casts = [
+        'journal_entry_id' => 'integer',
         'bill_date' => 'date',
         'due_date' => 'date',
         'subtotal_amount' => 'decimal:2',
@@ -85,6 +88,25 @@ class Bill extends Model implements ApprovableRecord, Documentable
         'recurrence_end' => 'date',
         'last_generated' => 'date',
     ];
+
+    #[\Override]
+    protected $attributes = ['total_amount' => '0.00'];
+
+    protected function payableLedgerTeamId(): int
+    {
+        return (int) $this->team_id;
+    }
+
+    protected function payableLedgerReference(): string
+    {
+        return 'bill:'.$this->getKey();
+    }
+
+    protected function payableLedgerImmutableFields(): array
+    {
+        return ['vendor_id', 'team_id', 'bill_number', 'bill_date', 'due_date', 'subtotal_amount',
+            'tax_amount', 'total_amount', 'tax_rate_id', 'purchase_order_id', 'reference_number'];
+    }
 
     #[\Override]
     public function save(array $options = []): bool
@@ -118,6 +140,12 @@ class Bill extends Model implements ApprovableRecord, Documentable
 
     private function assertAllocationHistory(bool $deleting = false): void
     {
+        $this->assertPayableLedgerHistory($deleting);
+        if ($this->exists && $this->newQueryWithoutScopes()
+            ->whereKey($this->getRawOriginal($this->getKeyName()))->whereNotNull('journal_entry_id')->exists()
+            && $this->isDirty('status') && ! in_array($this->status, ['open', 'overdue', 'paid'], true)) {
+            throw new \DomainException('A posted bill cannot be made draft or void.');
+        }
         if (! $this->exists) {
             return;
         }

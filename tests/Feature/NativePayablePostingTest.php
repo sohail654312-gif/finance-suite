@@ -1,0 +1,169 @@
+<?php
+
+declare(strict_types=1);
+
+use App\Exceptions\ApprovalDeniedException;
+use App\Models\Account;
+use App\Models\ApprovalRule;
+use App\Models\Bill;
+use App\Models\Customer;
+use App\Models\Invoice;
+use App\Models\JournalEntry;
+use App\Models\Payment;
+use App\Models\User;
+use App\Models\Vendor;
+use App\Services\ApprovalService;
+use App\Services\BillPaymentPostingService;
+use App\Services\BillPostingService;
+use App\Services\InvoicePostingService;
+use App\Services\NativeControlReconciliationService;
+use App\Services\PaymentPostingService;
+use App\Services\TeamManagementService;
+use App\Services\TenantProvisioningService;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Notification;
+use Spatie\Permission\Models\Role;
+use Symfony\Component\HttpKernel\Exception\HttpException;
+
+beforeEach(function (): void {
+    $owner = User::factory()->create();
+    $this->payableTeam = app(TeamManagementService::class)->createPersonalTeamForUser($owner);
+    $this->payableOwner = $owner->fresh();
+    $this->actingAs($this->payableOwner);
+    app(TenantProvisioningService::class)->provisionChartOfAccounts($this->payableTeam);
+    $this->payableExpense = Account::where('team_id', $this->payableTeam->getKey())->where('account_number', 5100)->sole();
+    $vendor = Vendor::factory()->create(['team_id' => $this->payableTeam->getKey()]);
+    $this->nativeBill = Bill::factory()->create(['team_id' => $this->payableTeam->getKey(), 'vendor_id' => $vendor->getKey(),
+        'bill_date' => '2026-06-01', 'due_date' => '2026-07-01', 'total_amount' => '0.00', 'status' => 'open']);
+    $this->nativeBillLine = $this->nativeBill->items()->create([
+        'account_id' => $this->payableExpense->getKey(), 'description' => 'Actual supplier service', 'quantity' => 1, 'unit_price' => '60.15',
+    ]);
+    $this->nativeBill->refresh();
+});
+
+it('completes real native invoice receipt bill and payment postings with independently reconciled controls', function (): void {
+    $account = fn (int $code) => Account::where('team_id', $this->payableTeam->getKey())->where('account_number', $code)->sole();
+    $opening = JournalEntry::factory()->create(['team_id' => $this->payableTeam->getKey(), 'user_id' => $this->payableOwner->getKey(),
+        'entry_date' => '2026-06-01', 'entry_type' => 'general']);
+    $opening->lines()->create(['account_id' => $account(1000)->getKey(), 'debit_amount' => '1000.00', 'credit_amount' => '0.00']);
+    $opening->lines()->create(['account_id' => $account(3000)->getKey(), 'credit_amount' => '1000.00', 'debit_amount' => '0.00']);
+    $opening->post();
+    $customer = Customer::factory()->create(['team_id' => $this->payableTeam->getKey()]);
+    $invoice = Invoice::factory()->create(['team_id' => $this->payableTeam->getKey(), 'customer_id' => $customer->getKey(),
+        'invoice_date' => '2026-06-01', 'total_amount' => '240.25']);
+    app(InvoicePostingService::class)->post($invoice);
+    $receipt = Payment::create(['team_id' => $this->payableTeam->getKey(), 'invoice_id' => $invoice->getKey(),
+        'payment_date' => '2026-06-02', 'payment_amount' => '100.10']);
+    app(PaymentPostingService::class)->post($receipt);
+    app(BillPostingService::class)->post($this->nativeBill);
+    $payment = $this->nativeBill->recordPayment(['payment_date' => '2026-06-02', 'amount' => '40.00']);
+    app(BillPaymentPostingService::class)->post($payment);
+
+    $control = app(NativeControlReconciliationService::class)->snapshot('2026-06-02');
+    expect($control['receivables'])->toMatchArray(['ledger_balance' => '140.15', 'posted_source_balance' => '140.15', 'variance' => '0.00'])
+        ->and($control['payables'])->toMatchArray(['ledger_balance' => '20.15', 'posted_source_balance' => '20.15', 'variance' => '0.00'])
+        ->and($control['cash_ledger_balance'])->toBe('1060.10')->and($control['balances_agree'])->toBeTrue()
+        ->and(array_sum($control['pending_postings']))->toBe(0)
+        ->and($this->nativeBill->fresh()->amount_due)->toBe('20.15')
+        ->and(JournalEntry::where('is_posted', true)->count())->toBe(5);
+    $assets = bcadd($account(1000)->balance, $account(1100)->balance, 2);
+    $income = bcsub($account(4000)->balance, $account(5100)->balance, 2);
+    $liabilitiesAndEquity = bcadd($account(2000)->balance, bcadd($account(3000)->balance, $income, 2), 2);
+    expect($assets)->toBe('1200.25')->and($liabilitiesAndEquity)->toBe($assets)
+        ->and($income)->toBe('180.10')
+        ->and(bcadd($assets, $account(5100)->balance, 2))->toBe('1260.40')
+        ->and(bcadd($account(2000)->balance, bcadd($account(3000)->balance, $account(4000)->balance, 2), 2))->toBe('1260.40');
+    $earlier = app(NativeControlReconciliationService::class)->snapshot('2026-06-01');
+    expect($earlier['receivables']['ledger_balance'])->toBe('240.25')
+        ->and($earlier['payables']['ledger_balance'])->toBe('60.15')->and($earlier['cash_ledger_balance'])->toBe('1000.00');
+});
+
+it('posts each payable once using persisted facts despite stale callers and retries', function (): void {
+    $stale = $this->nativeBill->fresh();
+    $stale->total_amount = '999.99';
+    $first = app(BillPostingService::class)->post($stale);
+    $again = app(BillPostingService::class)->post($this->nativeBill);
+    $payment = $this->nativeBill->recordPayment(['payment_date' => '2026-06-02', 'amount' => '40.00']);
+    $stalePayment = $payment->fresh();
+    $paymentJournal = app(BillPaymentPostingService::class)->post($payment);
+    $stalePayment->amount = '999.99';
+    $retried = app(BillPaymentPostingService::class)->post($stalePayment);
+    expect($first->getKey())->toBe($again->getKey())->and($paymentJournal->getKey())->toBe($retried->getKey())
+        ->and(JournalEntry::count())->toBe(2)
+        ->and($first->lines()->where('credit_amount', '>', 0)->sole()->credit_amount)->toBe('60.15')
+        ->and($retried->lines()->where('debit_amount', '>', 0)->sole()->debit_amount)->toBe('40.00');
+});
+
+it('rejects incomplete or inconsistent source bills atomically', function (string $change): void {
+    match ($change) {
+        'header' => DB::table('bills')->where('bill_id', $this->nativeBill->getKey())->update(['total_amount' => '60.16']),
+        'account' => $this->nativeBillLine->update(['account_id' => null]),
+        'draft' => $this->nativeBill->update(['status' => 'draft']),
+        'tax' => DB::table('bills')->where('bill_id', $this->nativeBill->getKey())->update(['tax_amount' => '1.00', 'total_amount' => '61.15']),
+    };
+    expect(fn () => app(BillPostingService::class)->post($this->nativeBill))->toThrow(DomainException::class);
+    expect($this->nativeBill->fresh()->journal_entry_id)->toBeNull()->and(JournalEntry::count())->toBe(0)
+        ->and(Account::where('team_id', $this->payableTeam->getKey())->where('balance', '!=', 0)->count())->toBe(0);
+})->with(['header', 'account', 'draft', 'tax']);
+
+it('requires posting the source bill before its cash payment', function (): void {
+    $payment = $this->nativeBill->recordPayment(['payment_date' => '2026-06-02', 'amount' => '40.00']);
+    expect(fn () => app(BillPaymentPostingService::class)->post($payment))->toThrow(DomainException::class, 'Post the source bill');
+    expect(JournalEntry::count())->toBe(0)->and($payment->fresh()->journal_entry_id)->toBeNull();
+});
+
+it('enforces configured source approval before creating any payable journal', function (): void {
+    Notification::fake();
+    setPermissionsTeamId($this->payableTeam->getKey());
+    Role::findOrCreate('manager', 'web');
+    $checker = User::factory()->create(['current_team_id' => $this->payableTeam->getKey()]);
+    $this->payableTeam->users()->attach($checker, ['role' => 'accountant']);
+    $checker->assignRole('manager');
+    ApprovalRule::create(['team_id' => $this->payableTeam->getKey(), 'approvable_type' => 'Bill',
+        'min_amount' => '0.00', 'steps' => ['manager'], 'is_active' => true]);
+    $this->nativeBill->submitForApproval();
+    expect(fn () => app(BillPostingService::class)->post($this->nativeBill))->toThrow(ApprovalDeniedException::class);
+    expect(JournalEntry::count())->toBe(0);
+    app(ApprovalService::class)->approve($this->nativeBill->approvalRequest()->firstOrFail()->steps()->firstOrFail(), $checker);
+    expect(app(BillPostingService::class)->post($this->nativeBill)->is_posted)->toBeTrue();
+});
+
+it('protects posted payable headers and cash rows through eventless mutations', function (string $source, string $operation): void {
+    app(BillPostingService::class)->post($this->nativeBill);
+    $payment = $this->nativeBill->recordPayment(['payment_date' => '2026-06-02', 'amount' => '40.00']);
+    app(BillPaymentPostingService::class)->post($payment);
+    $record = $source === 'bill' ? $this->nativeBill->fresh() : $payment->fresh();
+    if (str_starts_with($operation, 'save')) {
+        $record->{$source === 'bill' ? 'total_amount' : 'amount'} = '1.00';
+    }
+    expect(fn () => $record->{$operation}())->toThrow(DomainException::class);
+    expect($this->nativeBill->fresh()->total_amount)->toBe('60.15')->and($payment->fresh()->amount)->toBe('40.00')
+        ->and(JournalEntry::where('is_posted', true)->count())->toBe(2);
+})->with(['bill', 'payment'])->with(['save', 'saveQuietly', 'saveOrIgnore', 'delete', 'deleteQuietly']);
+
+it('protects posted source lines and permits ordinary payable notes', function (): void {
+    app(BillPostingService::class)->post($this->nativeBill);
+    $line = $this->nativeBillLine->fresh();
+    $line->unit_price = '1.00';
+    expect(fn () => $line->saveQuietly())->toThrow(DomainException::class);
+    expect(fn () => $this->nativeBillLine->fresh()->deleteQuietly())->toThrow(DomainException::class);
+    expect(fn () => $this->nativeBill->fresh()->forceDelete())->toThrow(DomainException::class);
+    $this->nativeBill->fresh()->update(['notes' => 'Reviewed posted source']);
+    expect($this->nativeBill->fresh()->notes)->toBe('Reviewed posted source');
+});
+
+it('rejects forged posting links and foreign selected teams', function (): void {
+    $bill = $this->nativeBill->fresh();
+    $bill->forceFill(['journal_entry_id' => 999999]);
+    expect(fn () => $bill->saveQuietly())->toThrow(DomainException::class);
+    $outsider = User::factory()->create();
+    app(TeamManagementService::class)->createPersonalTeamForUser($outsider);
+    $this->actingAs($outsider->fresh());
+    try {
+        app(BillPostingService::class)->post($this->nativeBill);
+        test()->fail('Foreign team posting must be denied.');
+    } catch (HttpException $exception) {
+        expect($exception->getStatusCode())->toBe(403);
+    }
+    expect(JournalEntry::count())->toBe(0);
+});

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Models;
 
+use App\Concerns\HasPayableLedgerPosting;
 use Closure;
 use DomainException;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -19,6 +20,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 class BillPayment extends Model
 {
     use HasFactory;
+    use HasPayableLedgerPosting;
 
     #[\Override]
     protected $primaryKey = 'payment_id';
@@ -27,7 +29,22 @@ class BillPayment extends Model
     protected $fillable = ['bill_id', 'payment_date', 'amount', 'payment_method', 'reference_number', 'bank_account_id', 'notes'];
 
     #[\Override]
-    protected $casts = ['payment_date' => 'date', 'amount' => 'decimal:2'];
+    protected $casts = ['payment_date' => 'date', 'amount' => 'decimal:2', 'journal_entry_id' => 'integer'];
+
+    protected function payableLedgerTeamId(): int
+    {
+        return (int) $this->bill()->withTrashed()->value('team_id');
+    }
+
+    protected function payableLedgerReference(): string
+    {
+        return 'bill-payment:'.$this->getKey();
+    }
+
+    protected function payableLedgerImmutableFields(): array
+    {
+        return ['bill_id', 'payment_date', 'amount', 'bank_account_id', 'payment_method', 'reference_number'];
+    }
 
     /** @return BelongsTo<Bill, $this> */
     public function bill(): BelongsTo
@@ -79,6 +96,7 @@ class BillPayment extends Model
 
             // All payment and credit writers serialize on the bill before child locks.
             $stored = $this->exists ? $this->newQuery()->whereKey($key)->lockForUpdate()->firstOrFail() : null;
+            $this->assertPayableLedgerHistory($deleting);
             if ($stored !== null && ($this->isDirty($this->getKeyName())
                 || (string) $stored->bill_id !== (string) $billId
                 || (string) $stored->bill_id !== (string) $this->getRawOriginal('bill_id')

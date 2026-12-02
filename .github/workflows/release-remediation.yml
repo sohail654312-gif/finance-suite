@@ -73,6 +73,10 @@ jobs:
           app/Filament/App/Resources/Invoices/InvoiceResource.php
           app/Filament/App/Resources/JournalEntries/JournalEntryResource.php
           tests/Feature/Approval/NativeApprovalPostingBoundaryTest.php
+          app/Concerns/HasPayableLedgerPosting.php app/Services/BillPostingService.php
+          app/Services/BillPaymentPostingService.php app/Services/NativeControlReconciliationService.php
+          app/Models/BillItem.php tests/Feature/NativePayablePostingTest.php
+          database/migrations/2026_12_11_000001_link_native_payables_to_ledger.php
           tests/Unit/DeploymentContractTest.php
           tests/Feature/PostingReversal/RecomputeStatusTest.php
           tests/Feature/ReconciliationPrecisionBoundaryTest.php tests/Feature/AiAutomationTenantBoundaryTest.php
@@ -147,6 +151,7 @@ jobs:
           tests/Feature/PayableAllocationHistoryBoundaryTest.php tests/Feature/VendorHistoryResourceBoundaryTest.php
           tests/Feature/Api/BillApiTest.php tests/Feature/Recurring/RecurringBillTest.php
           tests/Feature/BillPaymentSettlementBoundaryTest.php
+          tests/Feature/NativePayablePostingTest.php
           tests/Feature/CustomerCreditHistoryBoundaryTest.php tests/Feature/CustomerCreditResourceBoundaryTest.php
           tests/Feature/Approval tests/Feature/Api/OutboundPaymentApprovalTest.php tests/Feature/Procurement/PurchaseRequestApprovalTest.php
           tests/Unit/DeploymentContractTest.php
