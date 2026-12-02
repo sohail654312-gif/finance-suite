@@ -20,9 +20,13 @@ jobs:
           extensions: mbstring, pdo, pdo_sqlite, bcmath, opcache, zip, gd, intl, dom, curl, pcntl, posix, sockets
           coverage: none
       - run: composer validate --strict
+      - name: Read public VCS metadata through Composer's Git transport
+        run: |
+          composer config --global use-github-api false
+          composer config --global github-protocols https
       - name: Resolve only affected packages and necessary dependencies
         env:
-          COMPOSER_AUTH: '{"github-oauth":{"github.com":"${{ github.token }}"}}'
+          GIT_TERMINAL_PROMPT: '0'
         run: >-
           composer update filament/filament:5.12.1
           filament/spatie-laravel-settings-plugin:5.12.1
