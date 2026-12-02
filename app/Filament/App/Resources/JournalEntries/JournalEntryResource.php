@@ -4,11 +4,13 @@ declare(strict_types=1);
 
 namespace App\Filament\App\Resources\JournalEntries;
 
+use App\Exceptions\ApprovalDeniedException;
 use App\Filament\App\Resources\JournalEntries\Pages\CreateJournalEntry;
 use App\Filament\App\Resources\JournalEntries\Pages\EditJournalEntry;
 use App\Filament\App\Resources\JournalEntries\Pages\ListJournalEntries;
 use App\Models\Account;
 use App\Models\JournalEntry;
+use App\Support\PersistedTeamAccess;
 use Filament\Actions\Action;
 use Filament\Actions\DeleteAction;
 use Filament\Actions\EditAction;
@@ -232,6 +234,18 @@ class JournalEntryResource extends Resource
             ])
             ->recordActions([
                 EditAction::make(),
+                Action::make('submitForApproval')
+                    ->label('Submit for approval')
+                    ->requiresConfirmation()
+                    ->visible(fn (JournalEntry $record): bool => ! $record->is_posted && PersistedTeamAccess::canWriteRecord($record))
+                    ->action(function (JournalEntry $record): void {
+                        try {
+                            $record->submitForApproval();
+                            Notification::make()->title('Approval submission processed')->success()->send();
+                        } catch (ApprovalDeniedException $exception) {
+                            Notification::make()->title('Cannot submit journal')->body($exception->getMessage())->danger()->send();
+                        }
+                    }),
                 Action::make('post')
                     ->icon('heroicon-o-arrow-up-circle')
                     ->color('success')

@@ -6,6 +6,7 @@ namespace App\Models;
 
 use App\Concerns\Approvable;
 use App\Contracts\ApprovableRecord;
+use App\Services\ApprovalService;
 use App\Traits\IsTenantModel;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -236,6 +237,8 @@ class JournalEntry extends Model implements ApprovableRecord
             if (! $entry->isBalanced()) {
                 throw new \DomainException('Journal entry must be balanced before posting.');
             }
+
+            app(ApprovalService::class)->assertApproved($entry);
 
             $team = Team::query()->whereKey($entry->team_id)->lockForUpdate()->first();
             if (! $team instanceof Team) {

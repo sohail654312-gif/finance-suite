@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Filament\App\Resources\Invoices;
 
+use App\Exceptions\ApprovalDeniedException;
 use App\Filament\App\Resources\Invoices\Pages\CreateInvoice;
 use App\Filament\App\Resources\Invoices\Pages\EditInvoice;
 use App\Filament\App\Resources\Invoices\Pages\ListInvoices;
@@ -11,6 +12,7 @@ use App\Filament\App\Resources\Invoices\RelationManagers\DocumentsRelationManage
 use App\Models\Invoice;
 use App\Services\InvoicePostingService;
 use App\Services\PostingReversalService;
+use App\Support\PersistedTeamAccess;
 use Filament\Actions\Action;
 use Filament\Actions\EditAction;
 use Filament\Forms\Components\DatePicker;
@@ -136,6 +138,18 @@ class InvoiceResource extends Resource
             ])
             ->recordActions([
                 EditAction::make(),
+                Action::make('submitForApproval')
+                    ->label('Submit for approval')
+                    ->requiresConfirmation()
+                    ->visible(fn (Invoice $record): bool => $record->journal_entry_id === null && PersistedTeamAccess::canWriteRecord($record))
+                    ->action(function (Invoice $record): void {
+                        try {
+                            $record->submitForApproval();
+                            Notification::make()->title('Approval submission processed')->success()->send();
+                        } catch (ApprovalDeniedException $exception) {
+                            Notification::make()->title('Cannot submit invoice')->body($exception->getMessage())->danger()->send();
+                        }
+                    }),
                 Action::make('download')
                     ->icon('heroicon-o-document-arrow-down')
                     ->action(fn (Invoice $record) => response()->streamDownload(

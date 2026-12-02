@@ -83,7 +83,7 @@ class ApprovalService
             return false;
         }
         $source = $request->approvable;
-        if (! $source instanceof Model || ! $source instanceof ApprovableRecord) {
+        if (! $source instanceof Model) {
             return false;
         }
         try {
@@ -158,7 +158,7 @@ class ApprovalService
         DB::transaction(function () use ($step, $user, $reason, $approve): void {
             $initial = ApprovalStep::query()->findOrFail($step->getRawOriginal($step->getKeyName(), $step->getKey()));
             $candidate = $initial->request?->approvable;
-            if (! $candidate instanceof Model || ! $candidate instanceof ApprovableRecord) {
+            if (! $candidate instanceof Model) {
                 throw new ApprovalDeniedException('The approval source no longer exists.');
             }
             $source = $candidate->newQuery()->whereKey($candidate->getKey())->lockForUpdate()->firstOrFail();

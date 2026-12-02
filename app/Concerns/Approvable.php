@@ -17,6 +17,7 @@ trait Approvable
 {
     abstract public function approvalAmount(): float;
 
+    /** @return MorphOne<ApprovalRequest, $this> */
     public function approvalRequest(): MorphOne
     {
         return $this->morphOne(ApprovalRequest::class, 'approvable')->latestOfMany();

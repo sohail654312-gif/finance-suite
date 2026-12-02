@@ -41,6 +41,7 @@ class InvoicePostingService
             if (bccomp($amount, '0', 2) <= 0) {
                 throw new RuntimeException('Invoice amount must be positive.');
             }
+            app(ApprovalService::class)->assertApproved($source);
             $receivable = $this->resolveByNumber($teamId, 1100);
             $schedule = RevenueSchedule::query()->where('invoice_id', $source->getKey())->lockForUpdate()->first();
             if ($schedule instanceof RevenueSchedule
