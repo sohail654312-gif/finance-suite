@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services;
 
+use App\Models\Account;
 use App\Models\Bill;
 use App\Models\BillPayment;
 use App\Models\CreditMemoApplication;
@@ -27,6 +28,10 @@ class NativeControlReconciliationService
 
         return DB::transaction(function () use ($teamId, $asOf): array {
             Team::query()->whereKey($teamId)->sharedLock()->firstOrFail();
+            $accounts = Account::query()->where('team_id', $teamId)->where('is_active', true)
+                ->whereIn('account_number', [1000, 1100, 2000])->get()->keyBy('account_number');
+            $configured = $accounts->count() === 3 && $accounts->get(1000)?->normal_balance === 'debit'
+                && $accounts->get(1100)?->normal_balance === 'debit' && $accounts->get(2000)?->normal_balance === 'credit';
             $receivable = $this->ledgerBalance($teamId, $asOf, 1100, debit: true);
             $payable = $this->ledgerBalance($teamId, $asOf, 2000, debit: false);
             $invoices = Invoice::query()->where('team_id', $teamId)->whereDate('invoice_date', '<=', $asOf)
@@ -46,7 +51,7 @@ class NativeControlReconciliationService
             $vendorCredits = VendorCreditApplication::query()->whereIn('bill_id', $bills->modelKeys())->whereDate('application_date', '<=', $asOf)->count();
 
             return [
-                'as_of' => $asOf, 'team_id' => $teamId,
+                'as_of' => $asOf, 'team_id' => $teamId, 'controls_configured' => $configured,
                 'receivables' => ['ledger_balance' => $receivable, 'posted_source_balance' => $ar, 'variance' => $arVariance,
                     'unsupported_credit_applications' => $customerCredits],
                 'payables' => ['ledger_balance' => $payable, 'posted_source_balance' => $ap, 'variance' => $apVariance,
@@ -59,7 +64,7 @@ class NativeControlReconciliationService
                     'bill_payments' => BillPayment::query()->whereHas('bill', fn ($q) => $q->where('team_id', $teamId))
                         ->whereDate('payment_date', '<=', $asOf)->whereNull('journal_entry_id')->count(),
                 ],
-                'balances_agree' => bccomp($arVariance, '0.00', 2) === 0 && bccomp($apVariance, '0.00', 2) === 0
+                'balances_agree' => $configured && bccomp($arVariance, '0.00', 2) === 0 && bccomp($apVariance, '0.00', 2) === 0
                     && $customerCredits === 0 && $vendorCredits === 0,
             ];
         });

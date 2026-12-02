@@ -10,6 +10,11 @@ use App\Filament\App\Resources\Bills\Pages\ListBills;
 use App\Filament\App\Resources\Invoices\RelationManagers\DocumentsRelationManager;
 use App\Models\Bill;
 use App\Models\TaxRate;
+use App\Models\VendorCreditApplication;
+use App\Services\BillPaymentPostingService;
+use App\Services\BillPostingService;
+use App\Support\PersistedTeamAccess;
+use Filament\Actions\Action;
 use Filament\Actions\BulkActionGroup;
 use Filament\Actions\DeleteBulkAction;
 use Filament\Actions\EditAction;
@@ -18,14 +23,46 @@ use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
+use Filament\Notifications\Notification;
 use Filament\Resources\Resource;
 use Filament\Schemas\Schema;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Validation\Rule;
 
 class BillResource extends Resource
 {
+    protected static bool $isScopedToTenant = false;
+
+    #[\Override]
+    public static function getEloquentQuery(): Builder
+    {
+        return parent::getEloquentQuery()->where('bills.team_id', PersistedTeamAccess::selectedTeamId() ?? -1);
+    }
+
+    #[\Override]
+    public static function canCreate(): bool
+    {
+        return PersistedTeamAccess::selectedTeamId(write: true) !== null && parent::canCreate();
+    }
+
+    #[\Override]
+    public static function canEdit(Model $record): bool
+    {
+        return PersistedTeamAccess::canWriteRecord($record) && parent::canEdit($record);
+    }
+
+    #[\Override]
+    public static function canDelete(Model $record): bool
+    {
+        return $record instanceof Bill && PersistedTeamAccess::canWriteRecord($record)
+            && $record->journal_entry_id === null && ! $record->payments()->exists()
+            && ! VendorCreditApplication::where('bill_id', $record->getKey())->exists() && parent::canDelete($record);
+    }
+
     #[\Override]
     protected static ?string $model = Bill::class;
 
@@ -47,7 +84,9 @@ class BillResource extends Resource
         return $schema
             ->components([
                 Select::make('vendor_id')
-                    ->relationship('vendor', 'name')
+                    ->relationship('vendor', 'name', modifyQueryUsing: fn (Builder $query): Builder => $query->where('team_id', PersistedTeamAccess::selectedTeamId() ?? -1))
+                    ->rules(['integer', Rule::exists('vendors', 'vendor_id')->where('team_id', PersistedTeamAccess::selectedTeamId() ?? -1)])
+                    ->disabled(fn (?Bill $record): bool => $record?->journal_entry_id !== null)
                     ->required()
                     ->searchable()
                     ->preload(),
@@ -58,24 +97,31 @@ class BillResource extends Resource
                     ->visible(fn ($record): bool => $record !== null),
 
                 DatePicker::make('bill_date')
+                    ->disabled(fn (?Bill $record): bool => $record?->journal_entry_id !== null)
                     ->required()
                     ->default(now()),
 
                 DatePicker::make('due_date')
+                    ->disabled(fn (?Bill $record): bool => $record?->journal_entry_id !== null)
                     ->required()
                     ->minDate(fn ($get) => $get('bill_date'))
                     ->default(now()->addDays(30)),
 
                 Select::make('purchase_order_id')
-                    ->relationship('purchaseOrder', 'po_number')
+                    ->relationship('purchaseOrder', 'po_number', modifyQueryUsing: fn (Builder $query): Builder => $query->where('team_id', PersistedTeamAccess::selectedTeamId() ?? -1))
+                    ->rules(['nullable', 'integer', Rule::exists('purchase_orders', 'purchase_order_id')->where('team_id', PersistedTeamAccess::selectedTeamId() ?? -1)])
+                    ->disabled(fn (?Bill $record): bool => $record?->journal_entry_id !== null)
                     ->searchable()
                     ->preload(),
 
                 TextInput::make('reference_number')
+                    ->disabled(fn (?Bill $record): bool => $record?->journal_entry_id !== null)
                     ->label('Reference/PO #'),
 
                 Select::make('tax_rate_id')
-                    ->relationship('taxRate', 'name')
+                    ->relationship('taxRate', 'name', modifyQueryUsing: fn (Builder $query): Builder => $query->where('team_id', PersistedTeamAccess::selectedTeamId() ?? -1))
+                    ->rules(['nullable', 'integer', Rule::exists('tax_rates', 'tax_rate_id')->where('team_id', PersistedTeamAccess::selectedTeamId() ?? -1)])
+                    ->disabled(fn (?Bill $record): bool => $record?->journal_entry_id !== null)
                     ->live()
                     ->afterStateUpdated(function ($state, callable $set, $get): void {
                         if ($state && $get('subtotal_amount')) {
@@ -87,9 +133,14 @@ class BillResource extends Resource
 
                 Repeater::make('items')
                     ->relationship()
+                    ->disabled(fn (?Bill $record): bool => $record?->journal_entry_id !== null)
                     ->schema([
                         Select::make('account_id')
-                            ->relationship('account', 'account_name')
+                            ->relationship('account', 'account_name', modifyQueryUsing: fn (Builder $query): Builder => $query
+                                ->where('team_id', PersistedTeamAccess::selectedTeamId() ?? -1)->where('account_type', 'expense')->where('is_active', true))
+                            ->required()
+                            ->rules(['integer', Rule::exists('accounts', 'id')->where('team_id', PersistedTeamAccess::selectedTeamId() ?? -1)
+                                ->where('account_type', 'expense')->where('is_active', true)])
                             ->searchable()
                             ->preload(),
                         TextInput::make('description')
@@ -125,6 +176,7 @@ class BillResource extends Resource
                     ->dehydrated(false),
 
                 Select::make('status')
+                    ->disabled(fn (?Bill $record): bool => $record?->journal_entry_id !== null)
                     ->options([
                         'draft' => 'Draft',
                         'open' => 'Open',
@@ -212,10 +264,54 @@ class BillResource extends Resource
             ])
             ->recordActions([
                 EditAction::make(),
+                Action::make('submitForApproval')->label('Submit for approval')->requiresConfirmation()
+                    ->visible(fn (Bill $record): bool => $record->journal_entry_id === null && static::canEdit($record))
+                    ->action(function (Bill $record): void {
+                        try {
+                            $record->submitForApproval();
+                            Notification::make()->title('Approval submission processed')->success()->send();
+                        } catch (\RuntimeException $exception) {
+                            Notification::make()->title('Cannot submit bill')->body($exception->getMessage())->danger()->send();
+                        }
+                    }),
+                Action::make('postToLedger')->label('Post to ledger')->requiresConfirmation()
+                    ->visible(fn (Bill $record): bool => $record->journal_entry_id === null && static::canEdit($record))
+                    ->action(function (Bill $record): void {
+                        try {
+                            app(BillPostingService::class)->post($record);
+                            Notification::make()->title('Bill posted to ledger')->success()->send();
+                        } catch (\RuntimeException $exception) {
+                            Notification::make()->title('Cannot post bill')->body($exception->getMessage())->danger()->send();
+                        }
+                    }),
+                Action::make('recordPaymentAndPost')->label('Record and post payment')
+                    ->modalDescription('Record a supplier payment that has already been made.')
+                    ->visible(fn (Bill $record): bool => $record->journal_entry_id !== null && static::canEdit($record)
+                        && bccomp($record->amount_due, '0.00', 2) > 0)
+                    ->schema([
+                        DatePicker::make('payment_date')->required()->default(today()),
+                        TextInput::make('amount')->required()->rules(['regex:/^(?:0|[1-9]\d{0,12})(?:\.\d{1,2})?$/D']),
+                        Select::make('payment_method')->options(['bank_transfer' => 'Bank transfer', 'cash' => 'Cash', 'check' => 'Cheque'])->required(),
+                        TextInput::make('reference_number')->maxLength(255),
+                    ])
+                    ->action(function (Bill $record, array $data): void {
+                        try {
+                            $record->getConnection()->transaction(function () use ($record, $data): void {
+                                $source = Bill::query()->whereKey($record->getKey())->lockForUpdate()->firstOrFail();
+                                abort_unless(PersistedTeamAccess::canWriteRecord($source), 403);
+                                $payment = $source->recordPayment($data);
+                                app(BillPaymentPostingService::class)->post($payment);
+                            });
+                            Notification::make()->title('Supplier payment recorded and posted')->success()->send();
+                        } catch (\RuntimeException $exception) {
+                            Notification::make()->title('Cannot record payment')->body($exception->getMessage())->danger()->send();
+                        }
+                    }),
             ])
             ->toolbarActions([
                 BulkActionGroup::make([
-                    DeleteBulkAction::make(),
+                    DeleteBulkAction::make()->fetchSelectedRecords()
+                        ->authorizeIndividualRecords(fn (Bill $record): bool => static::canDelete($record)),
                 ]),
             ])
             ->defaultSort('bill_date', 'desc');

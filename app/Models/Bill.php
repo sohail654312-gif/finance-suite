@@ -20,6 +20,8 @@ use Illuminate\Support\Collection;
 
 /**
  * @property int|null $team_id
+ * @property int|null $journal_entry_id
+ * @property-read Team|null $team
  * @property string|null $payment_status
  * @property \Illuminate\Support\Carbon|null $due_date
  * @property-read TaxRate|null $taxRate
@@ -30,7 +32,9 @@ use Illuminate\Support\Collection;
  */
 class Bill extends Model implements ApprovableRecord, Documentable
 {
-    use Approvable;
+    use Approvable {
+        markApproved as private markApprovedWithEvidence;
+    }
     use HasDocuments;
     use HasFactory, SoftDeletes;
     use HasPayableLedgerPosting;
@@ -152,6 +156,9 @@ class Bill extends Model implements ApprovableRecord, Documentable
 
         $key = $this->getRawOriginal($this->getKeyName(), $this->getKey());
         $persisted = $this->newQuery()->withTrashed()->whereKey($key)->lockForUpdate()->firstOrFail();
+        if ($deleting && $persisted->payments()->exists()) {
+            throw new \DomainException('A bill with cash settlement history cannot be deleted.');
+        }
         $applications = (new VendorCreditApplication())->setConnection($this->getConnectionName())->newQuery()
             ->where('bill_id', $key)->get();
         if ($applications->isEmpty()) {
@@ -370,9 +377,18 @@ class Bill extends Model implements ApprovableRecord, Documentable
 
     public function approve(): void
     {
-        // Bill-specific side effect (existing behavior): approving reopens the bill.
-        $this->status = 'open';
         $this->markApproved();
+    }
+
+    public function markApproved(): void
+    {
+        $this->getConnection()->transaction(function (): void {
+            $this->markApprovedWithEvidence();
+            if ($this->status === 'draft') {
+                $this->status = 'open';
+                $this->save();
+            }
+        });
     }
 
     public function reject(?string $reason): void

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services;
 
 use App\Models\Account;
+use App\Models\ApprovalRule;
 use App\Models\Bill;
 use App\Models\BillPayment;
 use App\Models\JournalEntry;
@@ -45,6 +46,9 @@ class BillPaymentPostingService
             }
             app(ApprovalService::class)->assertApproved($bill);
             $amount = VendorCredit::canonicalAmount($source->getRawOriginal('amount'), positive: true);
+            if (ApprovalRule::matchFor('BillPayment', $amount, $teamId, lock: true) !== null) {
+                throw new DomainException('This payment requires a supported independent payment approval workflow before posting.');
+            }
             $cash = Account::query()->where('team_id', $teamId)->where('account_number', 1000)->first();
             $payable = Account::query()->where('team_id', $teamId)->where('account_number', 2000)->first();
             if ($cash === null || $payable === null || ! $cash->is_active || ! $payable->is_active

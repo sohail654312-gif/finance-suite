@@ -15,6 +15,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property int $payment_id
  * @property int $bill_id
  * @property int|null $bank_account_id
+ * @property int|null $journal_entry_id
  * @property string $amount
  */
 class BillPayment extends Model

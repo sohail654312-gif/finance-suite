@@ -6,6 +6,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Services\GeneralLedgerService;
+use App\Services\NativeControlReconciliationService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -29,5 +30,12 @@ class GeneralLedgerController extends Controller
         $end = $request->date('end_date') ?? now();
 
         return response()->json($this->ledger->getAccountBalances($start, $end)->values());
+    }
+
+    public function controls(Request $request, NativeControlReconciliationService $controls): JsonResponse
+    {
+        $data = $request->validate(['as_of' => 'sometimes|date_format:Y-m-d', 'team_id' => 'prohibited', 'control_balance' => 'prohibited']);
+
+        return response()->json($controls->snapshot($data['as_of'] ?? today()->toDateString()));
     }
 }

@@ -38,6 +38,14 @@ class BillPostingService
                 throw new DomainException('Only an open bill can be posted.');
             }
             $total = VendorCredit::canonicalAmount($source->getRawOriginal('total_amount'), positive: true);
+            $cash = '0.00';
+            foreach ($source->payments()->cursor() as $payment) {
+                $cash = bcadd($cash, VendorCredit::canonicalAmount($payment->getRawOriginal('amount'), positive: true), 2);
+            }
+            if (bccomp($cash, VendorCredit::canonicalAmount($source->getRawOriginal('amount_paid') ?? '0.00'), 2) !== 0
+                || ($source->status === 'paid' && bccomp($cash, $total, 2) !== 0)) {
+                throw new DomainException('Bill cash summary must agree with its actual settlement records before posting.');
+            }
             $tax = VendorCredit::canonicalAmount($source->getRawOriginal('tax_amount') ?? '0.00');
             if (bccomp($tax, '0.00', 2) !== 0) {
                 throw new DomainException('Taxed bills require an explicit input-tax posting treatment.');
