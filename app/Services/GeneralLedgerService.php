@@ -55,7 +55,9 @@ class GeneralLedgerService
         return $this->postedReport(null, Carbon::parse($date), $displayCurrency, trial: true);
     }
 
-    /** @return Collection<int, array<string, mixed>> */
+    /**
+     * @return Collection<int, array{balance: string, account_id: mixed, account_name: string, currency: string|null}|array{debit: string, credit: numeric-string, account_id: mixed, account_name: string, currency: string|null}>
+     */
     private function postedReport(?Carbon $startDate, Carbon $endDate, ?Currency $displayCurrency, bool $trial): Collection
     {
         $defaultCurrency = Currency::query()->where('is_default', true)->first();

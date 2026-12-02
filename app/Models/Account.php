@@ -84,7 +84,8 @@ class Account extends Model
         return $this->belongsTo(User::class);
     }
 
-    public function currency()
+    /** @return BelongsTo<Currency, $this> */
+    public function currency(): BelongsTo
     {
         return $this->belongsTo(Currency::class, 'currency_id', 'currency_id');
     }

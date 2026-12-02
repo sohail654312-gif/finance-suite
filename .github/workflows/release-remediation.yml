@@ -79,7 +79,7 @@ jobs:
           app/Models/BillItem.php tests/Feature/NativePayablePostingTest.php
           app/Filament/App/Resources/Bills app/Http/Controllers/Api/GeneralLedgerController.php
           routes/api.php tests/Feature/NativePayableResourceTest.php
-          app/Services/FinancialStatementService.php app/Services/GeneralLedgerService.php
+          app/Services/FinancialStatementService.php app/Services/GeneralLedgerService.php app/Models/Account.php
           tests/Unit/Services/GeneralLedgerServiceTest.php tests/Feature/ReportingCurrencyTest.php
           database/migrations/2026_12_11_000001_link_native_payables_to_ledger.php
           tests/Unit/DeploymentContractTest.php
@@ -257,7 +257,7 @@ jobs:
         run: vendor/bin/pest --compact tests/Postgres/DocumentVersioningTest.php
 
       - name: Verify competing subledger posting requests
-        run: vendor/bin/pest --compact tests/Postgres/SubledgerPostingConcurrencyTest.php tests/Postgres/NativePayablePostingConcurrencyTest.php
+        run: vendor/bin/pest --compact tests/Postgres/SubledgerPostingConcurrencyTest.php
       - name: Verify competing vendor-credit allocations
         run: vendor/bin/pest --compact tests/Postgres/VendorCreditAllocationConcurrencyTest.php
       - name: Verify competing cash and credit settlement requests
@@ -266,6 +266,8 @@ jobs:
         run: vendor/bin/pest --compact tests/Postgres/CustomerCreditConcurrencyTest.php
       - name: Verify competing native approval decisions
         run: vendor/bin/pest --compact tests/Postgres/NativeApprovalConcurrencyTest.php
+      - name: Verify native payable contention and retain its posted backup fixture
+        run: vendor/bin/pest --compact tests/Postgres/NativePayablePostingConcurrencyTest.php
       - name: Prove isolated PostgreSQL backup and restore
         env:
           POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
@@ -274,7 +276,7 @@ jobs:
           docker exec "$POSTGRES_CONTAINER" pg_dump -U finance_test -d finance_suite_test --format=custom > "$RUNNER_TEMP/finance-suite.dump"
           docker exec "$POSTGRES_CONTAINER" createdb -U finance_test finance_suite_restore
           docker exec -i "$POSTGRES_CONTAINER" pg_restore -U finance_test -d finance_suite_restore --exit-on-error < "$RUNNER_TEMP/finance-suite.dump"
-          for table in users teams accounts invoices payments journal_entries journal_entry_lines migrations vendors bills vendor_credits vendor_credit_applications bill_payments customers credit_memos credit_memo_items credit_memo_applications approval_rules approval_requests approval_steps team_user roles model_has_roles; do
+          for table in users teams accounts invoices payments journal_entries journal_entry_lines migrations vendors bills bill_items vendor_credits vendor_credit_applications bill_payments customers credit_memos credit_memo_items credit_memo_applications approval_rules approval_requests approval_steps team_user roles model_has_roles; do
             query="SELECT md5(COALESCE(string_agg(row_to_json(t)::text, '' ORDER BY row_to_json(t)::text), '')) FROM $table t"
             before=$(docker exec "$POSTGRES_CONTAINER" psql -U finance_test -d finance_suite_test -Atc "$query")
             after=$(docker exec "$POSTGRES_CONTAINER" psql -U finance_test -d finance_suite_restore -Atc "$query")
