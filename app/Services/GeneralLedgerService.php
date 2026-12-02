@@ -69,6 +69,9 @@ class GeneralLedgerService
         return $accounts->map(function (Account $account) use ($balances, $defaultCurrency, $displayCurrency, $endDate, $trial, &$rates): array {
             $balance = $balances[$account->getKey()] ?? '0.00';
             $sourceCurrency = $account->currency ?? $defaultCurrency;
+            if (bccomp($balance, '0.00', 2) !== 0 && $displayCurrency !== null && $sourceCurrency === null) {
+                throw new \DomainException('An explicit source currency is required before reporting a converted balance.');
+            }
             if (bccomp($balance, '0.00', 2) !== 0 && $displayCurrency !== null && $sourceCurrency !== null
                 && $sourceCurrency->getKey() !== $displayCurrency->getKey()) {
                 $pair = $sourceCurrency->getKey().':'.$displayCurrency->getKey();
@@ -76,7 +79,7 @@ class GeneralLedgerService
                     $rate = ExchangeRate::query()->where('from_currency_id', $sourceCurrency->getKey())
                         ->where('to_currency_id', $displayCurrency->getKey())->whereDate('date', '<=', $endDate->toDateString())
                         ->orderByDesc('date')->orderByDesc('exchange_rate_id')->first();
-                    $value = $rate?->getRawOriginal('rate');
+                    $value = $rate?->mergeCasts(['rate' => 'decimal:8'])->getAttribute('rate');
                     if (! is_numeric($value) || bccomp((string) $value, '0', 8) <= 0) {
                         throw new \DomainException('A persisted positive exchange rate on or before the report date is required.');
                     }

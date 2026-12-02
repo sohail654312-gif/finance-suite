@@ -62,7 +62,7 @@ class FinancialStatementService
         // Get expense accounts
         $expenseAccounts = Account::where('team_id', $teamId)
             ->where('account_type', 'expense')
-            ->where('account_name', 'not like', '%cost of goods%')
+            ->whereRaw('LOWER(account_name) NOT LIKE ?', ['%cost of goods%'])
             ->orderBy('account_number')
             ->get();
 
@@ -71,7 +71,7 @@ class FinancialStatementService
         $cogsAccounts = Account::where('team_id', $teamId)
             ->where(function ($query): void {
                 $query->where('account_type', 'cost_of_goods_sold')
-                    ->orWhere('account_name', 'like', '%cost of goods%');
+                    ->orWhereRaw('LOWER(account_name) LIKE ?', ['%cost of goods%']);
             })
             ->orderBy('account_number')
             ->get();

@@ -8,7 +8,9 @@ use App\Filament\App\Resources\Customers\CustomerResource;
 use App\Models\Account;
 use App\Models\ApprovalRule;
 use App\Models\Bill;
+use App\Models\Currency;
 use App\Models\Customer;
+use App\Models\ExchangeRate;
 use App\Models\Invoice;
 use App\Models\JournalEntry;
 use App\Models\Payment;
@@ -26,6 +28,7 @@ use App\Services\TeamManagementService;
 use App\Services\TenantProvisioningService;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Notification;
 use Spatie\Permission\Models\Role;
 use Symfony\Component\HttpKernel\Exception\HttpException;
@@ -255,3 +258,28 @@ it('includes a one cent cost of goods without double counting it as an operating
     expect($report['cost_of_goods_sold']['total'])->toBe('0.01')->and($report['cost_of_goods_sold']['accounts']->pluck('id')->all())->toBe([$cogs->getKey()])
         ->and($report['expenses']['total'])->toBe('0.00')->and($report['net_income'])->toBe('-0.01');
 });
+
+it('renders posted report currency using the persisted date specific rate without fetching live quotes', function (): void {
+    Http::fake();
+    $usd = Currency::create(['code' => 'USD', 'name' => 'US Dollar', 'symbol' => '$', 'is_default' => true]);
+    $eur = Currency::create(['code' => 'EUR', 'name' => 'Euro', 'symbol' => 'EUR', 'is_default' => false]);
+    ExchangeRate::create(['from_currency_id' => $usd->getKey(), 'to_currency_id' => $eur->getKey(), 'rate' => '0.90000000', 'date' => '2026-06-01']);
+    ExchangeRate::create(['from_currency_id' => $usd->getKey(), 'to_currency_id' => $eur->getKey(), 'rate' => '1.50000000', 'date' => '2026-06-03']);
+    app(BillPostingService::class)->post($this->nativeBill);
+    $rows = app(GeneralLedgerService::class)->getTrialBalance('2026-06-02', $eur)->keyBy('account_id');
+    $ap = Account::where('team_id', $this->payableTeam->getKey())->where('account_number', 2000)->sole();
+    expect($rows[$this->payableExpense->getKey()]['debit'])->toBe('54.14')
+        ->and($rows[$ap->getKey()]['credit'])->toBe('54.14')->and($rows[$ap->getKey()]['currency'])->toBe('EUR');
+    Http::assertNothingSent();
+});
+
+it('rejects fabricated currency conversion when the source or historical quote is missing', function (string $missing): void {
+    Http::fake();
+    $usd = Currency::create(['code' => 'USD', 'name' => 'US Dollar', 'symbol' => '$', 'is_default' => $missing !== 'source']);
+    $eur = Currency::create(['code' => 'EUR', 'name' => 'Euro', 'symbol' => 'EUR', 'is_default' => false]);
+    ExchangeRate::create(['from_currency_id' => $usd->getKey(), 'to_currency_id' => $eur->getKey(), 'rate' => '0.90000000', 'date' => '2026-06-03']);
+    app(BillPostingService::class)->post($this->nativeBill);
+    expect(fn () => app(GeneralLedgerService::class)->getTrialBalance('2026-06-02', $eur))->toThrow(DomainException::class,
+        $missing === 'source' ? 'explicit source currency' : 'on or before the report date');
+    Http::assertNothingSent();
+})->with(['source', 'quote']);

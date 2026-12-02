@@ -9,7 +9,9 @@ use App\Models\Team;
 use App\Models\User;
 use App\Models\Vendor;
 use App\Services\BillPostingService;
+use App\Services\FinancialStatementService;
 use App\Services\TenantProvisioningService;
+use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
 use Symfony\Component\Process\InputStream;
 use Symfony\Component\Process\Process;
@@ -130,4 +132,7 @@ it('serializes native payable posting with exact persisted source values and ret
         expect(Account::where('team_id', $team->getKey())->where('account_number', 1000)->sole()->balance)->toBe('-60.02')
             ->and($bill->fresh()->amount_due)->toBe('0.00');
     }
+    $report = app(FinancialStatementService::class)->profitAndLoss(Carbon::parse('2026-06-01'), Carbon::parse('2026-06-02'));
+    expect($report['expenses']['total'])->toBe($operation === 'bill' ? '75.03' : '60.02')
+        ->and($report['net_income'])->toBe($operation === 'bill' ? '-75.03' : '-60.02');
 })->with(['bill', 'payment', 'partial payments']);
