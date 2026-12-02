@@ -66,6 +66,7 @@ jobs:
           vendor/bin/pint --test app/Models/Invoice.php app/Services/InvoicePostingService.php
           app/Services/PaymentPostingService.php tests/Feature/SubledgerPostingBoundaryTest.php
           tests/Postgres/SubledgerPostingConcurrencyTest.php tests/Feature/BankConnectionDisconnectBoundaryTest.php
+          tests/Postgres/NativePayablePostingConcurrencyTest.php
           tests/Postgres/VendorCreditAllocationConcurrencyTest.php
           tests/Postgres/BillSettlementConcurrencyTest.php
           tests/Postgres/CustomerCreditConcurrencyTest.php
@@ -78,6 +79,8 @@ jobs:
           app/Models/BillItem.php tests/Feature/NativePayablePostingTest.php
           app/Filament/App/Resources/Bills app/Http/Controllers/Api/GeneralLedgerController.php
           routes/api.php tests/Feature/NativePayableResourceTest.php
+          app/Services/FinancialStatementService.php app/Services/GeneralLedgerService.php
+          tests/Unit/Services/GeneralLedgerServiceTest.php tests/Feature/ReportingCurrencyTest.php
           database/migrations/2026_12_11_000001_link_native_payables_to_ledger.php
           tests/Unit/DeploymentContractTest.php
           tests/Feature/PostingReversal/RecomputeStatusTest.php
@@ -155,6 +158,9 @@ jobs:
           tests/Feature/BillPaymentSettlementBoundaryTest.php
           tests/Feature/NativePayablePostingTest.php
           tests/Feature/NativePayableResourceTest.php
+          tests/Unit/Services/GeneralLedgerServiceTest.php tests/Unit/Services/FinancialStatementServiceTest.php
+          tests/Feature/ReportingCurrencyTest.php tests/Feature/Services/FinancialStatementTenantScopingTest.php
+          tests/Feature/Services/GeneralLedgerTenantScopingTest.php tests/Feature/Consolidation/ConsolidationServiceTest.php
           tests/Feature/CustomerCreditHistoryBoundaryTest.php tests/Feature/CustomerCreditResourceBoundaryTest.php
           tests/Feature/Approval tests/Feature/Api/OutboundPaymentApprovalTest.php tests/Feature/Procurement/PurchaseRequestApprovalTest.php
           tests/Unit/DeploymentContractTest.php
@@ -251,7 +257,7 @@ jobs:
         run: vendor/bin/pest --compact tests/Postgres/DocumentVersioningTest.php
 
       - name: Verify competing subledger posting requests
-        run: vendor/bin/pest --compact tests/Postgres/SubledgerPostingConcurrencyTest.php
+        run: vendor/bin/pest --compact tests/Postgres/SubledgerPostingConcurrencyTest.php tests/Postgres/NativePayablePostingConcurrencyTest.php
       - name: Verify competing vendor-credit allocations
         run: vendor/bin/pest --compact tests/Postgres/VendorCreditAllocationConcurrencyTest.php
       - name: Verify competing cash and credit settlement requests

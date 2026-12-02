@@ -17,11 +17,14 @@ use App\Models\Vendor;
 use App\Services\ApprovalService;
 use App\Services\BillPaymentPostingService;
 use App\Services\BillPostingService;
+use App\Services\FinancialStatementService;
+use App\Services\GeneralLedgerService;
 use App\Services\InvoicePostingService;
 use App\Services\NativeControlReconciliationService;
 use App\Services\PaymentPostingService;
 use App\Services\TeamManagementService;
 use App\Services\TenantProvisioningService;
+use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
 use Spatie\Permission\Models\Role;
@@ -78,6 +81,25 @@ it('completes real native invoice receipt bill and payment postings with indepen
     $earlier = app(NativeControlReconciliationService::class)->snapshot('2026-06-01');
     expect($earlier['receivables']['ledger_balance'])->toBe('240.25')
         ->and($earlier['payables']['ledger_balance'])->toBe('60.15')->and($earlier['cash_ledger_balance'])->toBe('1000.00');
+    $reports = app(FinancialStatementService::class);
+    $profit = $reports->profitAndLoss(Carbon::parse('2026-06-01'), Carbon::parse('2026-06-02'));
+    $balanceSheet = $reports->balanceSheet(Carbon::parse('2026-06-02'));
+    expect($profit['revenue']['total'])->toBe('240.25')->and($profit['expenses']['total'])->toBe('60.15')
+        ->and($profit['net_income'])->toBe('180.10')
+        ->and($balanceSheet['assets']['total'])->toBe('1200.25')->and($balanceSheet['liabilities']['total'])->toBe('20.15')
+        ->and($balanceSheet['total_liabilities_and_equity'])->toBe('1200.25');
+    $ledger = app(GeneralLedgerService::class);
+    $trial = $ledger->getTrialBalance('2026-06-02');
+    $sum = fn (string $field): string => $trial->reduce(fn (string $total, array $row): string => bcadd($total, $row[$field], 2), '0.00');
+    expect($sum('debit'))->toBe('1260.40')->and($sum('credit'))->toBe('1260.40');
+    DB::table('accounts')->where('id', $account(1000)->getKey())->update(['balance' => '999999.99']);
+    $earlierTrial = $ledger->getTrialBalance('2026-06-01')->keyBy('account_id');
+    expect($earlierTrial[$account(1000)->getKey()]['debit'])->toBe('1000.00')
+        ->and($earlierTrial[$account(1100)->getKey()]['debit'])->toBe('240.25')
+        ->and($earlierTrial[$account(2000)->getKey()]['credit'])->toBe('60.15');
+    $period = $ledger->getAccountBalances('2026-06-02', '2026-06-02')->keyBy('account_id');
+    expect($period[$account(1000)->getKey()]['balance'])->toBe('60.10')
+        ->and($period[$account(2000)->getKey()]['balance'])->toBe('-40.00');
 });
 
 it('posts each payable once using persisted facts despite stale callers and retries', function (): void {
@@ -219,4 +241,17 @@ it('does not report configured controls when a required control account is inact
     Account::where('team_id', $this->payableTeam->getKey())->where('account_number', 1100)->sole()->update(['is_active' => false]);
     $control = app(NativeControlReconciliationService::class)->snapshot('2026-06-02');
     expect($control['controls_configured'])->toBeFalse()->and($control['balances_agree'])->toBeFalse();
+});
+
+it('includes a one cent cost of goods without double counting it as an operating expense', function (): void {
+    $cogs = Account::factory()->create(['team_id' => $this->payableTeam->getKey(), 'user_id' => $this->payableOwner->getKey(),
+        'account_type' => 'expense', 'normal_balance' => 'debit', 'account_name' => 'Cost of goods sold', 'balance' => '0.00', 'opening_balance' => '0.00']);
+    $entry = JournalEntry::factory()->create(['team_id' => $this->payableTeam->getKey(), 'entry_date' => '2026-06-02']);
+    $cash = Account::where('team_id', $this->payableTeam->getKey())->where('account_number', 1000)->sole();
+    $entry->lines()->create(['account_id' => $cogs->getKey(), 'debit_amount' => '0.01', 'credit_amount' => '0.00']);
+    $entry->lines()->create(['account_id' => $cash->getKey(), 'debit_amount' => '0.00', 'credit_amount' => '0.01']);
+    $entry->post();
+    $report = app(FinancialStatementService::class)->profitAndLoss(Carbon::parse('2026-06-01'), Carbon::parse('2026-06-02'));
+    expect($report['cost_of_goods_sold']['total'])->toBe('0.01')->and($report['cost_of_goods_sold']['accounts']->pluck('id')->all())->toBe([$cogs->getKey()])
+        ->and($report['expenses']['total'])->toBe('0.00')->and($report['net_income'])->toBe('-0.01');
 });

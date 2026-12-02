@@ -6,6 +6,7 @@ namespace App\Services;
 
 use App\Models\Account;
 use App\Models\JournalEntryLine;
+use App\Support\PersistedTeamAccess;
 use Carbon\Carbon;
 use Illuminate\Support\Collection;
 
@@ -42,7 +43,7 @@ class FinancialStatementService
      */
     private function scopedTeamId(): int
     {
-        return $this->teamOverride ?? auth()->user()->current_team_id ?? -1;
+        return $this->teamOverride ?? PersistedTeamAccess::selectedTeamId() ?? -1;
     }
 
     /**
@@ -61,6 +62,7 @@ class FinancialStatementService
         // Get expense accounts
         $expenseAccounts = Account::where('team_id', $teamId)
             ->where('account_type', 'expense')
+            ->where('account_name', 'not like', '%cost of goods%')
             ->orderBy('account_number')
             ->get();
 
@@ -80,11 +82,11 @@ class FinancialStatementService
         $expenses = $this->calculateAccountsBalance($expenseAccounts, $startDate, $endDate);
 
         // Calculate totals
-        $totalRevenue = $revenue->sum('balance');
-        $totalCogs = abs((float) $cogs->sum('balance'));
-        $grossProfit = $totalRevenue - $totalCogs;
-        $totalExpenses = abs((float) $expenses->sum('balance'));
-        $netIncome = $grossProfit - $totalExpenses;
+        $totalRevenue = $this->sumBalances($revenue);
+        $totalCogs = $this->sumBalances($cogs);
+        $grossProfit = bcsub($totalRevenue, $totalCogs, 2);
+        $totalExpenses = $this->sumBalances($expenses);
+        $netIncome = bcsub($grossProfit, $totalExpenses, 2);
 
         return [
             'period' => [
@@ -142,9 +144,9 @@ class FinancialStatementService
         $retainedEarnings = $this->calculateRetainedEarnings($asOfDate);
 
         // Calculate totals
-        $totalAssets = $assets->sum('balance');
-        $totalLiabilities = abs((float) $liabilities->sum('balance'));
-        $totalEquity = $equity->sum('balance') + $retainedEarnings;
+        $totalAssets = $this->sumBalances($assets);
+        $totalLiabilities = $this->sumBalances($liabilities);
+        $totalEquity = bcadd($this->sumBalances($equity), $retainedEarnings, 2);
 
         return [
             'as_of_date' => $asOfDate->toDateString(),
@@ -161,7 +163,7 @@ class FinancialStatementService
                 'retained_earnings' => $retainedEarnings,
                 'total' => $totalEquity,
             ],
-            'total_liabilities_and_equity' => $totalLiabilities + $totalEquity,
+            'total_liabilities_and_equity' => bcadd($totalLiabilities, $totalEquity, 2),
         ];
     }
 
@@ -175,7 +177,7 @@ class FinancialStatementService
         $netIncome = $profitLoss['net_income'];
 
         // Operating Activities
-        $operatingActivities = $this->calculateOperatingCashFlow($startDate, $endDate, $netIncome);
+        $operatingActivities = $this->calculateOperatingCashFlow($startDate, $endDate, (float) $netIncome);
 
         // Investing Activities
         $investingActivities = $this->calculateInvestingCashFlow($startDate, $endDate);
@@ -216,8 +218,10 @@ class FinancialStatementService
      */
     protected function calculateAccountsBalance($accounts, $startDate, $endDate)
     {
-        return $accounts->map(function ($account) use ($startDate, $endDate): array {
-            $balance = $this->getAccountBalance($account->id, $startDate, $endDate);
+        $balances = $this->postedBalances($accounts, $startDate, $endDate);
+
+        return $accounts->map(function ($account) use ($balances): array {
+            $balance = $balances[$account->id] ?? '0.00';
 
             return [
                 'id' => $account->id,
@@ -228,7 +232,51 @@ class FinancialStatementService
             ];
         })->filter(
             // Only show accounts with non-zero balances
-            fn ($account): bool => abs((float) $account['balance']) > 0.01);
+            fn ($account): bool => bccomp($account['balance'], '0.00', 2) !== 0);
+    }
+
+    /**
+     * @param  Collection<int, Account>  $accounts
+     * @return array<int, string>
+     */
+    public function postedBalances(Collection $accounts, ?Carbon $startDate, Carbon $endDate): array
+    {
+        $teamId = $this->scopedTeamId();
+        $sources = Account::query()->where('team_id', $teamId)->whereKey($accounts->pluck('id')->all())->get()->keyBy('id');
+        $balances = [];
+        foreach ($sources as $account) {
+            $balances[$account->id] = $startDate === null ? bcadd((string) ($account->getRawOriginal('opening_balance') ?? '0.00'), '0.00', 2) : '0.00';
+        }
+        $lines = JournalEntryLine::query()->whereIn('account_id', $sources->modelKeys())
+            ->whereHas('journalEntry', function ($query) use ($teamId, $startDate, $endDate): void {
+                $query->where('team_id', $teamId)->where('is_posted', true)->whereDate('entry_date', '<=', $endDate->toDateString());
+                if ($startDate !== null) {
+                    $query->whereDate('entry_date', '>=', $startDate->toDateString());
+                }
+            })->cursor();
+        foreach ($lines as $line) {
+            $account = $sources->get($line->account_id);
+            if ($account === null) {
+                throw new \DomainException('A posted report line requires its scoped account.');
+            }
+            $movement = bcsub(ApprovalCandidateSnapshot::decimal($line->getRawOriginal('debit_amount')),
+                ApprovalCandidateSnapshot::decimal($line->getRawOriginal('credit_amount')), 2);
+            $balances[$line->account_id] = $account->normal_balance === 'debit'
+                ? bcadd($balances[$line->account_id], $movement, 2) : bcsub($balances[$line->account_id], $movement, 2);
+        }
+
+        return $balances;
+    }
+
+    /** @param Collection<int, array<string, mixed>> $accounts */
+    private function sumBalances(Collection $accounts): string
+    {
+        $total = '0.00';
+        foreach ($accounts as $account) {
+            $total = bcadd($total, $account['balance'], 2);
+        }
+
+        return $total;
     }
 
     /**
@@ -238,43 +286,15 @@ class FinancialStatementService
      */
     protected function getAccountBalance(int $accountId, $startDate, Carbon $endDate): float
     {
-        $account = Account::find($accountId);
-        if (! $account) {
-            return 0;
-        }
+        $accounts = Account::query()->where('team_id', $this->scopedTeamId())->whereKey($accountId)->get();
 
-        $query = JournalEntryLine::where('account_id', $accountId)
-            ->whereHas('journalEntry', function ($q) use ($startDate, $endDate): void {
-                $q->where('is_posted', true)
-                    ->where('entry_date', '<=', $endDate);
-
-                if ($startDate) {
-                    $q->where('entry_date', '>=', $startDate);
-                }
-            });
-
-        $debits = $query->sum('debit_amount');
-        $credits = $query->sum('credit_amount');
-
-        // Calculate balance based on account type
-        // Assets and Expenses: Debit increases, Credit decreases
-        // Liabilities, Equity, Revenue: Credit increases, Debit decreases
-        $normalBalanceIsDebit = in_array($account->account_type, ['asset', 'expense', 'bank', 'current_asset', 'fixed_asset', 'other_asset', 'cost_of_goods_sold']);
-
-        $balance = $normalBalanceIsDebit ? ($debits - $credits) : ($credits - $debits);
-
-        // Add opening balance if no start date (balance sheet)
-        if (! $startDate && $account->opening_balance) {
-            $balance += $account->opening_balance;
-        }
-
-        return $balance;
+        return (float) ($this->postedBalances($accounts, $startDate, $endDate)[$accountId] ?? '0.00');
     }
 
     /**
      * Calculate retained earnings as of a specific date
      */
-    protected function calculateRetainedEarnings(Carbon $asOfDate): float
+    protected function calculateRetainedEarnings(Carbon $asOfDate): string
     {
         // Get net income from the beginning of time to the as-of date
         $startOfTime = Carbon::parse('2000-01-01'); // Or your company's start date

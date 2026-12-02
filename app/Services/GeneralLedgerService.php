@@ -6,7 +6,11 @@ namespace App\Services;
 
 use App\Models\Account;
 use App\Models\Currency;
+use App\Models\ExchangeRate;
 use App\Models\Transaction;
+use App\Support\PersistedTeamAccess;
+use Carbon\Carbon;
+use Illuminate\Support\Collection;
 
 class GeneralLedgerService
 {
@@ -20,33 +24,12 @@ class GeneralLedgerService
     private function scopedTeamId(): int
     {
         // GL is only reached in authenticated contexts (Sanctum API, Filament panel).
-        return auth()->user()->current_team_id ?? -1;
+        return PersistedTeamAccess::selectedTeamId() ?? -1;
     }
 
     public function getAccountBalances($startDate, $endDate, ?Currency $displayCurrency = null)
     {
-        if (! $displayCurrency instanceof Currency) {
-            $displayCurrency = Currency::where('is_default', true)->first();
-        }
-
-        // Tenant-scope by team. Null current team -> -1 sentinel = empty result.
-        return Account::where('team_id', $this->scopedTeamId())
-            ->with(['transactions' => function ($query) use ($startDate, $endDate): void {
-                $query->whereBetween('transaction_date', [$startDate, $endDate]);
-            }])
-            ->get()
-            ->map(function ($account) use ($displayCurrency): array {
-                $balance = $displayCurrency instanceof Currency
-                    ? $account->getBalanceInCurrency($displayCurrency)
-                    : (float) $account->balance;
-
-                return [
-                    'account_id' => $account->getKey(),
-                    'account_name' => $account->account_name,
-                    'balance' => $balance,
-                    'currency' => $displayCurrency?->code,
-                ];
-            });
+        return $this->postedReport(Carbon::parse($startDate), Carbon::parse($endDate), $displayCurrency, trial: false);
     }
 
     /**
@@ -69,29 +52,45 @@ class GeneralLedgerService
 
     public function getTrialBalance($date, ?Currency $displayCurrency = null)
     {
-        if (! $displayCurrency instanceof Currency) {
-            $displayCurrency = Currency::where('is_default', true)->first();
-        }
+        return $this->postedReport(null, Carbon::parse($date), $displayCurrency, trial: true);
+    }
 
-        // Tenant-scope by team — see getAccountBalances note.
-        return Account::where('team_id', $this->scopedTeamId())
-            ->with(['transactions' => function ($query) use ($date): void {
-                $query->where('transaction_date', '<=', $date);
-            }])
-            ->get()
-            ->map(function ($account) use ($displayCurrency): array {
-                $balance = $displayCurrency instanceof Currency
-                    ? $account->getBalanceInCurrency($displayCurrency)
-                    : (float) $account->balance;
+    /** @return Collection<int, array<string, mixed>> */
+    private function postedReport(?Carbon $startDate, Carbon $endDate, ?Currency $displayCurrency, bool $trial): Collection
+    {
+        $defaultCurrency = Currency::query()->where('is_default', true)->first();
+        $displayCurrency ??= $defaultCurrency;
+        $accounts = Account::query()->where('team_id', $this->scopedTeamId())->with('currency')->get();
+        $balances = app(FinancialStatementService::class)->postedBalances($accounts, $startDate, $endDate);
+        $rates = [];
 
-                return [
-                    'account_id' => $account->getKey(),
-                    'account_name' => $account->account_name,
-                    'debit' => $balance > 0 ? $balance : 0,
-                    'credit' => $balance < 0 ? abs((float) $balance) : 0,
-                    'currency' => $displayCurrency?->code,
-                ];
-            });
+        return $accounts->map(function (Account $account) use ($balances, $defaultCurrency, $displayCurrency, $endDate, $trial, &$rates): array {
+            $balance = $balances[$account->getKey()] ?? '0.00';
+            $sourceCurrency = $account->currency ?? $defaultCurrency;
+            if (bccomp($balance, '0.00', 2) !== 0 && $displayCurrency !== null && $sourceCurrency !== null
+                && $sourceCurrency->getKey() !== $displayCurrency->getKey()) {
+                $pair = $sourceCurrency->getKey().':'.$displayCurrency->getKey();
+                if (! array_key_exists($pair, $rates)) {
+                    $rate = ExchangeRate::query()->where('from_currency_id', $sourceCurrency->getKey())
+                        ->where('to_currency_id', $displayCurrency->getKey())->whereDate('date', '<=', $endDate->toDateString())
+                        ->orderByDesc('date')->orderByDesc('exchange_rate_id')->first();
+                    $value = $rate?->getRawOriginal('rate');
+                    if (! is_numeric($value) || bccomp((string) $value, '0', 8) <= 0) {
+                        throw new \DomainException('A persisted positive exchange rate on or before the report date is required.');
+                    }
+                    $rates[$pair] = (string) $value;
+                }
+                $balance = bcround(bcmul($balance, $rates[$pair], 10), 2);
+            }
+            $row = ['account_id' => $account->getKey(), 'account_name' => $account->account_name, 'currency' => $displayCurrency?->code];
+            if (! $trial) {
+                return $row + ['balance' => $balance];
+            }
+            $signedDebit = $account->normal_balance === 'debit' ? $balance : bcsub('0.00', $balance, 2);
+
+            return $row + ['debit' => bccomp($signedDebit, '0.00', 2) > 0 ? $signedDebit : '0.00',
+                'credit' => bccomp($signedDebit, '0.00', 2) < 0 ? bcsub('0.00', $signedDebit, 2) : '0.00'];
+        });
     }
 
     public function getBudgetComparison($startDate, $endDate, ?Currency $displayCurrency = null)

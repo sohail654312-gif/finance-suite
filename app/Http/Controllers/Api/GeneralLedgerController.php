@@ -19,6 +19,7 @@ class GeneralLedgerController extends Controller
 
     public function trialBalance(Request $request): JsonResponse
     {
+        $request->validate(['date' => 'sometimes|date_format:Y-m-d', 'team_id' => 'prohibited']);
         $date = $request->date('date') ?? now();
 
         return response()->json($this->ledger->getTrialBalance($date)->values());
@@ -26,8 +27,10 @@ class GeneralLedgerController extends Controller
 
     public function balances(Request $request): JsonResponse
     {
+        $request->validate(['start_date' => 'sometimes|date_format:Y-m-d', 'end_date' => 'sometimes|date_format:Y-m-d', 'team_id' => 'prohibited']);
         $start = $request->date('start_date') ?? now()->startOfYear();
         $end = $request->date('end_date') ?? now();
+        $request->validate(['end_date' => 'sometimes|after_or_equal:'.$start->toDateString()]);
 
         return response()->json($this->ledger->getAccountBalances($start, $end)->values());
     }
