@@ -270,7 +270,7 @@ class BillResource extends Resource
                         try {
                             $record->submitForApproval();
                             Notification::make()->title('Approval submission processed')->success()->send();
-                        } catch (\RuntimeException $exception) {
+                        } catch (\DomainException|\RuntimeException $exception) {
                             Notification::make()->title('Cannot submit bill')->body($exception->getMessage())->danger()->send();
                         }
                     }),
@@ -280,7 +280,7 @@ class BillResource extends Resource
                         try {
                             app(BillPostingService::class)->post($record);
                             Notification::make()->title('Bill posted to ledger')->success()->send();
-                        } catch (\RuntimeException $exception) {
+                        } catch (\DomainException|\RuntimeException $exception) {
                             Notification::make()->title('Cannot post bill')->body($exception->getMessage())->danger()->send();
                         }
                     }),
@@ -303,7 +303,7 @@ class BillResource extends Resource
                                 app(BillPaymentPostingService::class)->post($payment);
                             });
                             Notification::make()->title('Supplier payment recorded and posted')->success()->send();
-                        } catch (\RuntimeException $exception) {
+                        } catch (\DomainException|\RuntimeException $exception) {
                             Notification::make()->title('Cannot record payment')->body($exception->getMessage())->danger()->send();
                         }
                     }),

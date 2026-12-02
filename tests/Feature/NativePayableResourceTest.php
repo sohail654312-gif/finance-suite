@@ -22,6 +22,7 @@ use Laravel\Sanctum\Sanctum;
 use Livewire\Livewire;
 
 beforeEach(function (): void {
+    $this->travelTo(now()->setDate(2026, 6, 2)->startOfDay());
     $owner = User::factory()->create();
     $this->billUiTeam = app(TeamManagementService::class)->createPersonalTeamForUser($owner);
     $this->billUiOwner = $owner->fresh();

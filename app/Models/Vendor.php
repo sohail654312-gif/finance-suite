@@ -66,7 +66,7 @@ class Vendor extends Authenticatable implements FilamentUser
         return $this->getConnection()->transaction(function (): ?bool {
             $key = $this->getRawOriginal($this->getKeyName(), $this->getKey());
             $this->newQuery()->whereKey($key)->lockForUpdate()->firstOrFail();
-            if ($this->hasCreditAllocationHistory() || $this->hasBillPaymentHistory()) {
+            if ($this->hasCreditAllocationHistory() || $this->hasBillPaymentHistory() || $this->hasPostedBillHistory()) {
                 throw new \DomainException('A vendor with financial settlement history cannot be deleted; mark it inactive instead.');
             }
 
@@ -94,6 +94,13 @@ class Vendor extends Authenticatable implements FilamentUser
         return $this->getConnection()->table('bill_payments as payments')
             ->join('bills', 'bills.bill_id', '=', 'payments.bill_id')
             ->where('bills.vendor_id', $key)->exists();
+    }
+
+    public function hasPostedBillHistory(): bool
+    {
+        return $this->getConnection()->table('bills')
+            ->where('vendor_id', $this->getRawOriginal($this->getKeyName(), $this->getKey()))
+            ->whereNotNull('journal_entry_id')->exists();
     }
 
     /**

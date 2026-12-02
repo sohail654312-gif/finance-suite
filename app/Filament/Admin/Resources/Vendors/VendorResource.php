@@ -38,7 +38,7 @@ class VendorResource extends Resource
     public static function canDelete(Model $record): bool
     {
         return $record instanceof Vendor && ! $record->hasCreditAllocationHistory()
-            && ! $record->hasBillPaymentHistory() && parent::canDelete($record);
+            && ! $record->hasBillPaymentHistory() && ! $record->hasPostedBillHistory() && parent::canDelete($record);
     }
 
     #[\Override]

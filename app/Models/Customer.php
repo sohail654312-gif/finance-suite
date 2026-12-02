@@ -74,6 +74,9 @@ class Customer extends Authenticatable implements FilamentUser
             if ($this->hasCreditApplicationHistory()) {
                 throw new \DomainException('A customer with credit application history cannot be deleted.');
             }
+            if ($this->hasPostedReceivableHistory()) {
+                throw new \DomainException('A customer with posted receivable history cannot be deleted.');
+            }
 
             return parent::delete();
         });
@@ -89,6 +92,17 @@ class Customer extends Authenticatable implements FilamentUser
             ->join('invoices', 'invoices.id', '=', 'applications.invoice_id')->where('invoices.customer_id', $key)->exists();
 
         return $throughMemo || $throughInvoice;
+    }
+
+    public function hasPostedReceivableHistory(): bool
+    {
+        $key = $this->getRawOriginal($this->getKeyName(), $this->getKey());
+        $postedInvoice = $this->getConnection()->table('invoices')->where('customer_id', $key)
+            ->whereNotNull('journal_entry_id')->exists();
+        $postedReceipt = $this->getConnection()->table('payments')->join('invoices', 'invoices.id', '=', 'payments.invoice_id')
+            ->where('invoices.customer_id', $key)->whereNotNull('payments.journal_entry_id')->exists();
+
+        return $postedInvoice || $postedReceipt;
     }
 
     /**

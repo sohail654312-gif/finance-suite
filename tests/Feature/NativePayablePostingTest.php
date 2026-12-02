@@ -3,6 +3,8 @@
 declare(strict_types=1);
 
 use App\Exceptions\ApprovalDeniedException;
+use App\Filament\Admin\Resources\Vendors\VendorResource;
+use App\Filament\App\Resources\Customers\CustomerResource;
 use App\Models\Account;
 use App\Models\ApprovalRule;
 use App\Models\Bill;
@@ -166,4 +168,55 @@ it('rejects forged posting links and foreign selected teams', function (): void 
         expect($exception->getStatusCode())->toBe(403);
     }
     expect(JournalEntry::count())->toBe(0);
+});
+
+it('preserves posted payable source history when deleting the vendor without any settlements', function (): void {
+    app(BillPostingService::class)->post($this->nativeBill);
+    $vendor = Vendor::findOrFail($this->nativeBill->vendor_id);
+    expect($vendor->hasBillPaymentHistory())->toBeFalse()->and($vendor->hasCreditAllocationHistory())->toBeFalse()
+        ->and($vendor->hasPostedBillHistory())->toBeTrue()->and(VendorResource::canDelete($vendor))->toBeFalse()
+        ->and(fn () => $vendor->deleteQuietly())->toThrow(DomainException::class);
+    $vendor->update(['name' => 'Reviewed supplier']);
+    expect($this->nativeBill->fresh()->journalEntry->is_posted)->toBeTrue()
+        ->and($vendor->fresh()->name)->toBe('Reviewed supplier');
+});
+
+it('preserves posted invoice source history when deleting its customer', function (): void {
+    $customer = Customer::factory()->create(['team_id' => $this->payableTeam->getKey()]);
+    $invoice = Invoice::factory()->create(['team_id' => $this->payableTeam->getKey(), 'customer_id' => $customer->getKey(),
+        'invoice_date' => '2026-06-01', 'total_amount' => '240.25']);
+    app(InvoicePostingService::class)->post($invoice);
+    expect($customer->hasCreditApplicationHistory())->toBeFalse()->and($customer->hasPostedReceivableHistory())->toBeTrue()
+        ->and(CustomerResource::canDelete($customer))->toBeFalse()
+        ->and(fn () => $customer->deleteQuietly())->toThrow(DomainException::class);
+    $customer->update(['customer_city' => 'Reviewed city']);
+    expect($invoice->fresh()->journalEntry->is_posted)->toBeTrue()
+        ->and($customer->fresh()->customer_city)->toBe('Reviewed city');
+});
+
+it('reports a one cent control discrepancy rather than accepting a caller supplied balance', function (): void {
+    app(BillPostingService::class)->post($this->nativeBill);
+    $entry = JournalEntry::factory()->create(['team_id' => $this->payableTeam->getKey(), 'user_id' => $this->payableOwner->getKey(),
+        'entry_date' => '2026-06-02', 'entry_type' => 'general']);
+    $ap = Account::where('team_id', $this->payableTeam->getKey())->where('account_number', 2000)->sole();
+    $entry->lines()->create(['account_id' => $this->payableExpense->getKey(), 'debit_amount' => '0.01', 'credit_amount' => '0.00']);
+    $entry->lines()->create(['account_id' => $ap->getKey(), 'debit_amount' => '0.00', 'credit_amount' => '0.01']);
+    $entry->post();
+    $control = app(NativeControlReconciliationService::class)->snapshot('2026-06-02');
+    expect($control['payables'])->toMatchArray(['ledger_balance' => '60.16', 'posted_source_balance' => '60.15', 'variance' => '0.01'])
+        ->and($control['balances_agree'])->toBeFalse();
+});
+
+it('keeps unposted supplier cash separate from posted source balances', function (): void {
+    app(BillPostingService::class)->post($this->nativeBill);
+    $this->nativeBill->recordPayment(['payment_date' => '2026-06-02', 'amount' => '40.00']);
+    $control = app(NativeControlReconciliationService::class)->snapshot('2026-06-02');
+    expect($control['payables'])->toMatchArray(['ledger_balance' => '60.15', 'posted_source_balance' => '60.15', 'variance' => '0.00'])
+        ->and($control['pending_postings']['bill_payments'])->toBe(1)->and($control['cash_ledger_balance'])->toBe('0.00');
+});
+
+it('does not report configured controls when a required control account is inactive', function (): void {
+    Account::where('team_id', $this->payableTeam->getKey())->where('account_number', 1100)->sole()->update(['is_active' => false]);
+    $control = app(NativeControlReconciliationService::class)->snapshot('2026-06-02');
+    expect($control['controls_configured'])->toBeFalse()->and($control['balances_agree'])->toBeFalse();
 });

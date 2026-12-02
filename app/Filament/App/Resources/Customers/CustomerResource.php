@@ -61,7 +61,7 @@ class CustomerResource extends Resource
     public static function canDelete(Model $record): bool
     {
         return $record instanceof Customer && PersistedTeamAccess::canWriteRecord($record)
-            && ! $record->hasCreditApplicationHistory() && parent::canDelete($record);
+            && ! $record->hasCreditApplicationHistory() && ! $record->hasPostedReceivableHistory() && parent::canDelete($record);
     }
 
     #[\Override]
@@ -72,8 +72,8 @@ class CustomerResource extends Resource
                 TextInput::make('customer_name')
                     ->required()
                     ->maxLength(255)
-                    ->helperText(fn (?Customer $record): ?string => $record !== null && $record->hasCreditApplicationHistory()
-                        ? 'This customer is retained with its applied credit history.' : null),
+                    ->helperText(fn (?Customer $record): ?string => $record !== null && ($record->hasCreditApplicationHistory() || $record->hasPostedReceivableHistory())
+                        ? 'This customer is retained with its financial history.' : null),
                 TextInput::make('customer_last_name')->required()->maxLength(255),
                 TextInput::make('customer_address')->required()->maxLength(255),
                 TextInput::make('customer_email')->required()->email()->maxLength(255)->unique(ignoreRecord: true),
