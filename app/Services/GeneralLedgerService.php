@@ -56,7 +56,7 @@ class GeneralLedgerService
     }
 
     /**
-     * @return Collection<int, array{balance: string, account_id: mixed, account_name: string, currency: string|null}|array{debit: string, credit: numeric-string, account_id: mixed, account_name: string, currency: string|null}>
+     * @return Collection<int, covariant array{account_id: mixed, account_name: string, currency: string|null, balance?: string, debit?: string, credit?: string}>
      */
     private function postedReport(?Carbon $startDate, Carbon $endDate, ?Currency $displayCurrency, bool $trial): Collection
     {
