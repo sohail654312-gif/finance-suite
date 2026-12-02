@@ -35,7 +35,18 @@ class ApprovalRequest extends Model
     #[\Override]
     public function save(array $options = []): bool
     {
-        return $this->getConnection()->transaction(function () use ($options): bool {
+        return $this->protectEvidence(fn (): bool => parent::save($options));
+    }
+
+    #[\Override]
+    public function saveOrIgnore(array $options = [], array|string|null $uniqueBy = null): bool
+    {
+        return $this->protectEvidence(fn (): bool => parent::saveOrIgnore($options, $uniqueBy));
+    }
+
+    private function protectEvidence(\Closure $save): bool
+    {
+        return $this->getConnection()->transaction(function () use ($save): bool {
             if ($this->exists) {
                 $persisted = $this->newQuery()->whereKey($this->getRawOriginal($this->getKeyName()))->lockForUpdate()->firstOrFail();
                 if ($persisted->candidate_fingerprint !== null) {
@@ -47,13 +58,8 @@ class ApprovalRequest extends Model
                 }
             }
 
-            return parent::save($options);
+            return $save();
         });
-    }
-
-    public function saveOrIgnore(array $options = []): bool
-    {
-        return $this->save($options);
     }
 
     public function approvable(): MorphTo
