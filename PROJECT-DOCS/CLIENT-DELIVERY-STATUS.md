@@ -1,76 +1,104 @@
 # Finance Suite client-delivery verification
 
-Scope remains Finance Suite only. The [machine-readable requirement ledger](CLIENT-DELIVERY-STATUS.json)
-separates implementation, verification and acceptance. Other Codeedge repositories
-remain unchanged. The canonical [18 accounting gates](FINANCE-SUITE-V1-ACCEPTANCE.md)
-and [32-stage lifecycle](FINANCIAL-LIFECYCLE-EVIDENCE.md) remain the acceptance basis.
+Updated 2026-12-02 (Asia/Karachi). Scope is Finance Suite only. The
+[machine-readable ledger](CLIENT-DELIVERY-STATUS.json) separates bounded engineering
+verification from commercial acceptance. **Delivery remains incomplete and release
+is blocked.** The canonical [18 accounting gates](FINANCE-SUITE-V1-ACCEPTANCE.md) and
+[32-stage lifecycle](FINANCIAL-LIFECYCLE-EVIDENCE.md) remain mandatory.
 
-Verified source: `cb3f54e3351411bc1bc4265620a190a9743aa644`.
-[Run 46275505741](https://github.com/sohail654312-gif/finance-suite/actions/runs/46275505741)
-passed **2,234 host tests / 9,948 assertions**, with zero failures, errors or skips.
-Focused regressions passed **607 tests / 2,989 assertions**. PostgreSQL passed
-**twelve cases / 164 assertions**, including real competing allocation requests,
-and thirteen isolated restored tables matched. PHPStan, full/targeted formatting,
-strict audits, module validation, foundation checks, frontend/container builds
-and deployment-manifest rendering passed. Nothing was deployed or published.
+## Verified engineering candidate
 
-The unchanged coverage gate correctly **FAILS**: **13,618 / 15,182 = 89.6983%**;
-**1,564 executable lines remain uncovered**, and 100% is required. Artifact
-15316621955 was downloaded and verified against archive SHA-256
-`726c910640e272760e8cc9943f75e7f0552faa968e95b2fee569ae5327dd1deb`.
-Raw JUnit/Clover reports and the parsed gap summary are preserved in task outputs.
-Earlier results remain historical; no result is transferred to changed source.
+Source `2aaca6b212f1f98aa2a2f87cfa5fb9c0b3ac6628`,
+[run 46820863201](https://github.com/sohail654312-gif/finance-suite/actions/runs/46820863201):
 
-Bounded verified fixes include compatible Symfony 8.1.12 security updates from a
-normal Linux Composer proposal, decimal reconciliation, persisted Copilot/automation
-authority, eventless journal persistence guards, locked PAYE/CT child snapshots,
-vendor-credit allocation and allocated bill/vendor history protection. Valid
-posting, reversal, filing linkage, ordinary notes and unallocated deletion controls
-remain covered. Vendor inactivation is available when history prevents deletion.
+- **2,366 full host tests / 10,501 assertions**, zero failures, errors or skips.
+- **762 focused cases / 3,619 assertions**.
+- **16 PostgreSQL cases / 266 assertions**, including observed customer-credit and native approval lock races.
+- **23 tables** agree exactly after isolated backup and restore, including approval and authority records.
+- PHPStan, targeted and repository-wide Pint, fresh dependency audits, module/foundation checks, frontend/container builds and deployment-manifest rendering pass.
 
-The initial allocated-bill candidate exposed a test-snapshot error and missing UI
-visibility wiring. The strict raw-row comparison now begins with a persisted
-snapshot, and both delete actions use the resource guard. The final 3193b787 run
-passed those actual API, model and Livewire regressions; no assertion or gate was removed.
+The overall workflow correctly FAILS the mandatory coverage gate:
+**14,011 / 15,600 executable host lines = 89.8141025641%; required 100%**.
+**1,589 lines remain uncovered.** Relative to cb3, covered lines increased by 393,
+executable lines by 418 and uncovered lines by 25. A higher percentage does not
+mean the absolute coverage backlog has been eliminated.
 
-The next increment addresses independent legacy BillPayment writes: raw positive
-cents, transaction-held source/authority checks, exact cash-plus-credit caps,
-derived summaries and exact amount due. Two further PostgreSQL scenarios exercise
-cash/cash and cash/credit contention, and the restore proof will include
-bill_payments. This bounded payment work is VERIFIED at the source above, including two observed
-PostgreSQL races and thirteen-table restoration; native AP/GL acceptance remains open.
+Artifact **15577721096** was downloaded and verified against ZIP SHA-256
+`d634260b310d0abab28cff34159efd5c58110639a2ab1014789f3cb3bd4ec77e`.
+Source-specific raw JUnit/Clover reports, parsed coverage gaps and PostgreSQL
+counts are preserved as `finance-suite-2aaca-*` in task outputs. Older raw reports
+remain historical; they are not substituted for this source.
 
-The cash-settlement candidate at `cb3f54e3351411bc1bc4265620a190a9743aa644`
-passed 607 focused tests / 2,989 assertions, unchanged PHPStan/audits/formatting,
-frontend/container checks and twelve PostgreSQL cases / 164 assertions. Thirteen
-isolated restored tables matched. Its complete host suite passed; no later
-customer-credit changes inherit those results.
+## Customer-credit controls
 
-The further customer-credit increment is IMPLEMENTED_UNVERIFIED. It protects
-allocated source fields and customer deletion, makes item/application callbacks
-atomic, supports a zero-valued draft before its first real line and guards actual
-single/bulk app actions. App customer/credit queries use persisted selected-team
-membership and accounting write roles because the app panel has no configured
-tenant route. Form references and mid-request revocation are rechecked. Customer
-records have no inactive/archive field; no credit-hold setting is repurposed.
-The installed framework's [bulk processing](https://raw.githubusercontent.com/filamentphp/actions/d52683c6624d7adbae5979dc5474632b3299f47f/src/DeleteBulkAction.php)
-and [action authorization](https://raw.githubusercontent.com/filamentphp/actions/d52683c6624d7adbae5979dc5474632b3299f47f/src/Concerns/CanBeAuthorized.php)
-contracts informed explicit per-record guards. New model/UI/race tests still need
-their own Linux execution. Tax formulas and native AR/GL acceptance remain open.
+Allocated credit memo source fields, applications and item updates are guarded
+atomically. Actual forms and single/bulk actions preserve applied history; a zero
+valued draft can receive its first real line. Customer forms validate required
+and unique contact fields before persistence. Selected-team membership and write
+roles are rechecked from persisted records; revoked membership conceals the record
+with 404, while role downgrade remains 403. Reference fields reject foreign sources.
 
-Remaining engineering includes direct SQL posting/history boundaries, full native
-AR/AP and parallel-ledger reconciliation, inventory, tax/FX, reports, complete
-period/year-end evidence and meaningful coverage of every remaining host line.
-Statutory PAYE/CT calculations remain unavailable where persisted schema is missing;
-test-only columns or simplified tax expectations do not certify them. Model payment
-records are not live provider acknowledgements or proof of GL posting/audit completeness.
+Customer-credit races exercise application/application and application/item changes
+under observed parent-lock contention. Customer records have no archive/inactive
+field; credit hold was not repurposed. Other posted-customer history, native AR/GL,
+statutory tax precision and raw SQL are separate unfinished requirements.
+
+## Source-bound native approval
+
+Approval records bind an authenticated submitter to exact persisted source and
+policy snapshots. Quiet persistence cannot rewrite submitted evidence. Decisions
+recheck current scoped reviewer roles and membership, enforce maker/checker
+separation, reject changed candidates and serialize terminal outcomes. Invoice and
+manual-journal posting check evidence; actual table actions submit them for review.
+Queued recipients use persisted membership and role scope without ambient team state.
+
+PostgreSQL approve/approve and approve/reject races each observed two waiting
+workers and exactly one successful terminal decision. Historical requests receive
+no fabricated snapshots and require resubmission when a matching policy is enforced.
+Canonical approval gate 7 remains PARTIAL: payment-specific and AP settlement
+approval, direct SQL, complete audit acceptance and a generated-journal review
+workflow remain open. A generic journal policy blocks an automatically generated
+invoice journal until it has its own review; invoice approval does not substitute.
+
+## Dependency remediation
+
+The fresh 2026-12-02 audit initially reported **23 advisories in seven Filament
+packages**. Normal Linux Composer proposal
+[46815582260](https://github.com/sohail654312-gif/finance-suite/actions/runs/46815582260)
+resolved Filament 5.12.1, Livewire 4.4.9, required Composer class-map/PCRE libraries
+and Tiptap 2.2.1. Laravel Prompts only gained publication metadata. No package was
+removed; root constraints and content hash are unchanged. The generated lock was
+applied without manual edits. Fresh local and Linux audits report **zero advisories
+and zero abandoned packages**; full compatibility checks above pass.
+
+Proposal ZIP SHA-256:
+`001caf4990374fab8ed5d7dd171ba363661b9b9f976601d1606dbedda8854fc0`.
+Applied lock SHA-256:
+`6739efef678e440858e8e74ad54ba2a11ba0a012a22516584373e886f0836afe`.
+Both hashes were verified before applying the lock. No advisory, platform or
+coverage check was bypassed. The public Git transport resolved an API-authentication
+failure without introducing credentials or changing the root manifest.
+
+Primary references: [Filament advisory](https://github.com/filamentphp/filament/security/advisories/GHSA-qvqf-qc49-v7f8),
+[Filament 5.12.1](https://github.com/filamentphp/filament/releases/tag/v5.12.1),
+[Livewire 4.4.9](https://github.com/livewire/livewire/releases/tag/v4.4.9),
+[Composer Git transport](https://getcomposer.org/doc/06-config.md#use-github-api).
+
+## Remaining acceptance work
+
+Meaningful 100% host coverage, all canonical accounting gates and the complete
+integrated lifecycle remain open. Engineering includes native AR/AP and parallel
+ledgers, direct SQL posting/history, complete approval/payment controls, inventory,
+tax/FX, reports, period/year-end evidence and provider acknowledgements. Missing
+statutory schema is not replaced with test-only columns or simplified tax assertions.
+Model cash records do not certify bank settlement or complete GL/audit history.
 
 The AI Accountant, authorized financial tools, English/Urdu/Roman Urdu conversation,
-controlled drafts/automation, onboarding, extraction and voice remain separate work.
-The existing Copilot request recorder is not conversational inference or authoritative
-tool execution. No model receives unrestricted SQL, commands or provider credentials.
+controlled drafts and automation, onboarding, extraction and voice remain separate
+work. The Copilot request recorder is not conversational inference or an authoritative
+financial executor.
 
-Production is not deployed. Authorized infrastructure and independent operational
-and release review remain external requirements after the engineering gates.
-No paid resources, protected merge, release tag or production action was used.
-Commercial delivery is not accepted, and no overall completion percentage is claimed.
+Production is not deployed. Authorized infrastructure and independent operations
+and release review remain external requirements after engineering gates pass.
+No paid resources, protected merge, release or production action was performed.
+No overall completion percentage or commercial acceptance is claimed.

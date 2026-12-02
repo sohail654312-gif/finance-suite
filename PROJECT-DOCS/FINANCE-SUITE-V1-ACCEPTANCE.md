@@ -10,7 +10,7 @@
 | 4. Controlled correction/reversal | Modular opposite entries; candidate fixes book/provenance/reports; legacy reversal unsafe |
 | 5. Closed-period protection | Candidate configured-period regressions PASS; default missing-calendar rejection and production setup rejection PASS. Disabled module, other ledgers and production database concurrency remain unproven. |
 | 6. Authorized reopening/evidence | Reasons/events exist; authenticated approval and durable evidence incomplete |
-| 7. Approval bypass prevention | FAIL by inspection: GL posting and approval references disconnected |
+| 7. Approval bypass prevention | PARTIAL: modular GL binds posting to source approval; host invoice/manual-journal guards and two PostgreSQL decision races are verified at 2aaca6b2. Payment approval, direct SQL, complete audit acceptance and generated-journal review remain open. |
 | 8. Account hierarchy | SaveAccount guards cycles/parents; direct/concurrent bypass not proved |
 | 9. GL/source reconciliation | Candidate reversal history fix; parallel ledgers unresolved |
 | 10. Balanced trial balance | Query exists; full posted/subledger fixture not executed |
@@ -24,6 +24,14 @@
 | 18. Year-end audit history | Reference/state workflow; closing journal/reopening history not proved |
 
 ## Candidate regressions
+
+2026-12-02 approval update: [modular approval integrity](../tests/Feature/JournalApprovalPostingIntegrityTest.php)
+already covers source-bound GL approval. The native candidate adds [persisted evidence and reviewer checks](../tests/Feature/Approval/NativeApprovalEvidenceBoundaryTest.php),
+[actual invoice/journal submission and posting](../tests/Feature/Approval/NativeApprovalPostingBoundaryTest.php)
+and [two-worker decision races](../tests/Postgres/NativeApprovalConcurrencyTest.php).
+Source `8456a738` passed 762 focused cases / 3,619 assertions with the earlier dependency lock;
+the patched-lock source `2aaca6b2` passed 2,366 host tests / 10,501 assertions, 16 PostgreSQL cases / 266 assertions and 23-table restoration. The mandatory coverage gate still fails at 89.8141%. This is bounded evidence,
+not acceptance of gate 7 or the integrated lifecycle. No gate or lifecycle stage is removed.
 
 At cf9e537, `tests/Feature/FinanceIntegrityRegressionTest.php` passes **33 cases / 76 assertions** in cloud PHP 8.5/SQLite. It covers decimal validation/storage loss, caller lifecycle state, individual posting validation, immutability, entity ownership, reversal/report/drill-through reconciliation, statement signs, strict date normalization, cash balances and configured/setup/production period controls. Provider/schema recovery passes **55 cases / 156 assertions**. Exact run/job evidence is in [the review baseline](REVIEW-REPAIR-BASELINE.md).
 
