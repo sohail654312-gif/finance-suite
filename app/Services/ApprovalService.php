@@ -221,7 +221,7 @@ class ApprovalService
     private function independent(ApprovalRequest $request, Model $source, User $actor): bool
     {
         return (int) $request->requested_by !== (int) $actor->getKey()
-            && (int) $source->getAttribute('requested_by') !== (int) $actor->getKey();
+            && (int) $source->getRawOriginal('requested_by') !== (int) $actor->getKey();
     }
 
     private function belongsToTeam(User $actor, int $teamId, bool $selected = false): bool
