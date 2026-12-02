@@ -27,11 +27,14 @@ class EscalateApprovalsJobTest extends TestCase
         $owner = User::factory()->create();
         $team = app(TeamManagementService::class)->createPersonalTeamForUser($owner);
         $teamId = $team->getKey();
+        $this->actingAs($owner->fresh());
+        setPermissionsTeamId($teamId);
 
         Role::findOrCreate('manager', 'web');
         Role::findOrCreate('finance_director', 'web');
 
         $fallbackUser = User::factory()->create(['current_team_id' => $teamId]);
+        $team->users()->attach($fallbackUser, ['role' => 'accountant']);
         $fallbackUser->assignRole('finance_director');
 
         ApprovalRule::create([
@@ -76,6 +79,8 @@ class EscalateApprovalsJobTest extends TestCase
         $owner = User::factory()->create();
         $team = app(TeamManagementService::class)->createPersonalTeamForUser($owner);
         $teamId = $team->getKey();
+        $this->actingAs($owner->fresh());
+        setPermissionsTeamId($teamId);
 
         Role::findOrCreate('manager', 'web');
 

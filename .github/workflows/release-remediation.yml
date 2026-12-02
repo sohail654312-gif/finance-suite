@@ -108,6 +108,10 @@ jobs:
           tests/Feature/PlaidSyncIntegrityCoverageTest.php
           tests/Feature/Api/PlaidBalanceTest.php tests/Feature/Services/InventoryTenantScopingTest.php
           tests/Feature/Approval/PendingApprovalsPageTest.php tests/Feature/SaasPremiumBillingTest.php
+          app/Services/ApprovalService.php app/Services/ApprovalCandidateSnapshot.php app/Concerns/Approvable.php
+          app/Models/ApprovalRequest.php app/Models/ApprovalRule.php
+          database/migrations/2026_12_10_000001_bind_native_approval_requests_to_candidates.php
+          tests/Feature/Approval/NativeApprovalEvidenceBoundaryTest.php
           tests/Feature/BankConnectionResourceTest.php
           tests/Feature/Document/DocumentServiceTest.php
           tests/Feature/Document/InvoiceEvidencePageTest.php tests/Feature/BankStatementResourceIntegrityTest.php
@@ -140,6 +144,7 @@ jobs:
           tests/Feature/Api/BillApiTest.php tests/Feature/Recurring/RecurringBillTest.php
           tests/Feature/BillPaymentSettlementBoundaryTest.php
           tests/Feature/CustomerCreditHistoryBoundaryTest.php tests/Feature/CustomerCreditResourceBoundaryTest.php
+          tests/Feature/Approval tests/Feature/Api/OutboundPaymentApprovalTest.php tests/Feature/Procurement/PurchaseRequestApprovalTest.php
           tests/Unit/DeploymentContractTest.php
       - name: Enforce locked dependency audit
         if: always()
