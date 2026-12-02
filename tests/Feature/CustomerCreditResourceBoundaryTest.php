@@ -193,7 +193,12 @@ it('rechecks persisted accounting role and membership when saving a previously m
     }
     expect(PersistedTeamAccess::selectedTeamId(write: true))->toBeNull()
         ->and(CreditMemoResource::canEdit($this->customerCreditMemo))->toBeFalse();
-    $screen->call('save')->assertForbidden();
+    $screen->call('save');
+    if ($change === 'revoked') {
+        $screen->assertNotFound();
+    } else {
+        $screen->assertForbidden();
+    }
     expect($this->customerCreditMemo->fresh()->notes)->toBeNull();
 })->with(['revoked', 'downgraded']);
 
