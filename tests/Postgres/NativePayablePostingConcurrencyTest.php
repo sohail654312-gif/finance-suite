@@ -28,7 +28,7 @@ beforeEach(function (): void {
 it('serializes native payable posting with exact persisted source values and retry safe journals', function (string $operation): void {
     $owner = User::factory()->create();
     $team = Team::forceCreate(['user_id' => $owner->getKey(), 'name' => 'Native payable contention', 'personal_team' => false]);
-    $owner->update(['current_team_id' => $team->getKey()]);
+    $owner->forceFill(['current_team_id' => $team->getKey()])->save();
     $this->actingAs($owner->fresh());
     app(TenantProvisioningService::class)->provisionChartOfAccounts($team);
     $vendor = Vendor::factory()->create(['team_id' => $team->getKey()]);
