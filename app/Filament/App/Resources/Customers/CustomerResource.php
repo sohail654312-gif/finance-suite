@@ -70,14 +70,16 @@ class CustomerResource extends Resource
         return $schema
             ->components([
                 TextInput::make('customer_name')
+                    ->required()
+                    ->maxLength(255)
                     ->helperText(fn (?Customer $record): ?string => $record !== null && $record->hasCreditApplicationHistory()
                         ? 'This customer is retained with its applied credit history.' : null),
-                TextInput::make('customer_last_name'),
-                TextInput::make('customer_address'),
-                TextInput::make('customer_email'),
+                TextInput::make('customer_last_name')->required()->maxLength(255),
+                TextInput::make('customer_address')->required()->maxLength(255),
+                TextInput::make('customer_email')->required()->email()->maxLength(255)->unique(ignoreRecord: true),
                 TextInput::make('customer_phone')
-                    ->numeric(),
-                TextInput::make('customer_city'),
+                    ->required()->tel()->maxLength(255)->unique(ignoreRecord: true),
+                TextInput::make('customer_city')->required()->maxLength(255),
             ]);
     }
 

@@ -76,7 +76,8 @@ it('filters allocated memos out of a real mixed bulk delete selection', function
     Livewire::test(ListCreditMemos::class)->assertOk()
         ->selectTableRecords([$this->customerCreditMemo, $draft])
         ->callAction(TestAction::make('delete')->table()->bulk());
-    expect($draft->fresh())->toBeNull()
+    expect($draft->fresh()->trashed())->toBeTrue()
+        ->and(CreditMemo::whereKey($draft->getKey())->exists())->toBeFalse()
         ->and($this->customerCreditMemo->fresh())->not->toBeNull()
         ->and(CreditMemoApplication::count())->toBe(1);
 });
@@ -85,6 +86,7 @@ it('creates an owned customer and a real draft credit with its first line throug
     Livewire::test(CreateCustomer::class)->fillForm([
         'customer_name' => 'New owned customer', 'customer_last_name' => 'Fixture',
         'customer_phone' => '15550123458', 'customer_email' => 'owned-customer@example.test',
+        'customer_address' => '12 Fixture Road', 'customer_city' => 'Karachi',
     ])->call('create')->assertHasNoFormErrors();
     expect(Customer::where('customer_name', 'New owned customer')->sole()->team_id)->toBe($this->customerCreditTeam->getKey());
 
@@ -98,6 +100,30 @@ it('creates an owned customer and a real draft credit with its first line throug
         ->and($draft->total_amount)->toBe('12.34')->and($draft->status)->toBe('draft')
         ->and($draft->items()->sole()->amount)->toBe('12.34');
 });
+
+it('validates required customer fields before attempting persistence', function (string $field): void {
+    $data = [
+        'customer_name' => 'Incomplete customer', 'customer_last_name' => 'Fixture',
+        'customer_phone' => '15550123458', 'customer_email' => 'incomplete@example.test',
+        'customer_address' => '12 Fixture Road', 'customer_city' => 'Karachi',
+    ];
+    $data[$field] = null;
+    Livewire::test(CreateCustomer::class)->fillForm($data)->call('create')
+        ->assertHasFormErrors([$field => 'required']);
+    expect(Customer::count())->toBe(1);
+})->with(['customer_name', 'customer_last_name', 'customer_address', 'customer_email', 'customer_phone', 'customer_city']);
+
+it('validates duplicate customer contact fields before attempting persistence', function (string $field): void {
+    $data = [
+        'customer_name' => 'Duplicate customer', 'customer_last_name' => 'Fixture',
+        'customer_phone' => '15550123458', 'customer_email' => 'duplicate@example.test',
+        'customer_address' => '12 Fixture Road', 'customer_city' => 'Karachi',
+    ];
+    $data[$field] = $this->customerCreditCustomer->{$field};
+    Livewire::test(CreateCustomer::class)->fillForm($data)->call('create')
+        ->assertHasFormErrors([$field => 'unique']);
+    expect(Customer::count())->toBe(1);
+})->with(['customer_email', 'customer_phone']);
 
 it('rejects forged foreign references through the actual create form', function (string $field): void {
     $foreign = app(TeamManagementService::class)->createPersonalTeamForUser(User::factory()->create());
