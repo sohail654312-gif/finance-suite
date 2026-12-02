@@ -10,6 +10,7 @@ use App\Models\Bill;
 use App\Models\Invoice;
 use App\Models\JournalEntry;
 use App\Models\User;
+use App\Notifications\ApprovalRequestedNotification;
 use App\Services\ApprovalService;
 use App\Services\TeamManagementService;
 use Illuminate\Support\Facades\DB;
@@ -162,3 +163,23 @@ it('binds invoice and journal approval to their persisted accounting lines', fun
     $line->newQuery()->whereKey($line->getKey())->update(['description' => 'Unreviewed line revision']);
     expect(fn () => app(ApprovalService::class)->assertApproved($source))->toThrow(ApprovalDeniedException::class);
 })->with(['Invoice', 'JournalEntry']);
+
+it('resolves notification recipients from persisted team roles without ambient queue context', function (string $change): void {
+    $other = app(TeamManagementService::class)->createPersonalTeamForUser(User::factory()->create());
+    if ($change === 'selection') {
+        $this->approvalChecker->forceFill(['current_team_id' => $other->getKey()])->save();
+    } elseif ($change === 'membership') {
+        $this->approvalTeam->users()->detach($this->approvalChecker);
+    } else {
+        DB::table('model_has_roles')->where('model_id', $this->approvalChecker->getKey())->update(['team_id' => $other->getKey()]);
+    }
+    auth()->logout();
+    setPermissionsTeamId(null);
+    Notification::fake();
+    ApprovalRequestedNotification::dispatchToRole($this->approvalStep, $this->approvalTeam->getKey());
+    if ($change === 'selection') {
+        Notification::assertSentTo($this->approvalChecker, ApprovalRequestedNotification::class);
+    } else {
+        Notification::assertNotSentTo($this->approvalChecker, ApprovalRequestedNotification::class);
+    }
+})->with(['selection', 'membership', 'role team']);

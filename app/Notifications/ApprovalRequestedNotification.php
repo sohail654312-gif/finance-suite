@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Notifications;
 
+use App\Models\ApprovalRequest;
 use App\Models\ApprovalStep;
 use App\Models\User;
 use App\Notifications\Concerns\ResolvesChannels;
@@ -11,6 +12,7 @@ use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Notifications\Notification;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification as NotificationFacade;
 
 class ApprovalRequestedNotification extends Notification implements ShouldQueue
@@ -27,9 +29,17 @@ class ApprovalRequestedNotification extends Notification implements ShouldQueue
      */
     public static function dispatchToRole(ApprovalStep $step, int $teamId): void
     {
-        $users = User::role($step->role)
+        $request = ApprovalRequest::query()->find($step->getRawOriginal('approval_request_id'));
+        if ($request === null || (int) $request->team_id !== $teamId || $request->status !== ApprovalRequest::STATUS_PENDING) {
+            return;
+        }
+        $assignments = DB::table('model_has_roles as assignments')->join('roles', 'roles.id', '=', 'assignments.role_id')
+            ->select('assignments.model_id')->where('assignments.model_type', (new User())->getMorphClass())
+            ->where('assignments.team_id', $teamId)->where('roles.name', $step->role)->where('roles.guard_name', 'web')
+            ->where(fn ($query) => $query->whereNull('roles.team_id')->orWhere('roles.team_id', $teamId));
+        $users = User::query()->whereIn('id', $assignments)
             ->where(function ($query) use ($teamId): void {
-                $query->where('current_team_id', $teamId)
+                $query->whereHas('ownedTeams', fn ($teams) => $teams->where('teams.id', $teamId))
                     ->orWhereHas('teams', function ($teams) use ($teamId): void {
                         $teams->where('teams.id', $teamId);
                     });
