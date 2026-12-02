@@ -6,7 +6,37 @@ verification from commercial acceptance. **Delivery remains incomplete and relea
 is blocked.** The canonical [18 accounting gates](FINANCE-SUITE-V1-ACCEPTANCE.md) and
 [32-stage lifecycle](FINANCIAL-LIFECYCLE-EVIDENCE.md) remain mandatory.
 
-## Verified engineering candidate
+## Current native implementation
+
+Source `f16424844b3bd7f6d41eb3bde73ec25d54747f9f`,
+[run 46859381722](https://github.com/sohail654312-gif/finance-suite/actions/runs/46859381722),
+passes **2,399 full host tests / 10,720 assertions**, zero failures/errors/skips,
+**812 focused cases / 3,915 assertions**, **19 PostgreSQL cases / 312 assertions**,
+and **24 exact restored tables**. Static analysis, targeted formatting, fresh audits,
+frontend and container checks pass. The unchanged 100% coverage gate FAILS at
+**14,293 / 15,912 executable lines = 89.8252890900%**, leaving **1,619 uncovered lines**.
+The absolute uncovered gap grew by 30 while this functional scope was added. Artifact
+**15594804597** was verified against ZIP SHA-256
+`7119977f0b20ff544cb2fda9c24c81c1df5aa20610c6b9f8b6d796216b5d8edc`.
+Current raw reports and logs are preserved as `finance-suite-f164-*` in task outputs.
+
+Actual bill creation, approval submission, ledger posting and recording an already-paid
+supplier payment now execute through the existing bill screens. The journal links and
+posting services retain the host invoice/receipt ledger. Dated reporting derives actual
+posted journal lines instead of today's balance cache; P&L and balance-sheet totals use
+exact decimals, including one-cent amounts and cost-of-goods separation. Trial-balance
+and balance API monetary fields now return decimal strings; consumers should preserve
+them for arithmetic and format only at presentation. Historical currency display uses
+persisted rates on or before the report date and fails when required evidence is absent.
+
+The native fixture reconciles AR **140.15**, AP **20.15** and cash **1,060.10**. Trial
+balance is **1,260.40 per side**, net income **180.10**, and assets and liabilities/equity
+are each **1,200.25**. PostgreSQL proves duplicate bill/payment retries and competing
+partial payments under observed locks. Backup now retains native posted bills, items
+and supplier cash records. This is bounded implementation evidence, not complete
+accounting acceptance or proof of an external money transfer.
+
+## Previous full verification baseline
 
 Source `2aaca6b212f1f98aa2a2f87cfa5fb9c0b3ac6628`,
 [run 46820863201](https://github.com/sohail654312-gif/finance-suite/actions/runs/46820863201):
@@ -17,7 +47,7 @@ Source `2aaca6b212f1f98aa2a2f87cfa5fb9c0b3ac6628`,
 - **23 tables** agree exactly after isolated backup and restore, including approval and authority records.
 - PHPStan, targeted and repository-wide Pint, fresh dependency audits, module/foundation checks, frontend/container builds and deployment-manifest rendering pass.
 
-The overall workflow correctly FAILS the mandatory coverage gate:
+That previous baseline correctly FAILED the mandatory coverage gate:
 **14,011 / 15,600 executable host lines = 89.8141025641%; required 100%**.
 **1,589 lines remain uncovered.** Relative to cb3, covered lines increased by 393,
 executable lines by 418 and uncovered lines by 25. A higher percentage does not
@@ -87,7 +117,7 @@ Primary references: [Filament advisory](https://github.com/filamentphp/filament/
 ## Remaining acceptance work
 
 Meaningful 100% host coverage, all canonical accounting gates and the complete
-integrated lifecycle remain open. Engineering includes native AR/AP and parallel
+integrated lifecycle remain open. Engineering includes complete taxed/credited AR/AP and parallel
 ledgers, direct SQL posting/history, complete approval/payment controls, inventory,
 tax/FX, reports, period/year-end evidence and provider acknowledgements. Missing
 statutory schema is not replaced with test-only columns or simplified tax assertions.

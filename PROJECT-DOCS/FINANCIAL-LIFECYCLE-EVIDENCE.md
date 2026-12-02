@@ -9,6 +9,31 @@ The authoritative lifecycle is the 32-step sequence in `FINANCE-SUITE-V1-ACCEPTA
 This suite advances one reconciled ledger path; it does not certify all 32 stages.
 No provider, bank, tax, payment, deployment, or production integration is invoked.
 
+## Verified native document subset
+
+Source `f16424844b3bd7f6d41eb3bde73ec25d54747f9f` passes **812 focused cases / 3,915 assertions**
+in [run 46859381722](https://github.com/sohail654312-gif/finance-suite/actions/runs/46859381722).
+The original modular ledger fixture below remains distinct. The new native fixture uses
+`InvoicePostingService`, `PaymentPostingService`, `BillPostingService` and `BillPaymentPostingService`
+against actual persisted document records and their journal links. The bill is also exercised through
+the existing create, approval, posting and record-payment screens. Recording payment describes cash
+already paid; it does not send money to a provider.
+
+Native amounts: posted invoice 240.25; receipt 100.10; supplier bill 60.15; payment 40.00; posted
+capital 1,000.00. AR is 140.15, AP 20.15 and cash 1,060.10. Trial-balance totals are exactly
+1,260.40 each side; net income is 180.10; assets and liabilities/equity are each 1,200.25.
+The earlier-date report excludes both later cash postings. A deliberately corrupted current balance
+cache does not change dated journal reports. One-cent cost of goods appears exactly once.
+
+This advances bounded portions of stages 5–11, 18–20 and 22. Historical FX display is covered;
+FX revaluation, provider payment, taxed/credited bills, full cash-flow classification, independent
+payment approvals, concurrent statement snapshots and parallel-ledger unification remain open.
+The complete 32-stage scenario is not accepted. This exact source also passes **19 PostgreSQL
+cases / 312 assertions**, including three observed native payable lock races, and **24 tables** agree
+exactly after backup/restore with posted bills, bill items and supplier payments retained. Full host
+tests pass **2,399 cases / 10,720 assertions**, zero failures/errors/skips. Mandatory coverage still
+fails at **89.8252890900%**, leaving **1,619 lines** uncovered. The artifact ZIP digest was verified.
+
 ## Fixture and independent reconciliation
 
 Two independent users own separate persisted teams. Tenant A creates a USD accrual entity, book,

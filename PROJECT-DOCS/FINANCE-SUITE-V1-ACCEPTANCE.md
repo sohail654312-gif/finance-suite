@@ -12,11 +12,11 @@
 | 6. Authorized reopening/evidence | Reasons/events exist; authenticated approval and durable evidence incomplete |
 | 7. Approval bypass prevention | PARTIAL: modular GL binds posting to source approval; host invoice/manual-journal guards and two PostgreSQL decision races are verified at 2aaca6b2. Payment approval, direct SQL, complete audit acceptance and generated-journal review remain open. |
 | 8. Account hierarchy | SaveAccount guards cycles/parents; direct/concurrent bypass not proved |
-| 9. GL/source reconciliation | Candidate reversal history fix; parallel ledgers unresolved |
-| 10. Balanced trial balance | Query exists; full posted/subledger fixture not executed |
-| 11. Posted-only statements | Candidate retains original posted effects plus opposite reversal; draft exclusion tests pending |
-| 12. AR control reconciliation | NOT VERIFIED; open items/listener not proof of posted GL reconciliation |
-| 13. AP control reconciliation | NOT VERIFIED; payment records not proof of posted GL reconciliation |
+| 9. GL/source reconciliation | PARTIAL: native invoice/receipt/bill/payment sources reconcile to host posted journals at f1642484. Parallel ledgers, credit postings, corrections and complete lifecycle reconciliation remain open. |
+| 10. Balanced trial balance | PARTIAL: native source fixture yields exact 1,260.40 per side; dated journal queries ignore the current balance cache. Complete currency/consolidation acceptance remains open. |
+| 11. Posted-only statements | PARTIAL: native host P&L and balance sheet use posted, team/date-scoped journal lines with exact decimal totals. Complete statement/cash-flow and concurrent snapshot acceptance remain open. |
+| 12. AR control reconciliation | PARTIAL: native invoice 240.25 less posted receipt 100.10 agrees with AR 140.15. Credit applications are reported as unsupported; complete AR acceptance remains open. |
+| 13. AP control reconciliation | PARTIAL: real native bill 60.15 less posted supplier cash 40.00 agrees with AP 20.15; real create/approve/post/payment screen actions pass. Tax, credits, independent payment approval and complete AP acceptance remain open. |
 | 14. Explainable bank variance | Summary/sign-off exist; end-to-end fixture not executed |
 | 15. Opening double entry | Validation/approval exist; actual GL opening posting not proved |
 | 16. Deterministic FX/revaluation | Models/actions exist; decimal/GL reconciliation not executed |
@@ -24,6 +24,21 @@
 | 18. Year-end audit history | Reference/state workflow; closing journal/reopening history not proved |
 
 ## Candidate regressions
+
+2026-12-02 native workflow update: source `f16424844b3bd7f6d41eb3bde73ec25d54747f9f`,
+[run 46859381722](https://github.com/sohail654312-gif/finance-suite/actions/runs/46859381722),
+passes **812 focused tests / 3,915 assertions**, PHPStan, targeted formatting and the locked
+dependency audit. **19 PostgreSQL cases / 312 assertions** and **24 exact restored tables** also
+pass, including three native payable lock races. The full suite passes **2,399 cases /
+10,720 assertions**, zero failures/errors/skips. Coverage remains release-blocking at
+**14,293 / 15,912 = 89.8252890900%**, with **1,619 uncovered lines**; required 100%.
+Digest-verified artifact 15594804597 preserves the raw JUnit/Clover evidence.
+`NativePayablePostingTest` uses actual invoice, receipt, bill/item and supplier-payment records;
+`NativePayableResourceTest` executes real Filament create/approval/post/payment actions.
+No SALE-GL or BILL-GL stand-in is used for these native documents. The native subset proves
+assets 1,200.25 = liabilities/equity 1,200.25 and net income 180.10. It preserves one-cent
+discrepancies, reports pending cash postings, and rejects fabricated historical FX conversion.
+It does not accept all 18 gates or the complete 32-stage lifecycle.
 
 2026-12-02 approval update: [modular approval integrity](../tests/Feature/JournalApprovalPostingIntegrityTest.php)
 already covers source-bound GL approval. The native candidate adds [persisted evidence and reviewer checks](../tests/Feature/Approval/NativeApprovalEvidenceBoundaryTest.php),
