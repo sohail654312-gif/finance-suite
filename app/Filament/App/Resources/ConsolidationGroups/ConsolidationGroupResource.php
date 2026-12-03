@@ -39,6 +39,7 @@ class ConsolidationGroupResource extends Resource
     #[\Override]
     protected static ?string $navigationLabel = 'Consolidation Groups';
 
+    /** @return Builder<ConsolidationGroup> */
     #[\Override]
     public static function getEloquentQuery(): Builder
     {
