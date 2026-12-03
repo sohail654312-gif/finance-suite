@@ -10,6 +10,24 @@ use Illuminate\Database\Eloquent\Model;
 class ApprovalRule extends Model
 {
     #[\Override]
+    public function delete(): ?bool
+    {
+        if (! $this->exists) {
+            return parent::delete();
+        }
+
+        return $this->getConnection()->transaction(function (): ?bool {
+            $key = $this->getRawOriginal($this->getKeyName(), $this->getKey());
+            $this->newQuery()->whereKey($key)->lockForUpdate()->firstOrFail();
+            if ($this->isDirty($this->getKeyName()) || ApprovalRequest::where('rule_id', $key)->exists()) {
+                throw new \DomainException('Approval policies with review history must be deactivated instead of deleted.');
+            }
+
+            return parent::delete();
+        });
+    }
+
+    #[\Override]
     protected $fillable = ['team_id', 'approvable_type', 'min_amount', 'steps', 'deadline_days', 'fallback_role', 'is_active'];
 
     #[\Override]

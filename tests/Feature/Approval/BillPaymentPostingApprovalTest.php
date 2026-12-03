@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Exceptions\ApprovalDeniedException;
 use App\Filament\App\Pages\PendingApprovals;
+use App\Filament\App\Resources\ApprovalRules\Pages\EditApprovalRule;
 use App\Filament\App\Resources\Bills\Pages\EditBill;
 use App\Filament\App\Resources\Bills\Pages\ListBills;
 use App\Filament\App\Resources\Bills\RelationManagers\PaymentsRelationManager;
@@ -178,6 +179,15 @@ it('retains separate journal approval instead of bypassing a generic journal pol
     ApprovalRule::create(['team_id' => $this->paymentReviewTeam->getKey(), 'approvable_type' => 'JournalEntry', 'min_amount' => '0.00', 'steps' => ['manager'], 'is_active' => true]);
     expect(fn () => app(BillPaymentPostingService::class)->post($payment))->toThrow(ApprovalDeniedException::class);
     expect(JournalEntry::count())->toBe(1)->and($payment->fresh()->journal_entry_id)->toBeNull();
+});
+
+it('invalidates payment review after an authorized policy edit through the real screen', function (): void {
+    $payment = reviewedSupplierPayment($this);
+    app(ApprovalService::class)->approve($payment->approvalRequest()->firstOrFail()->steps()->firstOrFail(), $this->paymentReviewChecker);
+    Livewire::test(EditApprovalRule::class, ['record' => $this->paymentReviewRule->getRouteKey()])
+        ->fillForm(['min_amount' => '0.01'])->call('save')->assertHasNoFormErrors();
+    expect(fn () => app(BillPaymentPostingService::class)->post($payment))->toThrow(ApprovalDeniedException::class);
+    expect(JournalEntry::count())->toBe(1);
 });
 
 it('allows a below threshold payment without inventing an independent review requirement', function (): void {

@@ -77,6 +77,7 @@ jobs:
           app/Concerns/HasPayableLedgerPosting.php app/Services/BillPostingService.php
           app/Services/BillPaymentPostingService.php app/Services/NativeControlReconciliationService.php
           app/Services/ApprovalSourceLock.php tests/Feature/Approval/BillPaymentPostingApprovalTest.php
+          app/Filament/App/Resources/ApprovalRules tests/Feature/Approval/ApprovalPolicyManagementBoundaryTest.php
           tests/Postgres/BillPaymentApprovalConcurrencyTest.php
           database/migrations/2026_12_13_000001_add_bill_payment_approval_evidence.php
           app/Models/BillItem.php tests/Feature/NativePayablePostingTest.php
@@ -156,6 +157,7 @@ jobs:
         run: >-
           php artisan test --compact --stop-on-failure
           tests/Feature/Approval/BillPaymentPostingApprovalTest.php
+          tests/Feature/Approval/ApprovalPolicyManagementBoundaryTest.php tests/Feature/Approval/ApprovalRuleResourceTest.php
           tests/Unit/Rules/ExactDoubleEntryBoundaryTest.php tests/Unit/Rules/DoubleEntryValidatorTest.php
           tests/Unit/DoubleEntryValidatorTest.php tests/Feature/NativeJournalResourceBoundaryTest.php
           tests/Feature/Consolidation/ConsolidationAuthorityBoundaryTest.php tests/Feature/Consolidation/ConsolidationGroupResourceTest.php
