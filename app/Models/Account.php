@@ -62,7 +62,8 @@ class Account extends Model
             sort($ids);
             Team::query()->whereKey($ids)->orderBy('id')->lockForUpdate()->get(['id']);
             $persisted = $this->exists ? $this->newQueryWithoutScopes()->whereKey($key)->lockForUpdate()->firstOrFail() : null;
-            if ($persisted !== null && (int) $persisted->team_id !== (int) $persistedTeam) {
+            if ($persisted !== null && ((int) $persisted->team_id !== (int) $persistedTeam
+                || (int) $this->getRawOriginal('team_id') !== (int) $persisted->team_id)) {
                 throw new DomainException('The account team changed; reload before saving.');
             }
             if ($deleting && $persisted !== null && ($persisted->journalEntryLines()->exists()

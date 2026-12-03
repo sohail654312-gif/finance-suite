@@ -88,6 +88,8 @@ it('holds a consistent financial snapshot while a real second connection waits t
         $inputs[1]->close();
         $deadline = microtime(true) + 10;
         do {
+            // Symfony advances InputStream writes when it services the process pipes.
+            $processes[1]->getOutput();
             $processes[1]->checkTimeout();
             DB::select('SELECT pg_stat_clear_snapshot()');
             $waiting = DB::selectOne("SELECT count(*) AS total FROM pg_stat_activity WHERE application_name = 'financial_report_writer' AND wait_event_type = 'Lock'");
@@ -96,7 +98,7 @@ it('holds a consistent financial snapshot while a real second connection waits t
             }
             usleep(20_000);
         } while (microtime(true) < $deadline);
-        expect((int) $waiting->total)->toBe(1);
+        expect((int) $waiting->total)->toBe(1, $processes[1]->getOutput().$processes[1]->getErrorOutput());
         $inputs[0]->write("release\n");
         $inputs[0]->close();
         foreach ($processes as $process) {

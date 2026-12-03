@@ -10,6 +10,7 @@ use App\Filament\App\Resources\JournalEntries\Pages\EditJournalEntry;
 use App\Filament\App\Resources\JournalEntries\Pages\ListJournalEntries;
 use App\Models\Account;
 use App\Models\JournalEntry;
+use App\Rules\DoubleEntryValidator;
 use App\Support\PersistedTeamAccess;
 use Filament\Actions\Action;
 use Filament\Actions\DeleteAction;
@@ -29,10 +30,41 @@ use Filament\Tables\Columns\IconColumn;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\HtmlString;
+use Illuminate\Validation\Rule;
 
 class JournalEntryResource extends Resource
 {
+    protected static bool $isScopedToTenant = false;
+
+    /** @return Builder<JournalEntry> */
+    public static function getEloquentQuery(): Builder
+    {
+        return JournalEntry::query()->with('lines')->where('team_id', PersistedTeamAccess::selectedTeamId() ?? -1);
+    }
+
+    public static function canCreate(): bool
+    {
+        return PersistedTeamAccess::selectedTeamId(write: true) !== null && parent::canCreate();
+    }
+
+    public static function canEdit(Model $record): bool
+    {
+        return $record instanceof JournalEntry && ! $record->is_posted && PersistedTeamAccess::canWriteRecord($record) && parent::canEdit($record);
+    }
+
+    public static function canDelete(Model $record): bool
+    {
+        return $record instanceof JournalEntry && ! $record->is_posted && PersistedTeamAccess::canWriteRecord($record) && parent::canDelete($record);
+    }
+
+    private static function displayAmount(string $amount): string
+    {
+        return preg_replace('/(?<=\d)(?=(?:\d{3})+\.)/', ',', $amount) ?? $amount;
+    }
+
     #[\Override]
     protected static ?string $model = JournalEntry::class;
 
@@ -101,12 +133,13 @@ class JournalEntryResource extends Resource
                                     ->schema([
                                         Select::make('account_id')
                                             ->label('Account')
-                                            ->options(fn () => Account::where('is_active', true)
+                                            ->options(fn () => Account::where('team_id', PersistedTeamAccess::selectedTeamId() ?? -1)->where('is_active', true)
                                                 ->whereDoesntHave('children')
                                                 ->orderBy('account_number')
                                                 ->get()
                                                 ->mapWithKeys(fn ($account): array => [$account->id => $account->account_number.' - '.$account->account_name]))
                                             ->required()
+                                            ->rules(fn (): array => [Rule::exists('accounts', 'id')->where('team_id', PersistedTeamAccess::selectedTeamId() ?? -1)->where('is_active', true)])
                                             ->searchable()
                                             ->preload()
                                             ->columnSpan(4),
@@ -115,7 +148,6 @@ class JournalEntryResource extends Resource
                                             ->numeric()
                                             ->default(0)
                                             ->step('0.01')
-                                            ->prefix('$')
                                             ->live()
                                             ->afterStateUpdated(fn ($state, callable $set) => $state > 0 ? $set('credit_amount', 0) : null
                                             )
@@ -125,7 +157,6 @@ class JournalEntryResource extends Resource
                                             ->numeric()
                                             ->default(0)
                                             ->step('0.01')
-                                            ->prefix('$')
                                             ->live()
                                             ->afterStateUpdated(fn ($state, callable $set) => $state > 0 ? $set('debit_amount', 0) : null
                                             )
@@ -149,28 +180,27 @@ class JournalEntryResource extends Resource
                                     ->label('Total Debits')
                                     ->content(function ($get): HtmlString {
                                         $lines = $get('lines') ?? [];
-                                        $total = collect($lines)->sum('debit_amount');
+                                        $totals = DoubleEntryValidator::totals($lines);
 
-                                        return new HtmlString('<span class="text-lg font-bold">$'.number_format($total, 2).'</span>');
+                                        return new HtmlString('<span class="text-lg font-bold">'.($totals === null ? 'Invalid amount' : self::displayAmount($totals['debits'])).'</span>');
                                     }),
                                 Placeholder::make('total_credits')
                                     ->label('Total Credits')
                                     ->content(function ($get): HtmlString {
                                         $lines = $get('lines') ?? [];
-                                        $total = collect($lines)->sum('credit_amount');
+                                        $totals = DoubleEntryValidator::totals($lines);
 
-                                        return new HtmlString('<span class="text-lg font-bold">$'.number_format($total, 2).'</span>');
+                                        return new HtmlString('<span class="text-lg font-bold">'.($totals === null ? 'Invalid amount' : self::displayAmount($totals['credits'])).'</span>');
                                     }),
                                 Placeholder::make('balance')
                                     ->label('Difference')
                                     ->content(function ($get): HtmlString {
                                         $lines = $get('lines') ?? [];
-                                        $debits = collect($lines)->sum('debit_amount');
-                                        $credits = collect($lines)->sum('credit_amount');
-                                        $diff = $debits - $credits;
-                                        $color = $diff == 0 ? 'text-green-600' : 'text-red-600';
+                                        $totals = DoubleEntryValidator::totals($lines);
+                                        $diff = $totals === null ? null : bcsub($totals['debits'], $totals['credits'], 2);
+                                        $color = $diff !== null && bccomp($diff, '0.00', 2) === 0 ? 'text-green-600' : 'text-red-600';
 
-                                        return new HtmlString('<span class="text-lg font-bold '.$color.'">$'.number_format($diff, 2).'</span>');
+                                        return new HtmlString('<span class="text-lg font-bold '.$color.'">'.($diff === null ? 'Invalid amount' : self::displayAmount($diff)).'</span>');
                                     })
                                     ->columnSpanFull(),
                             ]),
@@ -211,8 +241,9 @@ class JournalEntryResource extends Resource
                     ->toggleable(),
                 TextColumn::make('total_debits')
                     ->label('Amount')
-                    ->money('usd')
-                    ->getStateUsing(fn ($record) => $record->lines()->sum('debit_amount')),
+                    ->getStateUsing(fn (JournalEntry $record): string => self::displayAmount(
+                        DoubleEntryValidator::totals($record->lines)['debits'] ?? '0.00',
+                    )),
                 IconColumn::make('is_posted')
                     ->boolean()
                     ->label('Posted')
@@ -256,7 +287,7 @@ class JournalEntryResource extends Resource
                     ->icon('heroicon-o-arrow-up-circle')
                     ->color('success')
                     ->requiresConfirmation()
-                    ->visible(fn ($record): bool => ! $record->is_posted)
+                    ->visible(fn (JournalEntry $record): bool => ! $record->is_posted && PersistedTeamAccess::canWriteRecord($record))
                     ->action(function ($record): void {
                         try {
                             $record->post();
@@ -276,7 +307,7 @@ class JournalEntryResource extends Resource
                     ->icon('heroicon-o-arrow-down-circle')
                     ->color('warning')
                     ->requiresConfirmation()
-                    ->visible(fn ($record) => $record->is_posted)
+                    ->visible(fn (JournalEntry $record): bool => $record->is_posted && PersistedTeamAccess::canWriteRecord($record))
                     ->action(function ($record): void {
                         try {
                             $record->reverse();
