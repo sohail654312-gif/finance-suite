@@ -8,10 +8,10 @@ use App\Filament\App\Resources\ConsolidationGroups\Pages\CreateConsolidationGrou
 use App\Filament\App\Resources\ConsolidationGroups\Pages\EditConsolidationGroup;
 use App\Filament\App\Resources\ConsolidationGroups\Pages\ListConsolidationGroups;
 use App\Models\ConsolidationGroup;
+use App\Support\PersistedTeamAccess;
 use Filament\Actions\BulkActionGroup;
 use Filament\Actions\DeleteBulkAction;
 use Filament\Actions\EditAction;
-use Filament\Facades\Filament;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Resources\Resource;
@@ -19,7 +19,8 @@ use Filament\Schemas\Schema;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
-use Illuminate\Support\Facades\Auth;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Validation\Rule;
 
 class ConsolidationGroupResource extends Resource
 {
@@ -42,7 +43,26 @@ class ConsolidationGroupResource extends Resource
     public static function getEloquentQuery(): Builder
     {
         // A team only manages the groups it owns.
-        return parent::getEloquentQuery()->where('owner_team_id', Filament::getTenant()?->getKey());
+        return ConsolidationGroup::query()->where('owner_team_id', PersistedTeamAccess::selectedTeamId() ?? -1);
+    }
+
+    public static function canCreate(): bool
+    {
+        return PersistedTeamAccess::selectedTeamId(write: true) !== null && parent::canCreate();
+    }
+
+    public static function canEdit(Model $record): bool
+    {
+        $teamId = PersistedTeamAccess::selectedTeamId(write: true);
+
+        return $teamId !== null && (int) $record->getAttribute('owner_team_id') === $teamId && parent::canEdit($record);
+    }
+
+    public static function canDelete(Model $record): bool
+    {
+        $teamId = PersistedTeamAccess::selectedTeamId(write: true);
+
+        return $teamId !== null && (int) $record->getAttribute('owner_team_id') === $teamId && parent::canDelete($record);
     }
 
     /**
@@ -54,7 +74,7 @@ class ConsolidationGroupResource extends Resource
      */
     public static function allowedTeamIds(): array
     {
-        return Auth::user()?->allTeams()->pluck('id')->map(fn ($v): int => (int) $v)->all() ?? [];
+        return PersistedTeamAccess::authorizedTeamIds(write: true);
     }
 
     /**
@@ -81,6 +101,7 @@ class ConsolidationGroupResource extends Resource
                 ->relationship('members', 'name', modifyQueryUsing: fn (Builder $query): Builder => $query->whereIn('teams.id', self::allowedTeamIds()))
                 ->multiple()
                 ->preload()
+                ->rules(fn (): array => ['array', Rule::exists('teams', 'id')->whereIn('id', self::allowedTeamIds())])
                 ->required(),
         ]);
     }
@@ -98,7 +119,7 @@ class ConsolidationGroupResource extends Resource
             ])
             ->toolbarActions([
                 BulkActionGroup::make([
-                    DeleteBulkAction::make(),
+                    DeleteBulkAction::make()->fetchSelectedRecords()->authorizeIndividualRecords('delete'),
                 ]),
             ]);
     }

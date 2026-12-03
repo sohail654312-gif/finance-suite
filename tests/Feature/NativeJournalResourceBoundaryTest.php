@@ -79,9 +79,9 @@ it('does not let an open journal edit screen save after accounting permission is
     foreach ($this->journalUiPayload['lines'] as $line) {
         $entry->lines()->create($line);
     }
-    $screen = Livewire::test(EditJournalEntry::class, ['record' => $entry->getRouteKey()]);
+    $screen = Livewire::test(EditJournalEntry::class, ['record' => $entry->getRouteKey()])->assertSuccessful()->set('data.memo', 'Unauthorized edit');
     $this->journalUiTeam->users()->updateExistingPivot($member, ['role' => 'viewer']);
-    $screen->set('data.memo', 'Unauthorized edit')->call('save')->assertForbidden();
+    $screen->call('save')->assertForbidden();
     expect($entry->fresh()->memo)->toBe('Original')->and(JournalEntryResource::canCreate())->toBeFalse();
     $this->journalUiTeam->users()->detach($member);
     Livewire::test(EditJournalEntry::class, ['record' => $entry->getRouteKey()])->assertNotFound();

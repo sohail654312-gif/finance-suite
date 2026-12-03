@@ -6,7 +6,7 @@ namespace App\Filament\App\Resources\ConsolidationGroups\Pages;
 
 use App\Filament\App\Resources\ConsolidationGroups\ConsolidationGroupResource;
 use App\Models\ConsolidationGroup;
-use Filament\Facades\Filament;
+use App\Support\PersistedTeamAccess;
 use Filament\Resources\Pages\CreateRecord;
 
 /**
@@ -14,6 +14,8 @@ use Filament\Resources\Pages\CreateRecord;
  */
 class CreateConsolidationGroup extends CreateRecord
 {
+    protected ?bool $hasDatabaseTransactions = true;
+
     #[\Override]
     protected static string $resource = ConsolidationGroupResource::class;
 
@@ -25,7 +27,7 @@ class CreateConsolidationGroup extends CreateRecord
     protected function mutateFormDataBeforeCreate(array $data): array
     {
         // The current tenant team owns the group.
-        $data['owner_team_id'] = Filament::getTenant()?->getKey();
+        $data['owner_team_id'] = PersistedTeamAccess::requireWritableTeamId();
 
         return $data;
     }

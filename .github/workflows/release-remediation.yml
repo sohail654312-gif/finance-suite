@@ -86,6 +86,7 @@ jobs:
           tests/Feature/Api/JournalRequestSecurityBoundaryTest.php app/Http/Controllers/Api/JournalEntryController.php
           app/Filament/App/Resources/JournalEntries/Pages app/Rules/DoubleEntryValidator.php
           tests/Feature/NativeJournalResourceBoundaryTest.php tests/Unit/Rules/ExactDoubleEntryBoundaryTest.php
+          app/Filament/App/Resources/ConsolidationGroups tests/Feature/Consolidation
           database/factories/AccountFactory.php
           tests/Postgres/FinancialReportSnapshotConcurrencyTest.php
           tests/Feature/Consolidation/ConsolidationServiceTest.php
@@ -149,6 +150,7 @@ jobs:
           php artisan test --compact --stop-on-failure
           tests/Unit/Rules/ExactDoubleEntryBoundaryTest.php tests/Unit/Rules/DoubleEntryValidatorTest.php
           tests/Unit/DoubleEntryValidatorTest.php tests/Feature/NativeJournalResourceBoundaryTest.php
+          tests/Feature/Consolidation/ConsolidationAuthorityBoundaryTest.php tests/Feature/Consolidation/ConsolidationGroupResourceTest.php
           tests/Feature/Api/JournalRequestSecurityBoundaryTest.php
           tests/Feature/FinancialReportConsistencyTest.php tests/Feature/NativeAccountResourceBoundaryTest.php
       - name: Verify read-only reconciliation preview and finance regressions

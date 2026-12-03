@@ -30,6 +30,7 @@ class ConsolidationGroupResourceTest extends TestCase
         $ownedByA = ConsolidationGroup::create(['name' => 'GA', 'owner_team_id' => $teamA->id]);
         $ownedByB = ConsolidationGroup::create(['name' => 'GB', 'owner_team_id' => $teamB->id]);
 
+        $user->forceFill(['current_team_id' => $teamA->getKey()])->save();
         $this->actingAs($user);
         Filament::setCurrentPanel(Filament::getPanel('app'));
         Filament::setTenant($teamA);

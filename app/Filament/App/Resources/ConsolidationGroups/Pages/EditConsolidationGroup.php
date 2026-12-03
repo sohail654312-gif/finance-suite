@@ -14,6 +14,8 @@ use Filament\Resources\Pages\EditRecord;
  */
 class EditConsolidationGroup extends EditRecord
 {
+    protected ?bool $hasDatabaseTransactions = true;
+
     #[\Override]
     protected static string $resource = ConsolidationGroupResource::class;
 
@@ -28,5 +30,12 @@ class EditConsolidationGroup extends EditRecord
     protected function afterSave(): void
     {
         ConsolidationGroupResource::enforceAllowedMembers($this->record);
+    }
+
+    protected function beforeValidate(): void
+    {
+        abort_unless(ConsolidationGroupResource::canEdit($this->getRecord()), 403);
+        $current = ConsolidationGroup::query()->whereKey($this->getRecord()->getKey())->lockForUpdate()->firstOrFail();
+        abort_unless(ConsolidationGroupResource::canEdit($current), 403);
     }
 }

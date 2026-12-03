@@ -11,6 +11,23 @@ use Illuminate\Support\Facades\DB;
 
 final class PersistedTeamAccess
 {
+    /** @return list<int> */
+    public static function authorizedTeamIds(bool $write = false): array
+    {
+        $identity = auth()->user();
+        $actor = $identity instanceof User ? User::query()->whereKey($identity->getKey())->first() : null;
+        if ($actor === null) {
+            return [];
+        }
+        $memberships = DB::table('team_user')->select('team_id')->where('user_id', $actor->getKey());
+        if ($write) {
+            $memberships->whereIn('role', ['admin', 'accountant']);
+        }
+
+        return Team::query()->where(fn ($query) => $query->where('user_id', $actor->getKey())->orWhereIn('id', $memberships))
+            ->orderBy('id')->pluck('id')->map(fn ($id): int => (int) $id)->all();
+    }
+
     public static function selectedTeamId(bool $write = false): ?int
     {
         $identity = auth()->user();

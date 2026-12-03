@@ -57,6 +57,7 @@ class DoubleEntryValidator implements Rule
     private static function amount(mixed $amount): ?string
     {
         if ((! is_string($amount) && ! is_int($amount) && ! is_float($amount))
+            || (is_float($amount) && ! is_finite($amount))
             || ! preg_match('/^\d{1,13}(?:\.\d{1,2})?$/D', (string) $amount)) {
             return null;
         }
