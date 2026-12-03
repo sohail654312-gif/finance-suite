@@ -1,5 +1,14 @@
 # Synthetic financial lifecycle evidence
 
+## Verified reporting and authoring increment — 3 December 2026
+
+Exact 73574665 run 47064668204: 2460 host tests / 11066 assertions, zero failures/errors/skips; 904 focused cases / 4335 assertions; 22 PostgreSQL cases / 351 assertions and 24 exact restored tables. PHPStan, full/targeted Pint, audits and builds pass. Artifact 15700898884 ZIP digest verified. Mandatory coverage is 14492/16088 (90.0795624068%); required 100%. Whole-project acceptance remains incomplete.
+
+Actual cash flow now reports exact posted receipts/payments and distinguishes operating, investing and financing activity. Transfers/noncash entries are excluded; unclassified historical cash remains visibly incomplete. Native fixture operating cash is 60.10, financing is 1,000.00 and ending cash is 1,060.10. Consistent reports hold shared team/account locks; three PostgreSQL cases observe a real writer waiting. Native account and journal screens enforce current team/role permissions, exact cents and atomic journal creation. Group reports require independent current access to every member; configuration requires accounting authority. These controls remain separate from full accounting acceptance.
+
+Laravel is patched from 13.40.0 to 13.43.0 for CVE-2026-142611 / GHSA-cq3g-fj94-c8p3. The audited Linux resolver changed no other package and preserved root constraints. Current raw reports are finance-suite-735-*; ZIP SHA-256 d62e2c90f5a9c565fc8a54ca9835666f8677a2e0c2e32cdd276f122a2f41fad2. No merge, release or production deployment occurred.
+
+
 This milestone implements `tests/Feature/FinancialLifecycleAcceptanceTest.php`. Run it with
 `php artisan test --compact tests/Feature/FinancialLifecycleAcceptanceTest.php`.
 Execution results and exact SHA belong in the milestone verification report. Until that run succeeds,

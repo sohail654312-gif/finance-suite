@@ -1,11 +1,20 @@
 # Finance Suite V1 acceptance
 
+## Verified reporting and authoring increment — 3 December 2026
+
+Exact 73574665 run 47064668204: 2460 host tests / 11066 assertions, zero failures/errors/skips; 904 focused cases / 4335 assertions; 22 PostgreSQL cases / 351 assertions and 24 exact restored tables. PHPStan, full/targeted Pint, audits and builds pass. Artifact 15700898884 ZIP digest verified. Mandatory coverage is 14492/16088 (90.0795624068%); required 100%. Whole-project acceptance remains incomplete.
+
+Actual cash flow now reports exact posted receipts/payments and distinguishes operating, investing and financing activity. Transfers/noncash entries are excluded; unclassified historical cash remains visibly incomplete. Native fixture operating cash is 60.10, financing is 1,000.00 and ending cash is 1,060.10. Consistent reports hold shared team/account locks; three PostgreSQL cases observe a real writer waiting. Native account and journal screens enforce current team/role permissions, exact cents and atomic journal creation. Group reports require independent current access to every member; configuration requires accounting authority. These controls remain separate from full accounting acceptance.
+
+Laravel is patched from 13.40.0 to 13.43.0 for CVE-2026-142611 / GHSA-cq3g-fj94-c8p3. The audited Linux resolver changed no other package and preserved root constraints. Current raw reports are finance-suite-735-*; ZIP SHA-256 d62e2c90f5a9c565fc8a54ca9835666f8677a2e0c2e32cdd276f122a2f41fad2. No merge, release or production deployment occurred.
+
+
 **NOT ACCEPTED.** Initial correction candidate; no professional tax/IFRS/audit certification.
 
 | Accounting gate | Evidence / disposition |
 |---|---|
 | 1. Balanced journals | Candidate exact decimals; direct lifecycle/legacy bypass proof remains |
-| 2. Cross-tenant journals/accounts impossible | Candidate cross-entity checks; owning-user boundary unresolved and Critical |
+| 2. Cross-tenant journals/accounts impossible | PARTIAL: native and modular API/form boundaries use current persisted team membership and accounting write roles at 73574665; foreign account/book references and stale selection are rejected. Eventless model/SQL ownership changes and complete ledger acceptance remain open. |
 | 3. Posted history immutable | Candidate modular insertion/reparent guards; legacy/bulk SQL bypass unresolved |
 | 4. Controlled correction/reversal | Modular opposite entries; candidate fixes book/provenance/reports; legacy reversal unsafe |
 | 5. Closed-period protection | Candidate configured-period regressions PASS; default missing-calendar rejection and production setup rejection PASS. Disabled module, other ledgers and production database concurrency remain unproven. |
@@ -14,13 +23,13 @@
 | 8. Account hierarchy | SaveAccount guards cycles/parents; direct/concurrent bypass not proved |
 | 9. GL/source reconciliation | PARTIAL: native invoice/receipt/bill/payment sources reconcile to host posted journals at f1642484. Parallel ledgers, credit postings, corrections and complete lifecycle reconciliation remain open. |
 | 10. Balanced trial balance | PARTIAL: native source fixture yields exact 1,260.40 per side; dated journal queries ignore the current balance cache. Complete currency/consolidation acceptance remains open. |
-| 11. Posted-only statements | PARTIAL: native host P&L and balance sheet use posted, team/date-scoped journal lines with exact decimal totals. Complete statement/cash-flow and concurrent snapshot acceptance remain open. |
+| 11. Posted-only statements | PARTIAL: exact native P&L/BS, direct cash flow and concurrent report locks verified at 73574665. Historical classification review, complete FX/consolidation and full lifecycle acceptance remain open. |
 | 12. AR control reconciliation | PARTIAL: native invoice 240.25 less posted receipt 100.10 agrees with AR 140.15. Credit applications are reported as unsupported; complete AR acceptance remains open. |
 | 13. AP control reconciliation | PARTIAL: real native bill 60.15 less posted supplier cash 40.00 agrees with AP 20.15; real create/approve/post/payment screen actions pass. Tax, credits, independent payment approval and complete AP acceptance remain open. |
 | 14. Explainable bank variance | Summary/sign-off exist; end-to-end fixture not executed |
 | 15. Opening double entry | Validation/approval exist; actual GL opening posting not proved |
 | 16. Deterministic FX/revaluation | Models/actions exist; decimal/GL reconciliation not executed |
-| 17. Tenant-safe consolidation/intercompany | NOT VERIFIED; owned book/entity boundary missing |
+| 17. Tenant-safe consolidation/intercompany | PARTIAL: actual group report/configuration UI rechecks every member permission at 73574665. Modular book/entity ownership, exact arithmetic and complete intercompany elimination remain unaccepted. |
 | 18. Year-end audit history | Reference/state workflow; closing journal/reopening history not proved |
 
 ## Candidate regressions
