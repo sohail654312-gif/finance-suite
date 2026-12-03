@@ -10,7 +10,6 @@ use App\Models\BillPayment;
 use App\Models\CreditMemoApplication;
 use App\Models\Invoice;
 use App\Models\Payment;
-use App\Models\Team;
 use App\Models\VendorCreditApplication;
 use App\Support\PersistedTeamAccess;
 use Illuminate\Database\Eloquent\Model;
@@ -26,8 +25,7 @@ class NativeControlReconciliationService
         $teamId = PersistedTeamAccess::selectedTeamId();
         abort_if($teamId === null, 403);
 
-        return DB::transaction(function () use ($teamId, $asOf): array {
-            Team::query()->whereKey($teamId)->sharedLock()->firstOrFail();
+        return app(FinancialReportSnapshot::class)->read([$teamId], function () use ($teamId, $asOf): array {
             $accounts = Account::query()->where('team_id', $teamId)->where('is_active', true)
                 ->whereIn('account_number', [1000, 1100, 2000])->get()->keyBy('account_number');
             $configured = $accounts->count() === 3 && $accounts->get(1000)?->normal_balance === 'debit'
@@ -73,6 +71,9 @@ class NativeControlReconciliationService
     private function ledgerBalance(int $teamId, string $asOf, int $number, bool $debit): string
     {
         $balance = '0.00';
+        foreach (Account::query()->where('team_id', $teamId)->where('account_number', $number)->get() as $account) {
+            $balance = bcadd($balance, $account->opening_balance ?? '0.00', 2);
+        }
         $lines = DB::table('journal_entry_lines as lines')->join('journal_entries as journals', 'journals.id', '=', 'lines.journal_entry_id')
             ->join('accounts', 'accounts.id', '=', 'lines.account_id')
             ->where('journals.team_id', $teamId)->where('accounts.team_id', $teamId)->where('accounts.account_number', $number)

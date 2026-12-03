@@ -58,7 +58,7 @@ class BillPaymentPostingService
             }
             $entry = new JournalEntry();
             $entry->forceFill(['team_id' => $teamId, 'user_id' => $bill->team?->user_id,
-                'entry_date' => $source->payment_date, 'entry_type' => 'general',
+                'entry_date' => $source->payment_date, 'entry_type' => 'general', 'cash_flow_activity' => 'operating',
                 'reference_number' => 'bill-payment:'.$source->getKey(), 'memo' => 'Bill payment '.$source->getKey()])->save();
             $entry->lines()->create(['account_id' => $payable->getKey(), 'debit_amount' => $amount, 'credit_amount' => '0.00', 'description' => 'Accounts payable']);
             $entry->lines()->create(['account_id' => $cash->getKey(), 'debit_amount' => '0.00', 'credit_amount' => $amount, 'description' => 'Cash']);

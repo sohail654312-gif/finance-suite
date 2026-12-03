@@ -18,6 +18,7 @@ use Illuminate\Support\Facades\DB;
 
 /**
  * @property int|null $team_id
+ * @property string|null $cash_flow_activity
  * @property-read Collection<int, JournalEntryLine> $lines
  */
 class JournalEntry extends Model implements ApprovableRecord
@@ -39,6 +40,7 @@ class JournalEntry extends Model implements ApprovableRecord
         'reference_number',
         'memo',
         'entry_type',
+        'cash_flow_activity',
         'counterparty_team_id',
         'approval_status',
         'rejection_reason',
@@ -335,6 +337,7 @@ class JournalEntry extends Model implements ApprovableRecord
                 'team_id' => $entry->team_id,
                 'user_id' => auth()->id() ?? $entry->user_id,
                 'reversal_of_id' => $entry->getKey(),
+                'cash_flow_activity' => $entry->cash_flow_activity,
             ])->save();
 
             foreach ($entry->lines()->orderBy('id')->get() as $line) {

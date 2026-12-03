@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services;
 
 use App\Models\ConsolidationGroup;
+use App\Models\JournalEntry;
 use App\Models\JournalEntryLine;
 use Carbon\Carbon;
 
@@ -47,6 +48,14 @@ class ConsolidationService
     public function consolidatedProfitAndLoss(ConsolidationGroup $group, Carbon $start, Carbon $end): array
     {
         $memberIds = $this->memberIds($group);
+
+        return app(FinancialReportSnapshot::class)->read($memberIds,
+            fn (): array => $this->profitAndLossWithinSnapshot($memberIds, $start, $end));
+    }
+
+    /** @param list<int> $memberIds */
+    private function profitAndLossWithinSnapshot(array $memberIds, Carbon $start, Carbon $end): array
+    {
         $members = [];
         $combined = ['revenue' => 0.0, 'cost_of_goods_sold' => 0.0, 'gross_profit' => 0.0, 'expenses' => 0.0, 'net_income' => 0.0];
 
@@ -92,6 +101,14 @@ class ConsolidationService
     public function consolidatedBalanceSheet(ConsolidationGroup $group, Carbon $asOf): array
     {
         $memberIds = $this->memberIds($group);
+
+        return app(FinancialReportSnapshot::class)->read($memberIds,
+            fn (): array => $this->balanceSheetWithinSnapshot($memberIds, $asOf));
+    }
+
+    /** @param list<int> $memberIds */
+    private function balanceSheetWithinSnapshot(array $memberIds, Carbon $asOf): array
+    {
         $members = [];
         $combined = ['assets' => 0.0, 'liabilities' => 0.0, 'equity' => 0.0];
 
@@ -134,26 +151,52 @@ class ConsolidationService
     public function consolidatedCashFlow(ConsolidationGroup $group, Carbon $start, Carbon $end): array
     {
         $memberIds = $this->memberIds($group);
+
+        return app(FinancialReportSnapshot::class)->read($memberIds,
+            fn (): array => $this->cashFlowWithinSnapshot($memberIds, $start, $end));
+    }
+
+    /** @param list<int> $memberIds */
+    private function cashFlowWithinSnapshot(array $memberIds, Carbon $start, Carbon $end): array
+    {
         $members = [];
-        $combined = ['operating' => 0.0, 'investing' => 0.0, 'financing' => 0.0, 'net_change_in_cash' => 0.0, 'beginning_cash' => 0.0, 'ending_cash' => 0.0];
+        $combined = array_fill_keys(['operating', 'investing', 'financing', 'net_change_in_cash', 'beginning_cash', 'ending_cash', 'unclassified_net_change_in_cash'], '0.00');
+        $complete = $memberIds !== [];
+        $reconciled = true;
+        $currencies = [];
 
         foreach ($memberIds as $id) {
             $cf = $this->statements()->withTeam($id)->cashFlowStatement($start, $end);
             $members[] = ['team_id' => $id, 'statement' => $cf];
-            $combined['operating'] += (float) $cf['operating_activities']['net_cash_from_operations'];
-            $combined['investing'] += (float) $cf['investing_activities']['net_cash_from_investing'];
-            $combined['financing'] += (float) $cf['financing_activities']['net_cash_from_financing'];
-            $combined['net_change_in_cash'] += (float) $cf['net_change_in_cash'];
-            $combined['beginning_cash'] += (float) $cf['beginning_cash'];
-            $combined['ending_cash'] += (float) $cf['ending_cash'];
+            $combined['operating'] = bcadd($combined['operating'], $cf['operating_activities']['net_cash_from_operations'], 2);
+            $combined['investing'] = bcadd($combined['investing'], $cf['investing_activities']['net_cash_from_investing'], 2);
+            $combined['financing'] = bcadd($combined['financing'], $cf['financing_activities']['net_cash_from_financing'], 2);
+            foreach (['net_change_in_cash', 'beginning_cash', 'ending_cash', 'unclassified_net_change_in_cash'] as $field) {
+                $combined[$field] = bcadd($combined[$field], $cf[$field], 2);
+            }
+            $complete = $complete && $cf['classification_complete'];
+            $reconciled = $reconciled && $cf['reconciled'];
+            $currencies[] = $cf['currency'];
         }
+        if (count(array_unique($currencies)) > 1) {
+            throw new \DomainException('Group cash flows require a common reporting currency.');
+        }
+        $intercompanyCash = JournalEntry::query()->whereIn('team_id', $memberIds)->whereIn('counterparty_team_id', $memberIds)
+            ->where('is_posted', true)->whereDate('entry_date', '>=', $start->toDateString())->whereDate('entry_date', '<=', $end->toDateString())
+            ->whereHas('lines.account', function ($query) use ($memberIds): void {
+                $query->whereIn('team_id', $memberIds)->where(fn ($cash) => $cash->where('account_number', 1000)->orWhereIn('account_type', ['bank', 'cash']));
+            })->exists();
 
         return [
             'period' => ['start_date' => $start->toDateString(), 'end_date' => $end->toDateString()],
             'members' => $members,
             'combined' => $combined,
-            'eliminations' => ['operating' => 0.0, 'investing' => 0.0, 'financing' => 0.0],
+            'eliminations' => ['operating' => '0.00', 'investing' => '0.00', 'financing' => '0.00'],
             'consolidated' => $combined,
+            'currency' => $currencies[0] ?? null,
+            'classification_complete' => $complete && ! $intercompanyCash,
+            'intercompany_cash_review_required' => $intercompanyCash,
+            'reconciled' => $reconciled,
         ];
     }
 
@@ -197,7 +240,7 @@ class ConsolidationService
     }
 
     /**
-     * @return array<int, int>
+     * @return list<int>
      */
     private function memberIds(ConsolidationGroup $group): array
     {

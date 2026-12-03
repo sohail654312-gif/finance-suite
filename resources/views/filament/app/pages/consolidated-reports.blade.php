@@ -23,10 +23,23 @@
     @endif
 
     @if ($cashFlow)
-        <x-filament::section heading="Cash Flow (consolidated, simple sum)">
+        @php
+            $cashAmount = static fn (string $amount): string => preg_replace('/(?<=\d)(?=(?:\d{3})+\.)/', ',', $amount) ?? $amount;
+        @endphp
+        <x-filament::section heading="Cash Flow (direct method)">
+            @if (! $cashFlow['classification_complete'])
+                <p role="alert" class="mb-4 text-sm text-amber-700 dark:text-amber-400">
+                    Review cash account setup, unclassified journals and intercompany cash before sign-off.
+                </p>
+            @endif
             <div class="grid grid-cols-2 gap-2">
-                <span>Net change in cash</span><span>{{ number_format($cashFlow['consolidated']['net_change_in_cash'], 2) }}</span>
-                <span>Ending cash</span><span>{{ number_format($cashFlow['consolidated']['ending_cash'], 2) }}</span>
+                <span>Beginning cash</span><span>{{ $cashAmount($cashFlow['consolidated']['beginning_cash']) }}</span>
+                <span>Operating cash flow</span><span>{{ $cashAmount($cashFlow['consolidated']['operating']) }}</span>
+                <span>Investing cash flow</span><span>{{ $cashAmount($cashFlow['consolidated']['investing']) }}</span>
+                <span>Financing cash flow</span><span>{{ $cashAmount($cashFlow['consolidated']['financing']) }}</span>
+                <span>Unclassified cash flow</span><span>{{ $cashAmount($cashFlow['consolidated']['unclassified_net_change_in_cash']) }}</span>
+                <span>Net change in cash</span><span>{{ $cashAmount($cashFlow['consolidated']['net_change_in_cash']) }}</span>
+                <span>Ending cash</span><span>{{ $cashAmount($cashFlow['consolidated']['ending_cash']) }}</span>
             </div>
         </x-filament::section>
     @endif

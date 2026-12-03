@@ -70,7 +70,7 @@ final class ApprovalCandidateSnapshot
             $source instanceof Bill => ['vendor_id', 'bill_date', 'due_date', 'subtotal_amount', 'tax_amount', 'tax_rate_id', 'total_amount'],
             $source instanceof Expense => ['amount', 'date', 'user_id', 'project_id', 'is_indirect', 'allocation_percentage'],
             $source instanceof PurchaseRequest => ['supplier_id', 'request_date', 'total_amount'],
-            $source instanceof JournalEntry => ['entry_date', 'entry_type', 'counterparty_team_id', 'reference_number'],
+            $source instanceof JournalEntry => ['entry_date', 'entry_type', 'counterparty_team_id', 'reference_number', 'cash_flow_activity'],
             $source instanceof OutboundPayment => ['requested_by', 'bank_connection_id', 'account_id', 'amount', 'currency', 'reference', 'idempotency_key'],
             default => throw new ApprovalDeniedException('This source does not support native approval evidence.'),
         };

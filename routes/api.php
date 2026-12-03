@@ -85,6 +85,7 @@ Route::middleware('auth:sanctum')->group(function (): void {
         Route::get('general-ledger/trial-balance', [GeneralLedgerController::class, 'trialBalance'])->middleware('ability:general-ledger:read');
         Route::get('general-ledger/balances', [GeneralLedgerController::class, 'balances'])->middleware('ability:general-ledger:read');
         Route::get('general-ledger/controls', [GeneralLedgerController::class, 'controls'])->middleware('ability:general-ledger:read');
+        Route::get('general-ledger/cash-flow', [GeneralLedgerController::class, 'cashFlow'])->middleware('ability:general-ledger:read');
     });
 
     Route::get('/exchange-rates', fn () => app(ExchangeRateService::class)->getLatestRates())->middleware('throttle:60,1');

@@ -60,10 +60,19 @@ class GeneralLedgerService
      */
     private function postedReport(?Carbon $startDate, Carbon $endDate, ?Currency $displayCurrency, bool $trial): Collection
     {
+        $teamId = $this->scopedTeamId();
+
+        return app(FinancialReportSnapshot::class)->read([$teamId],
+            fn (): Collection => $this->reportWithinSnapshot($teamId, $startDate, $endDate, $displayCurrency, $trial));
+    }
+
+    /** @return Collection<int, covariant array{account_id: mixed, account_name: string, currency: string|null, balance?: string, debit?: string, credit?: string}> */
+    private function reportWithinSnapshot(int $teamId, ?Carbon $startDate, Carbon $endDate, ?Currency $displayCurrency, bool $trial): Collection
+    {
         $defaultCurrency = Currency::query()->where('is_default', true)->first();
         $displayCurrency ??= $defaultCurrency;
-        $accounts = Account::query()->where('team_id', $this->scopedTeamId())->with('currency')->get();
-        $balances = app(FinancialStatementService::class)->postedBalances($accounts, $startDate, $endDate);
+        $accounts = Account::query()->where('team_id', $teamId)->with('currency')->get();
+        $balances = app(FinancialStatementService::class)->withTeam($teamId)->postedBalances($accounts, $startDate, $endDate);
         $rates = [];
 
         return $accounts->map(function (Account $account) use ($balances, $defaultCurrency, $displayCurrency, $endDate, $trial, &$rates): array {

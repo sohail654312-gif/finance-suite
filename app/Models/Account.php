@@ -5,7 +5,10 @@ declare(strict_types=1);
 namespace App\Models;
 
 use App\Services\ExchangeRateService;
+use App\Support\PersistedTeamAccess;
 use App\Traits\IsTenantModel;
+use Closure;
+use DomainException;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -24,6 +27,58 @@ class Account extends Model
 {
     use HasFactory;
     use IsTenantModel;
+
+    #[\Override]
+    public function save(array $options = []): bool
+    {
+        return (bool) $this->writeAccount(fn (): bool => parent::save($options));
+    }
+
+    #[\Override]
+    public function saveOrIgnore(array $options = [], array|string|null $uniqueBy = null): bool
+    {
+        return (bool) $this->writeAccount(fn (): bool => parent::saveOrIgnore($options, $uniqueBy));
+    }
+
+    #[\Override]
+    public function delete(): ?bool
+    {
+        return $this->writeAccount(fn (): ?bool => parent::delete(), deleting: true);
+    }
+
+    private function writeAccount(Closure $write, bool $deleting = false): ?bool
+    {
+        return $this->getConnection()->transaction(function () use ($write, $deleting): ?bool {
+            if (! $this->exists && ! $this->team_id && auth()->check()) {
+                $teamId = PersistedTeamAccess::selectedTeamId(write: true);
+                if ($teamId === null && (int) auth()->user()?->current_team_id > 0) {
+                    throw new DomainException('Account creation requires a current accounting team role.');
+                }
+                $this->team_id = $teamId;
+            }
+            $key = $this->getRawOriginal($this->getKeyName(), $this->getKey());
+            $persistedTeam = $this->exists ? $this->newQueryWithoutScopes()->whereKey($key)->value('team_id') : null;
+            $ids = array_values(array_unique(array_filter([(int) $persistedTeam, (int) $this->team_id], fn (int $id): bool => $id > 0)));
+            sort($ids);
+            Team::query()->whereKey($ids)->orderBy('id')->lockForUpdate()->get(['id']);
+            $persisted = $this->exists ? $this->newQueryWithoutScopes()->whereKey($key)->lockForUpdate()->firstOrFail() : null;
+            if ($persisted !== null && (int) $persisted->team_id !== (int) $persistedTeam) {
+                throw new DomainException('The account team changed; reload before saving.');
+            }
+            if ($deleting && $persisted !== null && ($persisted->journalEntryLines()->exists()
+                || $persisted->transactions()->exists() || $persisted->children()->exists())) {
+                throw new DomainException('An account in financial use must be inactivated instead of deleted.');
+            }
+            if ($persisted !== null && JournalEntryLine::query()->where('account_id', $key)
+                ->whereHas('journalEntry', fn ($query) => $query->where('is_posted', true))->exists()) {
+                if ($deleting || $this->isDirty([$this->getKeyName(), 'team_id', 'account_number', 'account_type', 'normal_balance', 'opening_balance', 'currency_id'])) {
+                    throw new DomainException('Posted account identity and financial interpretation are immutable.');
+                }
+            }
+
+            return $write();
+        });
+    }
 
     #[\Override]
     protected $fillable = [
@@ -63,11 +118,6 @@ class Account extends Model
         static::creating(function (Account $account): void {
             if (empty($account->user_id) && auth()->check()) {
                 $account->user_id = auth()->id();
-            }
-
-            // ponytail: stamp tenant team on non-Filament creates (Filament stamps panel creates itself); additive, leaves DB default when tenantless.
-            if (empty($account->team_id) && ($team = auth()->user()?->currentTeam) !== null) {
-                $account->team_id = $team->getKey();
             }
 
             // Set normal_balance based on account_type if not provided

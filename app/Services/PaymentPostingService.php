@@ -52,6 +52,7 @@ class PaymentPostingService
             $entry->forceFill([
                 'entry_date' => $source->payment_date,
                 'entry_type' => 'general',
+                'cash_flow_activity' => 'operating',
                 'reference_number' => (string) $source->getKey(),
                 'memo' => 'Payment '.$source->getKey(),
                 'team_id' => $teamId,

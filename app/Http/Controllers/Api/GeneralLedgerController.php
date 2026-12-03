@@ -5,8 +5,10 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Services\FinancialStatementService;
 use App\Services\GeneralLedgerService;
 use App\Services\NativeControlReconciliationService;
+use App\Support\PersistedTeamAccess;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -40,5 +42,15 @@ class GeneralLedgerController extends Controller
         $data = $request->validate(['as_of' => 'sometimes|date_format:Y-m-d', 'team_id' => 'prohibited', 'control_balance' => 'prohibited']);
 
         return response()->json($controls->snapshot($data['as_of'] ?? today()->toDateString()));
+    }
+
+    public function cashFlow(Request $request, FinancialStatementService $statements): JsonResponse
+    {
+        $request->validate(['start_date' => 'sometimes|date_format:Y-m-d', 'end_date' => 'sometimes|date_format:Y-m-d', 'team_id' => 'prohibited', 'currency' => 'prohibited']);
+        $teamId = PersistedTeamAccess::selectedTeamId();
+        abort_if($teamId === null, 403);
+
+        return response()->json($statements->withTeam($teamId)->cashFlowStatement(
+            $request->date('start_date') ?? now()->startOfYear(), $request->date('end_date') ?? now()));
     }
 }

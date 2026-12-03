@@ -80,6 +80,12 @@ jobs:
           app/Filament/App/Resources/Bills app/Http/Controllers/Api/GeneralLedgerController.php
           routes/api.php tests/Feature/NativePayableResourceTest.php
           app/Services/FinancialStatementService.php app/Services/GeneralLedgerService.php app/Models/Account.php
+          app/Services/FinancialReportSnapshot.php app/Services/ConsolidationService.php
+          app/Filament/App/Resources/Accounts app/Models/JournalEntryLine.php
+          tests/Feature/FinancialReportConsistencyTest.php tests/Feature/NativeAccountResourceBoundaryTest.php
+          tests/Postgres/FinancialReportSnapshotConcurrencyTest.php
+          tests/Feature/Consolidation/ConsolidationServiceTest.php
+          database/migrations/2026_12_12_000001_add_cash_flow_activity_to_journal_entries.php
           tests/Unit/Services/GeneralLedgerServiceTest.php tests/Feature/ReportingCurrencyTest.php
           database/migrations/2026_12_11_000001_link_native_payables_to_ledger.php
           tests/Unit/DeploymentContractTest.php
@@ -136,7 +142,8 @@ jobs:
         run: vendor/bin/phpstan analyse --no-progress --memory-limit=1G
       - name: Verify read-only reconciliation preview and finance regressions
         run: >-
-          php artisan test --compact
+          php artisan test --compact --stop-on-failure
+          tests/Feature/FinancialReportConsistencyTest.php tests/Feature/NativeAccountResourceBoundaryTest.php
           tests/Feature/BankStatementResourceIntegrityTest.php tests/Unit/Services/BankStatementImportServiceTest.php
           tests/Feature/BankStatementReconciliationTest.php tests/Feature/Services/ReconciliationServiceTest.php
           tests/Feature/Services/ReconciliationRuleTest.php tests/Unit/Services/ReconciliationServiceTest.php
@@ -267,7 +274,7 @@ jobs:
       - name: Verify competing native approval decisions
         run: vendor/bin/pest --compact tests/Postgres/NativeApprovalConcurrencyTest.php
       - name: Verify native payable contention and retain its posted backup fixture
-        run: vendor/bin/pest --compact tests/Postgres/NativePayablePostingConcurrencyTest.php
+        run: vendor/bin/pest --compact tests/Postgres/FinancialReportSnapshotConcurrencyTest.php tests/Postgres/NativePayablePostingConcurrencyTest.php
       - name: Prove isolated PostgreSQL backup and restore
         env:
           POSTGRES_CONTAINER: ${{ job.services.postgres.id }}

@@ -52,7 +52,7 @@ beforeEach(function (): void {
 it('completes real native invoice receipt bill and payment postings with independently reconciled controls', function (): void {
     $account = fn (int $code) => Account::where('team_id', $this->payableTeam->getKey())->where('account_number', $code)->sole();
     $opening = JournalEntry::factory()->create(['team_id' => $this->payableTeam->getKey(), 'user_id' => $this->payableOwner->getKey(),
-        'entry_date' => '2026-06-01', 'entry_type' => 'general']);
+        'entry_date' => '2026-06-01', 'entry_type' => 'general', 'cash_flow_activity' => 'financing']);
     $opening->lines()->create(['account_id' => $account(1000)->getKey(), 'debit_amount' => '1000.00', 'credit_amount' => '0.00']);
     $opening->lines()->create(['account_id' => $account(3000)->getKey(), 'credit_amount' => '1000.00', 'debit_amount' => '0.00']);
     $opening->post();
@@ -103,6 +103,12 @@ it('completes real native invoice receipt bill and payment postings with indepen
     $period = $ledger->getAccountBalances('2026-06-02', '2026-06-02')->keyBy('account_id');
     expect($period[$account(1000)->getKey()]['balance'])->toBe('60.10')
         ->and($period[$account(2000)->getKey()]['balance'])->toBe('-40.00');
+    $cashFlow = $reports->cashFlowStatement(Carbon::parse('2026-06-01'), Carbon::parse('2026-06-02'));
+    expect($cashFlow['operating_activities'])->toMatchArray(['cash_receipts' => '100.10', 'cash_payments' => '40.00', 'net_cash_from_operations' => '60.10'])
+        ->and($cashFlow['financing_activities']['net_cash_from_financing'])->toBe('1000.00')
+        ->and($cashFlow['beginning_cash'])->toBe('0.00')->and($cashFlow['ending_cash'])->toBe('1060.10')
+        ->and($cashFlow['net_change_in_cash'])->toBe('1060.10')->and($cashFlow['classification_complete'])->toBeTrue()
+        ->and($cashFlow['reconciliation_variance'])->toBe('0.00');
 });
 
 it('posts each payable once using persisted facts despite stale callers and retries', function (): void {

@@ -76,6 +76,12 @@ class JournalEntryResource extends Resource
                             ]),
                         Grid::make(2)
                             ->schema([
+                                Select::make('cash_flow_activity')
+                                    ->label('Cash-flow activity')
+                                    ->options(['operating' => 'Operating', 'investing' => 'Investing', 'financing' => 'Financing'])
+                                    ->rules(['nullable', 'in:operating,investing,financing'])
+                                    ->disabled(fn (?JournalEntry $record): bool => $record?->is_posted ?? false)
+                                    ->helperText('Classify cash postings. Split cash transactions involving different activities into separate journals; unclassified cash is reported for review.'),
                                 TextInput::make('reference_number')
                                     ->label('Reference Number')
                                     ->maxLength(255),
