@@ -138,7 +138,7 @@ class ApprovalRuleResource extends Resource
                     ->label('Approval steps (in order)')
                     ->options(fn (): array => self::roleOptions())
                     ->multiple()
-                    ->rules(fn (): array => ['array', self::roleExists()])
+                    ->rules(fn (): array => ['array', 'list', self::roleExists()])
                     ->required(),
                 TextInput::make('deadline_days')
                     ->integer()->minValue(1)
@@ -177,7 +177,7 @@ class ApprovalRuleResource extends Resource
             ])
             ->toolbarActions([
                 BulkActionGroup::make([
-                    DeleteBulkAction::make()->fetchSelectedRecords()->authorizeIndividualRecords('delete'),
+                    DeleteBulkAction::make()->fetchSelectedRecords()->authorizeIndividualRecords(fn (ApprovalRule $record): bool => static::canDelete($record)),
                 ]),
             ]);
     }
