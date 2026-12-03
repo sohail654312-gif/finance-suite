@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace App\Models;
 
+use App\Concerns\Approvable;
 use App\Concerns\HasPayableLedgerPosting;
+use App\Contracts\ApprovableRecord;
 use Closure;
 use DomainException;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -17,9 +19,13 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property int|null $bank_account_id
  * @property int|null $journal_entry_id
  * @property string $amount
+ * @property int|null $requested_by
+ * @property-read int|null $team_id
+ * @property string $approval_status
  */
-class BillPayment extends Model
+class BillPayment extends Model implements ApprovableRecord
 {
+    use Approvable;
     use HasFactory;
     use HasPayableLedgerPosting;
 
@@ -30,7 +36,20 @@ class BillPayment extends Model
     protected $fillable = ['bill_id', 'payment_date', 'amount', 'payment_method', 'reference_number', 'bank_account_id', 'notes'];
 
     #[\Override]
-    protected $casts = ['payment_date' => 'date', 'amount' => 'decimal:2', 'journal_entry_id' => 'integer'];
+    protected $casts = ['payment_date' => 'date', 'amount' => 'decimal:2', 'journal_entry_id' => 'integer', 'approved_at' => 'datetime'];
+
+    public function getTeamIdAttribute(): ?int
+    {
+        $teamId = $this->bill()->withTrashed()->value('team_id');
+
+        return $teamId === null ? null : (int) $teamId;
+    }
+
+    public function approvalAmount(): float
+    {
+        // Compatibility with Approvable; approval evidence uses the exact raw decimal.
+        return (float) $this->amount;
+    }
 
     protected function payableLedgerTeamId(): int
     {
@@ -86,6 +105,9 @@ class BillPayment extends Model
         $rawAmount = $deleting ? '0.00' : VendorCredit::canonicalAmount($this->getAttributes()['amount'] ?? null, positive: true);
 
         return $this->getConnection()->transaction(function () use ($persist, $deleting, $rawAmount): ?bool {
+            if (array_key_exists('team_id', $this->getAttributes())) {
+                throw new DomainException('Payment ownership is derived from its bill.');
+            }
             $key = $this->getRawOriginal($this->getKeyName(), $this->getKey());
             $snapshot = $this->exists ? $this->newQuery()->whereKey($key)->firstOrFail() : null;
             $billId = $snapshot === null ? $this->bill_id : $snapshot->bill_id;
@@ -112,6 +134,15 @@ class BillPayment extends Model
                 throw new DomainException('Bill payments require a vendor and bill from the same owned team.');
             }
             $this->authorizeActor((int) $bill->team_id);
+            if ($stored === null) {
+                if ($this->requested_by !== null && (string) $this->requested_by !== (string) auth()->id()) {
+                    throw new DomainException('Payment maker must be the authenticated recorder.');
+                }
+                $this->requested_by = auth()->id();
+            } elseif ($this->isDirty('requested_by')
+                || (string) $this->getRawOriginal('requested_by') !== (string) $stored->requested_by) {
+                throw new DomainException('The recorded payment maker is immutable.');
+            }
             if (! in_array($bill->status, ['open', 'overdue', 'paid'], true)
                 || ($stored === null && ($bill->status === 'paid' || $bill->payment_status === 'paid'))) {
                 throw new DomainException('Bill payments require an open unpaid bill.');

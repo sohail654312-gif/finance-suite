@@ -7,6 +7,7 @@ namespace App\Filament\App\Resources\Bills;
 use App\Filament\App\Resources\Bills\Pages\CreateBill;
 use App\Filament\App\Resources\Bills\Pages\EditBill;
 use App\Filament\App\Resources\Bills\Pages\ListBills;
+use App\Filament\App\Resources\Bills\RelationManagers\PaymentsRelationManager;
 use App\Filament\App\Resources\Invoices\RelationManagers\DocumentsRelationManager;
 use App\Models\Bill;
 use App\Models\TaxRate;
@@ -25,6 +26,7 @@ use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
 use Filament\Resources\Resource;
+use Filament\Schemas\Components\Component;
 use Filament\Schemas\Schema;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\SelectFilter;
@@ -285,15 +287,10 @@ class BillResource extends Resource
                         }
                     }),
                 Action::make('recordPaymentAndPost')->label('Record and post payment')
-                    ->modalDescription('Record a supplier payment that has already been made.')
+                    ->modalDescription('Record a supplier payment that has already been made. Use Record payment for review when approval is required.')
                     ->visible(fn (Bill $record): bool => $record->journal_entry_id !== null && static::canEdit($record)
                         && bccomp($record->amount_due, '0.00', 2) > 0)
-                    ->schema([
-                        DatePicker::make('payment_date')->required()->default(today()),
-                        TextInput::make('amount')->required()->rules(['regex:/^(?:0|[1-9]\d{0,12})(?:\.\d{1,2})?$/D']),
-                        Select::make('payment_method')->options(['bank_transfer' => 'Bank transfer', 'cash' => 'Cash', 'check' => 'Cheque'])->required(),
-                        TextInput::make('reference_number')->maxLength(255),
-                    ])
+                    ->schema(static::paymentForm())
                     ->action(function (Bill $record, array $data): void {
                         try {
                             $record->getConnection()->transaction(function () use ($record, $data): void {
@@ -303,6 +300,19 @@ class BillResource extends Resource
                                 app(BillPaymentPostingService::class)->post($payment);
                             });
                             Notification::make()->title('Supplier payment recorded and posted')->success()->send();
+                        } catch (\DomainException|\RuntimeException $exception) {
+                            Notification::make()->title('Cannot record payment')->body($exception->getMessage())->danger()->send();
+                        }
+                    }),
+                Action::make('recordPaymentForReview')->label('Record payment for review')
+                    ->modalDescription('Record a supplier payment that has already been made and submit its details for posting review. This does not send money.')
+                    ->visible(fn (Bill $record): bool => $record->journal_entry_id !== null && static::canEdit($record)
+                        && bccomp($record->amount_due, '0.00', 2) > 0)
+                    ->schema(static::paymentForm())
+                    ->action(function (Bill $record, array $data): void {
+                        try {
+                            app(BillPaymentPostingService::class)->recordForReview($record, $data);
+                            Notification::make()->title('Supplier payment recorded for review')->success()->send();
                         } catch (\DomainException|\RuntimeException $exception) {
                             Notification::make()->title('Cannot record payment')->body($exception->getMessage())->danger()->send();
                         }
@@ -317,11 +327,23 @@ class BillResource extends Resource
             ->defaultSort('bill_date', 'desc');
     }
 
+    /** @return array<Component> */
+    private static function paymentForm(): array
+    {
+        return [
+            DatePicker::make('payment_date')->required()->default(today()),
+            TextInput::make('amount')->required()->rules(['regex:/^(?:0|[1-9]\d{0,12})(?:\.\d{1,2})?$/D']),
+            Select::make('payment_method')->options(['bank_transfer' => 'Bank transfer', 'cash' => 'Cash', 'check' => 'Cheque'])->required(),
+            TextInput::make('reference_number')->maxLength(255),
+        ];
+    }
+
     #[\Override]
     public static function getRelations(): array
     {
         return [
             DocumentsRelationManager::class,
+            PaymentsRelationManager::class,
         ];
     }
 

@@ -9,6 +9,7 @@ use App\Exceptions\ApprovalDeniedException;
 use App\Models\ApprovalRequest;
 use App\Models\ApprovalRule;
 use App\Models\ApprovalStep;
+use App\Models\BillPayment;
 use App\Models\Team;
 use App\Models\User;
 use App\Notifications\ApprovalRequestedNotification;
@@ -26,7 +27,7 @@ class ApprovalService
             throw new ApprovalDeniedException('Save the document before submitting it for approval.');
         }
         DB::transaction(function () use ($candidate): void {
-            $source = $candidate->newQuery()->whereKey($candidate->getRawOriginal($candidate->getKeyName()))->lockForUpdate()->firstOrFail();
+            $source = app(ApprovalSourceLock::class)->acquire($candidate);
             $identity = auth()->user();
             $actor = $identity instanceof User ? User::query()->whereKey($identity->getKey())->lockForUpdate()->first() : null;
             $teamId = (int) $source->getAttribute('team_id');
@@ -35,6 +36,9 @@ class ApprovalService
             }
             if (! $source instanceof ApprovableRecord) {
                 throw new ApprovalDeniedException('This document does not support approval.');
+            }
+            if ($source instanceof BillPayment && ! $this->paymentWriter($actor, $teamId)) {
+                throw new ApprovalDeniedException('Payment review submission requires a current accounting team role.');
             }
             $pending = $this->requests($source)->where('status', ApprovalRequest::STATUS_PENDING)->lockForUpdate()->get();
             $rule = $this->currentRule($source, lock: true);
@@ -86,6 +90,9 @@ class ApprovalService
         if (! $source instanceof Model) {
             return false;
         }
+        if ($source instanceof BillPayment && ! $this->paymentWriter($actor, (int) $request->team_id)) {
+            return false;
+        }
         try {
             $rule = $this->currentRule($source, lock: true);
             if ($rule === null || ! $this->matches($request, $this->snapshots->capture($source, $rule))
@@ -119,7 +126,7 @@ class ApprovalService
             throw new ApprovalDeniedException('Approval requires a persisted document.');
         }
         DB::transaction(function () use ($source): void {
-            $persisted = $source->newQuery()->whereKey($source->getRawOriginal($source->getKeyName()))->lockForUpdate()->firstOrFail();
+            $persisted = app(ApprovalSourceLock::class)->acquire($source);
             $this->assertEvidence($persisted);
         });
     }
@@ -145,6 +152,7 @@ class ApprovalService
             if ($step->position !== $i + 1 || $step->role !== $roles[$i] || $step->status !== ApprovalStep::STATUS_APPROVED
                 || $step->decided_at === null || ! $reviewer instanceof User || ! $this->independent($request, $source, $reviewer)
                 || ! $this->belongsToTeam($reviewer, (int) $request->team_id)
+                || ($source instanceof BillPayment && ! $this->paymentWriter($reviewer, (int) $request->team_id))
                 || (! $this->hasRole($reviewer, (int) $request->team_id, (string) $step->role)
                     && ! ($step->escalated_at !== null && $rule->fallback_role
                         && $this->hasRole($reviewer, (int) $request->team_id, (string) $rule->fallback_role)))) {
@@ -161,7 +169,7 @@ class ApprovalService
             if (! $candidate instanceof Model) {
                 throw new ApprovalDeniedException('The approval source no longer exists.');
             }
-            $source = $candidate->newQuery()->whereKey($candidate->getKey())->lockForUpdate()->firstOrFail();
+            $source = app(ApprovalSourceLock::class)->acquire($candidate);
             if (! $source instanceof ApprovableRecord) {
                 throw new ApprovalDeniedException('This document does not support approval.');
             }
@@ -242,5 +250,12 @@ class ApprovalService
             ->where('assignments.model_type', $actor->getMorphClass())->where('assignments.model_id', $actor->getKey())
             ->where('assignments.team_id', $teamId)->where('roles.name', $role)->where('roles.guard_name', 'web')
             ->where(fn ($query) => $query->whereNull('roles.team_id')->orWhere('roles.team_id', $teamId))->lockForUpdate()->first() !== null;
+    }
+
+    private function paymentWriter(User $actor, int $teamId): bool
+    {
+        return Team::query()->whereKey($teamId)->where('user_id', $actor->getKey())->exists()
+            || DB::table('team_user')->where('team_id', $teamId)->where('user_id', $actor->getKey())
+                ->whereIn('role', ['admin', 'accountant'])->lockForUpdate()->exists();
     }
 }

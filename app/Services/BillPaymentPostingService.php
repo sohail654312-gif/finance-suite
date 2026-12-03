@@ -5,10 +5,10 @@ declare(strict_types=1);
 namespace App\Services;
 
 use App\Models\Account;
-use App\Models\ApprovalRule;
 use App\Models\Bill;
 use App\Models\BillPayment;
 use App\Models\JournalEntry;
+use App\Models\Vendor;
 use App\Models\VendorCredit;
 use App\Support\PersistedTeamAccess;
 use DomainException;
@@ -16,6 +16,25 @@ use Illuminate\Support\Facades\DB;
 
 class BillPaymentPostingService
 {
+    /** @param array<string, mixed> $attributes */
+    public function recordForReview(Bill $bill, array $attributes): BillPayment
+    {
+        return DB::transaction(function () use ($bill, $attributes): BillPayment {
+            $source = Bill::query()->whereKey($bill->getRawOriginal($bill->getKeyName(), $bill->getKey()))->lockForUpdate()->firstOrFail();
+            abort_unless(PersistedTeamAccess::canWriteRecord($source), 403);
+            $this->assertPostedBill($source);
+            Vendor::query()->whereKey($source->vendor_id)->lockForUpdate()->firstOrFail();
+            app(ApprovalService::class)->assertApproved($source);
+            $payment = $source->recordPayment($attributes);
+            if ($payment->payment_date->lt($source->bill_date)) {
+                throw new DomainException('Bill payment posting date cannot precede the source bill.');
+            }
+            $payment->submitForApproval();
+
+            return $payment;
+        });
+    }
+
     public function post(BillPayment $payment): JournalEntry
     {
         $journal = DB::transaction(function () use ($payment): JournalEntry {
@@ -36,19 +55,14 @@ class BillPaymentPostingService
 
                 return $entry;
             }
-            if ($bill->journal_entry_id === null || ! $bill->journalEntry?->is_posted
-                || (int) $bill->journalEntry->team_id !== $teamId
-                || $bill->journalEntry->reference_number !== 'bill:'.$bill->getKey()) {
-                throw new DomainException('Post the source bill before posting its payment.');
-            }
+            $this->assertPostedBill($bill);
             if ($source->payment_date->lt($bill->bill_date)) {
                 throw new DomainException('Bill payment posting date cannot precede the source bill.');
             }
+            Vendor::query()->whereKey($bill->vendor_id)->lockForUpdate()->firstOrFail();
             app(ApprovalService::class)->assertApproved($bill);
             $amount = VendorCredit::canonicalAmount($source->getRawOriginal('amount'), positive: true);
-            if (ApprovalRule::matchFor('BillPayment', $amount, $teamId, lock: true) !== null) {
-                throw new DomainException('This payment requires a supported independent payment approval workflow before posting.');
-            }
+            app(ApprovalService::class)->assertApproved($source);
             $cash = Account::query()->where('team_id', $teamId)->where('account_number', 1000)->first();
             $payable = Account::query()->where('team_id', $teamId)->where('account_number', 2000)->first();
             if ($cash === null || $payable === null || ! $cash->is_active || ! $payable->is_active
@@ -70,5 +84,14 @@ class BillPaymentPostingService
         $payment->refresh();
 
         return $journal;
+    }
+
+    private function assertPostedBill(Bill $bill): void
+    {
+        if ($bill->journal_entry_id === null || ! $bill->journalEntry?->is_posted
+            || (int) $bill->journalEntry->team_id !== (int) $bill->team_id
+            || $bill->journalEntry->reference_number !== 'bill:'.$bill->getKey()) {
+            throw new DomainException('Post the source bill before posting its payment.');
+        }
     }
 }

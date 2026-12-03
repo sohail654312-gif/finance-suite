@@ -10,6 +10,7 @@ use App\Exceptions\ApprovalDeniedException;
 use App\Models\ApprovalRequest;
 use App\Models\ApprovalStep;
 use App\Services\ApprovalService;
+use App\Services\ApprovalSourceLock;
 use Illuminate\Database\Eloquent\Relations\MorphOne;
 use Illuminate\Support\Facades\DB;
 
@@ -34,7 +35,7 @@ trait Approvable
             throw new ApprovalDeniedException('Save the document before approving it.');
         }
         DB::transaction(function (): void {
-            $source = $this->newQuery()->whereKey($this->getRawOriginal($this->getKeyName()))->lockForUpdate()->firstOrFail();
+            $source = app(ApprovalSourceLock::class)->acquire($this);
             app(ApprovalService::class)->assertApproved($source);
             $request = $source->approvalRequest()->first();
             $reviewer = $request?->status === ApprovalRequest::STATUS_APPROVED

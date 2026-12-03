@@ -7,6 +7,7 @@ namespace App\Services;
 use App\Exceptions\ApprovalDeniedException;
 use App\Models\ApprovalRule;
 use App\Models\Bill;
+use App\Models\BillPayment;
 use App\Models\Expense;
 use App\Models\Invoice;
 use App\Models\JournalEntry;
@@ -31,7 +32,7 @@ final class ApprovalCandidateSnapshot
 
         $column = match (true) {
             $source instanceof Invoice, $source instanceof Bill, $source instanceof PurchaseRequest => 'total_amount',
-            $source instanceof Expense, $source instanceof OutboundPayment => 'amount',
+            $source instanceof Expense, $source instanceof OutboundPayment, $source instanceof BillPayment => 'amount',
             default => throw new ApprovalDeniedException('This source does not support native approval evidence.'),
         };
 
@@ -68,6 +69,7 @@ final class ApprovalCandidateSnapshot
         $fields = match (true) {
             $source instanceof Invoice => ['customer_id', 'vendor_id', 'sales_order_id', 'invoice_date', 'due_date', 'total_amount'],
             $source instanceof Bill => ['vendor_id', 'bill_date', 'due_date', 'subtotal_amount', 'tax_amount', 'tax_rate_id', 'total_amount'],
+            $source instanceof BillPayment => ['requested_by', 'bill_id', 'payment_date', 'amount', 'payment_method', 'reference_number', 'bank_account_id'],
             $source instanceof Expense => ['amount', 'date', 'user_id', 'project_id', 'is_indirect', 'allocation_percentage'],
             $source instanceof PurchaseRequest => ['supplier_id', 'request_date', 'total_amount'],
             $source instanceof JournalEntry => ['entry_date', 'entry_type', 'counterparty_team_id', 'reference_number', 'cash_flow_activity'],
@@ -91,6 +93,17 @@ final class ApprovalCandidateSnapshot
                 'fallback_role' => $rule->getAttribute('fallback_role'),
             ],
         ];
+        if ($source instanceof BillPayment) {
+            $bill = $source->bill()->withTrashed()->lockForUpdate()->firstOrFail();
+            $journal = $bill->journalEntry;
+            if ($source->requested_by === null || $source->journal_entry_id !== null || $bill->trashed()
+                || $journal === null || ! $journal->is_posted || (int) $journal->team_id !== (int) $bill->team_id
+                || $journal->reference_number !== 'bill:'.$bill->getKey() || $source->payment_date->lt($bill->bill_date)
+                || bccomp($snapshot['amount'], '0.00', 2) <= 0) {
+                throw new ApprovalDeniedException('Payment review requires a known recorder, an unposted payment and its own posted bill.');
+            }
+            $snapshot['bill_source'] = $this->fields($bill, ['bill_id', 'team_id', 'vendor_id', 'bill_date', 'subtotal_amount', 'tax_amount', 'tax_rate_id', 'total_amount', 'journal_entry_id']);
+        }
         if ($source instanceof Invoice || $source instanceof Bill || $source instanceof PurchaseRequest) {
             $relation = $source->items();
             $model = $relation->getRelated();

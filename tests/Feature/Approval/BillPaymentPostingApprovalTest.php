@@ -1,0 +1,217 @@
+<?php
+
+declare(strict_types=1);
+
+use App\Exceptions\ApprovalDeniedException;
+use App\Filament\App\Pages\PendingApprovals;
+use App\Filament\App\Resources\Bills\Pages\EditBill;
+use App\Filament\App\Resources\Bills\Pages\ListBills;
+use App\Filament\App\Resources\Bills\RelationManagers\PaymentsRelationManager;
+use App\Models\Account;
+use App\Models\ApprovalRule;
+use App\Models\Bill;
+use App\Models\BillPayment;
+use App\Models\JournalEntry;
+use App\Models\User;
+use App\Models\Vendor;
+use App\Services\ApprovalService;
+use App\Services\BillPaymentPostingService;
+use App\Services\BillPostingService;
+use App\Services\TeamManagementService;
+use App\Services\TenantProvisioningService;
+use Filament\Facades\Filament;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Notification;
+use Livewire\Livewire;
+use Spatie\Permission\Models\Role;
+use Symfony\Component\HttpKernel\Exception\HttpException;
+
+beforeEach(function (): void {
+    Notification::fake();
+    Http::fake();
+    $owner = User::factory()->create();
+    $this->paymentReviewTeam = app(TeamManagementService::class)->createPersonalTeamForUser($owner);
+    $this->paymentReviewMaker = $owner->fresh();
+    $this->actingAs($this->paymentReviewMaker);
+    app(TenantProvisioningService::class)->provisionChartOfAccounts($this->paymentReviewTeam);
+    setPermissionsTeamId($this->paymentReviewTeam->getKey());
+    Role::findOrCreate('manager', 'web');
+    $this->paymentReviewChecker = User::factory()->create(['current_team_id' => $this->paymentReviewTeam->getKey()]);
+    $this->paymentReviewTeam->users()->attach($this->paymentReviewChecker, ['role' => 'accountant']);
+    $this->paymentReviewChecker->assignRole('manager');
+    $vendor = Vendor::factory()->create(['team_id' => $this->paymentReviewTeam->getKey()]);
+    $expense = Account::where('team_id', $this->paymentReviewTeam->getKey())->where('account_number', 5100)->sole();
+    $this->paymentReviewBill = Bill::factory()->create(['team_id' => $this->paymentReviewTeam->getKey(), 'vendor_id' => $vendor->getKey(),
+        'status' => 'open', 'bill_date' => '2026-06-01', 'due_date' => '2027-01-01', 'total_amount' => '0.00']);
+    $this->paymentReviewBill->items()->create(['account_id' => $expense->getKey(), 'description' => 'Supplier service', 'quantity' => 1, 'unit_price' => '60.02']);
+    app(BillPostingService::class)->post($this->paymentReviewBill->refresh());
+    $this->paymentReviewRule = ApprovalRule::create(['team_id' => $this->paymentReviewTeam->getKey(), 'approvable_type' => 'BillPayment',
+        'min_amount' => '0.00', 'steps' => ['manager'], 'is_active' => true]);
+    $this->paymentReviewData = ['payment_date' => '2026-06-02', 'amount' => '30.01', 'payment_method' => 'bank_transfer', 'reference_number' => 'ALREADY-PAID'];
+    Filament::setCurrentPanel(Filament::getPanel('app'));
+    Filament::setTenant(null);
+});
+
+function reviewedSupplierPayment(object $test): BillPayment
+{
+    return app(BillPaymentPostingService::class)->recordForReview($test->paymentReviewBill, $test->paymentReviewData);
+}
+
+it('binds a pending payment review to exact source details and blocks posting before approval', function (): void {
+    $payment = reviewedSupplierPayment($this);
+    $request = $payment->approvalRequest()->firstOrFail();
+    expect($payment->requested_by)->toBe($this->paymentReviewMaker->getKey())->and($payment->team_id)->toBe($this->paymentReviewTeam->getKey())
+        ->and($request->requested_by)->toBe($this->paymentReviewMaker->getKey())->and($request->approved_amount)->toBe('30.01')
+        ->and($request->candidate_snapshot['fields']['reference_number'])->toBe('ALREADY-PAID')
+        ->and($request->candidate_snapshot['bill_source']['journal_entry_id'])->toBe((string) $this->paymentReviewBill->journal_entry_id);
+    expect(fn () => app(BillPaymentPostingService::class)->post($payment))->toThrow(ApprovalDeniedException::class);
+    expect(JournalEntry::count())->toBe(1)->and($payment->fresh()->journal_entry_id)->toBeNull();
+});
+
+it('posts approved supplier cash once with exact ledger and settlement balances', function (): void {
+    $payment = reviewedSupplierPayment($this);
+    app(ApprovalService::class)->approve($payment->approvalRequest()->firstOrFail()->steps()->firstOrFail(), $this->paymentReviewChecker);
+    $entry = app(BillPaymentPostingService::class)->post($payment);
+    expect($entry->is_posted)->toBeTrue()->and($entry->cash_flow_activity)->toBe('operating')
+        ->and($entry->lines()->where('debit_amount', '>', 0)->sole()->debit_amount)->toBe('30.01')
+        ->and($payment->fresh()->approved_by)->toBe($this->paymentReviewChecker->getKey())
+        ->and($this->paymentReviewBill->fresh()->amount_due)->toBe('30.01')
+        ->and(Account::where('team_id', $this->paymentReviewTeam->getKey())->where('account_number', 2000)->sole()->balance)->toBe('30.01')
+        ->and(Account::where('team_id', $this->paymentReviewTeam->getKey())->where('account_number', 1000)->sole()->balance)->toBe('-30.01');
+    expect(app(BillPaymentPostingService::class)->post($payment)->getKey())->toBe($entry->getKey())->and(JournalEntry::count())->toBe(2);
+    Http::assertNothingSent();
+});
+
+it('does not trust manually forged approval flags', function (): void {
+    $payment = reviewedSupplierPayment($this);
+    $payment->forceFill(['approval_status' => 'approved', 'approved_at' => now(), 'approved_by' => $this->paymentReviewChecker->getKey()])->saveQuietly();
+    expect(fn () => app(BillPaymentPostingService::class)->post($payment))->toThrow(ApprovalDeniedException::class);
+    expect(JournalEntry::count())->toBe(1)->and($payment->approvalRequest()->firstOrFail()->status)->toBe('pending');
+});
+
+it('does not let another submitter launder the recorder into an independent reviewer', function (): void {
+    $this->paymentReviewMaker->assignRole('manager');
+    $payment = $this->paymentReviewBill->recordPayment($this->paymentReviewData);
+    $this->actingAs($this->paymentReviewChecker);
+    $payment->submitForApproval();
+    $step = $payment->approvalRequest()->firstOrFail()->steps()->firstOrFail();
+    expect(app(ApprovalService::class)->canAct($step, $this->paymentReviewMaker))->toBeFalse()
+        ->and(app(ApprovalService::class)->canAct($step, $this->paymentReviewChecker))->toBeFalse();
+    expect(fn () => app(ApprovalService::class)->approve($step, $this->paymentReviewMaker))->toThrow(ApprovalDeniedException::class);
+    expect($step->fresh()->status)->toBe('pending');
+});
+
+it('invalidates review when persisted payment or bill facts change', function (string $field): void {
+    $payment = reviewedSupplierPayment($this);
+    app(ApprovalService::class)->approve($payment->approvalRequest()->firstOrFail()->steps()->firstOrFail(), $this->paymentReviewChecker);
+    if ($field === 'bill total') {
+        DB::table('bills')->where('bill_id', $this->paymentReviewBill->getKey())->update(['total_amount' => '60.03']);
+    } elseif ($field === 'policy') {
+        $this->paymentReviewRule->update(['steps' => ['manager', 'manager']]);
+    } else {
+        $payment->{$field} = match ($field) {
+            'amount' => '30.02', 'payment_date' => '2026-06-03', 'payment_method' => 'cash', 'reference_number' => 'CHANGED'
+        };
+        $payment->save();
+    }
+    expect(fn () => app(BillPaymentPostingService::class)->post($payment))->toThrow(ApprovalDeniedException::class);
+    expect(JournalEntry::count())->toBe(1)->and($payment->fresh()->journal_entry_id)->toBeNull();
+})->with(['amount', 'payment_date', 'payment_method', 'reference_number', 'bill total', 'policy']);
+
+it('rechecks the reviewers accounting role and membership before posting approved cash', function (string $change): void {
+    $payment = reviewedSupplierPayment($this);
+    app(ApprovalService::class)->approve($payment->approvalRequest()->firstOrFail()->steps()->firstOrFail(), $this->paymentReviewChecker);
+    if ($change === 'role') {
+        $this->paymentReviewTeam->users()->updateExistingPivot($this->paymentReviewChecker, ['role' => 'viewer']);
+    } else {
+        $this->paymentReviewTeam->users()->detach($this->paymentReviewChecker);
+    }
+    expect(fn () => app(BillPaymentPostingService::class)->post($payment))->toThrow(ApprovalDeniedException::class);
+    expect(JournalEntry::count())->toBe(1);
+})->with(['role', 'membership']);
+
+it('preserves the recorder and derived team through eventless model writes', function (string $operation, string $field): void {
+    $payment = reviewedSupplierPayment($this);
+    $payment->forceFill([$field => $this->paymentReviewChecker->getKey()]);
+    expect(fn () => $payment->{$operation}())->toThrow(DomainException::class);
+    expect($payment->fresh()->requested_by)->toBe($this->paymentReviewMaker->getKey());
+})->with(['saveQuietly', 'saveOrIgnore'])->with(['requested_by', 'team_id']);
+
+it('does not invent a recorder for historical payment records', function (): void {
+    $payment = $this->paymentReviewBill->recordPayment($this->paymentReviewData);
+    DB::table('bill_payments')->where('payment_id', $payment->getKey())->update(['requested_by' => null]);
+    expect(fn () => $payment->fresh()->submitForApproval())->toThrow(ApprovalDeniedException::class, 'known recorder');
+    expect($payment->fresh()->requested_by)->toBeNull()->and($payment->approvalRequest()->exists())->toBeFalse();
+});
+
+it('rolls back review creation when the payment predates the bill or exceeds the balance', function (string $change): void {
+    $data = $this->paymentReviewData;
+    $data[$change === 'date' ? 'payment_date' : 'amount'] = $change === 'date' ? '2026-05-31' : '60.03';
+    expect(fn () => app(BillPaymentPostingService::class)->recordForReview($this->paymentReviewBill, $data))->toThrow(DomainException::class);
+    expect(BillPayment::count())->toBe(0)->and($this->paymentReviewBill->fresh()->amount_paid)->toBe('0.00')->and(JournalEntry::count())->toBe(1);
+})->with(['date', 'amount']);
+
+it('retains separate journal approval instead of bypassing a generic journal policy', function (): void {
+    $payment = reviewedSupplierPayment($this);
+    app(ApprovalService::class)->approve($payment->approvalRequest()->firstOrFail()->steps()->firstOrFail(), $this->paymentReviewChecker);
+    ApprovalRule::create(['team_id' => $this->paymentReviewTeam->getKey(), 'approvable_type' => 'JournalEntry', 'min_amount' => '0.00', 'steps' => ['manager'], 'is_active' => true]);
+    expect(fn () => app(BillPaymentPostingService::class)->post($payment))->toThrow(ApprovalDeniedException::class);
+    expect(JournalEntry::count())->toBe(1)->and($payment->fresh()->journal_entry_id)->toBeNull();
+});
+
+it('allows a below threshold payment without inventing an independent review requirement', function (): void {
+    $this->paymentReviewRule->update(['min_amount' => '40.00']);
+    $payment = reviewedSupplierPayment($this);
+    expect($payment->approval_status)->toBe('approved')->and($payment->approvalRequest()->exists())->toBeFalse();
+    expect(app(BillPaymentPostingService::class)->post($payment)->is_posted)->toBeTrue();
+});
+
+it('requires a new submission after rejection and never posts a rejected request', function (): void {
+    $payment = reviewedSupplierPayment($this);
+    $service = app(ApprovalService::class);
+    $step = $payment->approvalRequest()->firstOrFail()->steps()->firstOrFail();
+    $service->reject($step, $this->paymentReviewChecker, 'Reference evidence requires correction.');
+    expect($payment->fresh()->approval_status)->toBe('rejected');
+    expect(fn () => app(BillPaymentPostingService::class)->post($payment))->toThrow(ApprovalDeniedException::class);
+    $payment->refresh()->submitForApproval();
+    $current = $payment->approvalRequest()->firstOrFail();
+    expect($current->steps()->firstOrFail()->getKey())->not->toBe($step->getKey());
+    $service->approve($current->steps()->firstOrFail(), $this->paymentReviewChecker);
+    expect(app(BillPaymentPostingService::class)->post($payment)->is_posted)->toBeTrue();
+});
+
+it('rechecks reviewer roles before a decision and rejects an unposted source bill', function (): void {
+    $payment = reviewedSupplierPayment($this);
+    $step = $payment->approvalRequest()->firstOrFail()->steps()->firstOrFail();
+    $this->paymentReviewTeam->users()->updateExistingPivot($this->paymentReviewChecker, ['role' => 'viewer']);
+    expect(app(ApprovalService::class)->canAct($step, $this->paymentReviewChecker))->toBeFalse();
+    expect(fn () => app(ApprovalService::class)->approve($step, $this->paymentReviewChecker))->toThrow(ApprovalDeniedException::class);
+    $unposted = Bill::factory()->create(['team_id' => $this->paymentReviewTeam->getKey()]);
+    expect(fn () => app(BillPaymentPostingService::class)->recordForReview($unposted, $this->paymentReviewData))
+        ->toThrow(DomainException::class, 'Post the source bill');
+    expect(BillPayment::count())->toBe(1);
+});
+
+it('executes record review decision and post through the real bill and approval screens', function (): void {
+    Livewire::test(ListBills::class)->callTableAction('recordPaymentForReview', $this->paymentReviewBill, data: $this->paymentReviewData)->assertHasNoActionErrors();
+    $payment = BillPayment::sole();
+    $this->actingAs($this->paymentReviewChecker);
+    $step = $payment->approvalRequest()->firstOrFail()->steps()->firstOrFail();
+    Livewire::test(PendingApprovals::class)->callTableAction('approve', $step)->assertHasNoActionErrors();
+    expect($payment->fresh()->approval_status)->toBe('approved');
+    Livewire::test(PaymentsRelationManager::class, ['ownerRecord' => $this->paymentReviewBill->fresh(), 'pageClass' => EditBill::class])
+        ->assertCanSeeTableRecords([$payment])->callTableAction('postToLedger', $payment)->assertHasNoActionErrors();
+    expect($payment->fresh()->journalEntry->is_posted)->toBeTrue()->and(JournalEntry::count())->toBe(2);
+    Http::assertNothingSent();
+});
+
+it('hides foreign payment history and denies recording after membership revocation', function (): void {
+    $payment = reviewedSupplierPayment($this);
+    $other = User::factory()->create();
+    app(TeamManagementService::class)->createPersonalTeamForUser($other);
+    $this->actingAs($other->fresh());
+    Livewire::test(PaymentsRelationManager::class, ['ownerRecord' => $this->paymentReviewBill, 'pageClass' => EditBill::class])->assertCanNotSeeTableRecords([$payment]);
+    expect(fn () => app(BillPaymentPostingService::class)->recordForReview($this->paymentReviewBill, $this->paymentReviewData))->toThrow(HttpException::class);
+    expect(BillPayment::count())->toBe(1);
+});
