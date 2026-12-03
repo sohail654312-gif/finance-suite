@@ -84,8 +84,8 @@ jobs:
           app/Filament/App/Resources/Accounts app/Models/JournalEntryLine.php
           tests/Feature/FinancialReportConsistencyTest.php tests/Feature/NativeAccountResourceBoundaryTest.php
           tests/Feature/Api/JournalRequestSecurityBoundaryTest.php app/Http/Controllers/Api/JournalEntryController.php
-            app/Filament/App/Resources/JournalEntries/Pages app/Rules/DoubleEntryValidator.php
-            tests/Feature/NativeJournalResourceBoundaryTest.php tests/Unit/Rules/ExactDoubleEntryBoundaryTest.php
+          app/Filament/App/Resources/JournalEntries/Pages app/Rules/DoubleEntryValidator.php
+          tests/Feature/NativeJournalResourceBoundaryTest.php tests/Unit/Rules/ExactDoubleEntryBoundaryTest.php
           database/factories/AccountFactory.php
           tests/Postgres/FinancialReportSnapshotConcurrencyTest.php
           tests/Feature/Consolidation/ConsolidationServiceTest.php
@@ -147,8 +147,8 @@ jobs:
       - name: Reporting and journal security preflight
         run: >-
           php artisan test --compact --stop-on-failure
-            tests/Unit/Rules/ExactDoubleEntryBoundaryTest.php tests/Unit/Rules/DoubleEntryValidatorTest.php
-            tests/Unit/DoubleEntryValidatorTest.php tests/Feature/NativeJournalResourceBoundaryTest.php
+          tests/Unit/Rules/ExactDoubleEntryBoundaryTest.php tests/Unit/Rules/DoubleEntryValidatorTest.php
+          tests/Unit/DoubleEntryValidatorTest.php tests/Feature/NativeJournalResourceBoundaryTest.php
           tests/Feature/Api/JournalRequestSecurityBoundaryTest.php
           tests/Feature/FinancialReportConsistencyTest.php tests/Feature/NativeAccountResourceBoundaryTest.php
       - name: Verify read-only reconciliation preview and finance regressions
