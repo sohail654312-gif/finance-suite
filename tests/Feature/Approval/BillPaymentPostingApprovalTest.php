@@ -9,6 +9,7 @@ use App\Filament\App\Resources\Bills\Pages\ListBills;
 use App\Filament\App\Resources\Bills\RelationManagers\PaymentsRelationManager;
 use App\Models\Account;
 use App\Models\ApprovalRule;
+use App\Models\BankConnection;
 use App\Models\Bill;
 use App\Models\BillPayment;
 use App\Models\JournalEntry;
@@ -129,13 +130,14 @@ it('invalidates review when persisted payment or bill facts change', function (s
         $this->paymentReviewRule->update(['steps' => ['manager', 'manager']]);
     } else {
         $payment->{$field} = match ($field) {
-            'amount' => '30.02', 'payment_date' => '2026-06-03', 'payment_method' => 'cash', 'reference_number' => 'CHANGED'
+            'amount' => '30.02', 'payment_date' => '2026-06-03', 'payment_method' => 'cash', 'reference_number' => 'CHANGED',
+            'bank_account_id' => BankConnection::factory()->create(['team_id' => $this->paymentReviewTeam->getKey(), 'status' => 'active'])->getKey(),
         };
         $payment->save();
     }
     expect(fn () => app(BillPaymentPostingService::class)->post($payment))->toThrow(ApprovalDeniedException::class);
     expect(JournalEntry::count())->toBe(1)->and($payment->fresh()->journal_entry_id)->toBeNull();
-})->with(['amount', 'payment_date', 'payment_method', 'reference_number', 'bill total', 'policy']);
+})->with(['amount', 'payment_date', 'payment_method', 'reference_number', 'bank_account_id', 'bill total', 'policy']);
 
 it('rechecks the reviewers accounting role and membership before posting approved cash', function (string $change): void {
     $payment = reviewedSupplierPayment($this);
@@ -224,12 +226,27 @@ it('executes record review decision and post through the real bill and approval 
     Http::assertNothingSent();
 });
 
-it('hides foreign payment history and denies recording after membership revocation', function (): void {
+it('denies foreign payment history and revoked membership before mounting the table', function (string $change): void {
     $payment = reviewedSupplierPayment($this);
-    $other = User::factory()->create();
-    app(TeamManagementService::class)->createPersonalTeamForUser($other);
-    $this->actingAs($other->fresh());
-    Livewire::test(PaymentsRelationManager::class, ['ownerRecord' => $this->paymentReviewBill, 'pageClass' => EditBill::class])->assertCanNotSeeTableRecords([$payment]);
+    if ($change === 'foreign') {
+        $actor = User::factory()->create();
+        app(TeamManagementService::class)->createPersonalTeamForUser($actor);
+    } else {
+        $actor = $this->paymentReviewChecker->load('currentTeam', 'teams');
+        $this->paymentReviewTeam->users()->detach($actor);
+    }
+    $this->actingAs($actor);
+    Livewire::test(PaymentsRelationManager::class, ['ownerRecord' => $this->paymentReviewBill, 'pageClass' => EditBill::class])->assertForbidden();
+    expect(fn () => app(BillPaymentPostingService::class)->recordForReview($this->paymentReviewBill, $this->paymentReviewData))->toThrow(HttpException::class);
+    expect(BillPayment::count())->toBe(1);
+})->with(['foreign', 'revoked']);
+
+it('lets a current viewer read payment history while hiding mutation actions', function (): void {
+    $payment = reviewedSupplierPayment($this);
+    $this->paymentReviewTeam->users()->updateExistingPivot($this->paymentReviewChecker, ['role' => 'viewer']);
+    $this->actingAs($this->paymentReviewChecker);
+    Livewire::test(PaymentsRelationManager::class, ['ownerRecord' => $this->paymentReviewBill, 'pageClass' => EditBill::class])
+        ->assertCanSeeTableRecords([$payment])->assertTableActionHidden('postToLedger', $payment)->assertTableActionHidden('submitForApproval', $payment);
     expect(fn () => app(BillPaymentPostingService::class)->recordForReview($this->paymentReviewBill, $this->paymentReviewData))->toThrow(HttpException::class);
     expect(BillPayment::count())->toBe(1);
 });
