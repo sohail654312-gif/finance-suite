@@ -31,7 +31,7 @@ class AccountResource extends Resource
     /** @return Builder<Account> */
     public static function getEloquentQuery(): Builder
     {
-        return parent::getEloquentQuery()->where('team_id', PersistedTeamAccess::selectedTeamId() ?? -1);
+        return Account::query()->where('team_id', PersistedTeamAccess::selectedTeamId() ?? -1);
     }
 
     public static function canCreate(): bool

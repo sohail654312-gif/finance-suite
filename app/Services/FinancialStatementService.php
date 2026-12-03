@@ -388,9 +388,11 @@ class FinancialStatementService
             $classified = bcadd($classified, $activities[$activity][$key], 2);
         }
         $variance = bcsub(bcsub($ending, $beginning, 2), $movement, 2);
+        $firstCash = $cash->first();
+        $currency = $firstCash !== null ? ($firstCash->currency ?? $defaultCurrency) : $defaultCurrency;
 
         return ['method' => 'direct', 'period' => ['start_date' => $startDate->toDateString(), 'end_date' => $endDate->toDateString()],
-            'team_id' => $teamId, 'currency' => $cash->first()?->currency?->code ?? $defaultCurrency?->code,
+            'team_id' => $teamId, 'currency' => $currency?->code,
             'operating_activities' => $activities['operating'], 'investing_activities' => $activities['investing'],
             'financing_activities' => $activities['financing'], 'beginning_cash' => $beginning, 'ending_cash' => $ending,
             'net_change_in_cash' => $movement, 'classified_change_in_cash' => $classified, 'unclassified_net_change_in_cash' => $unclassifiedNet,

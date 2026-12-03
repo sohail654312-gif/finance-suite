@@ -28,9 +28,7 @@ jobs:
         env:
           GIT_TERMINAL_PROMPT: '0'
         run: >-
-          composer update filament/filament:5.12.1
-          filament/spatie-laravel-settings-plugin:5.12.1
-          livewire/livewire:4.4.9
+          composer update laravel/framework:13.43.0
           --with-dependencies --minimal-changes
           --no-install --no-scripts --no-interaction --no-progress
       - name: Verify lock proposal without changing root constraints
