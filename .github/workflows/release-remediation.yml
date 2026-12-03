@@ -83,6 +83,8 @@ jobs:
           app/Services/FinancialReportSnapshot.php app/Services/ConsolidationService.php
           app/Filament/App/Resources/Accounts app/Models/JournalEntryLine.php
           tests/Feature/FinancialReportConsistencyTest.php tests/Feature/NativeAccountResourceBoundaryTest.php
+          tests/Feature/Api/JournalRequestSecurityBoundaryTest.php app/Http/Controllers/Api/JournalEntryController.php
+          database/factories/AccountFactory.php
           tests/Postgres/FinancialReportSnapshotConcurrencyTest.php
           tests/Feature/Consolidation/ConsolidationServiceTest.php
           database/migrations/2026_12_12_000001_add_cash_flow_activity_to_journal_entries.php
@@ -140,10 +142,15 @@ jobs:
           tests/Feature/PaymentReminderBoundaryTest.php
       - name: PHPStan
         run: vendor/bin/phpstan analyse --no-progress --memory-limit=1G
+      - name: Reporting and journal security preflight
+        run: >-
+          php artisan test --compact --stop-on-failure
+          tests/Feature/Api/JournalRequestSecurityBoundaryTest.php
+          tests/Feature/FinancialReportConsistencyTest.php tests/Feature/NativeAccountResourceBoundaryTest.php
       - name: Verify read-only reconciliation preview and finance regressions
         run: >-
           php artisan test --compact --stop-on-failure
-          tests/Feature/FinancialReportConsistencyTest.php tests/Feature/NativeAccountResourceBoundaryTest.php
+          tests/Feature/Api/JournalEntryApiTest.php tests/Feature/Api/GeneralLedgerApiTest.php
           tests/Feature/BankStatementResourceIntegrityTest.php tests/Unit/Services/BankStatementImportServiceTest.php
           tests/Feature/BankStatementReconciliationTest.php tests/Feature/Services/ReconciliationServiceTest.php
           tests/Feature/Services/ReconciliationRuleTest.php tests/Unit/Services/ReconciliationServiceTest.php

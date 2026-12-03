@@ -6,6 +6,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\JournalEntry;
+use App\Support\PersistedTeamAccess;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Pagination\LengthAwarePaginator;
@@ -19,7 +20,7 @@ class JournalEntryController extends Controller
     {
         // Tenant-scope by team. Null current team -> -1 sentinel = empty result
         // (never IS NULL, which would leak unassigned rows).
-        return JournalEntry::where('team_id', $request->user()->current_team_id ?? -1)
+        return JournalEntry::where('team_id', PersistedTeamAccess::selectedTeamId() ?? -1)
             ->with('lines')
             ->latest()
             ->paginate(25);
@@ -27,18 +28,19 @@ class JournalEntryController extends Controller
 
     public function store(Request $request): JsonResponse
     {
-        $teamId = $request->user()?->current_team_id;
-        abort_unless(is_numeric($teamId) && (int) $teamId > 0, 403);
+        $teamId = PersistedTeamAccess::requireWritableTeamId();
 
         $validated = $request->validate([
             'entry_date' => 'required|date',
             'entry_type' => 'sometimes|in:general,adjusting,closing,reversing',
+            'cash_flow_activity' => 'sometimes|nullable|in:operating,investing,financing',
             'reference_number' => 'sometimes|nullable|string',
             'memo' => 'sometimes|nullable|string',
-            'lines' => 'sometimes|array',
+            'lines' => 'sometimes|array|list',
+            'lines.*' => 'array:account_id,debit_amount,credit_amount,description',
             // Scope account references to the acting team (accounts.team_id) so a
             // caller can't post lines against another team's accounts (IDOR).
-            'lines.*.account_id' => ['required', Rule::exists('accounts', 'id')->where('team_id', $request->user()->current_team_id)],
+            'lines.*.account_id' => ['required', Rule::exists('accounts', 'id')->where('team_id', $teamId)],
             'lines.*.debit_amount' => 'sometimes|numeric|min:0|decimal:0,2',
             'lines.*.credit_amount' => 'sometimes|numeric|min:0|decimal:0,2',
             'lines.*.description' => 'sometimes|nullable|string',
@@ -99,14 +101,15 @@ class JournalEntryController extends Controller
 
     public function show(Request $request, JournalEntry $journalEntry): JsonResponse
     {
-        abort_unless($journalEntry->team_id === $request->user()->current_team_id, 403);
+        $teamId = PersistedTeamAccess::selectedTeamId();
+        abort_unless($teamId !== null && (int) $journalEntry->team_id === $teamId, 403);
 
         return response()->json($journalEntry->load('lines'));
     }
 
     public function destroy(Request $request, JournalEntry $journalEntry): JsonResponse
     {
-        abort_unless($journalEntry->team_id === $request->user()->current_team_id, 403);
+        abort_unless(PersistedTeamAccess::canWriteRecord($journalEntry), 403);
         abort_if($journalEntry->is_posted, 422, 'Posted entries cannot be deleted; reverse them instead.');
 
         $journalEntry->delete();
