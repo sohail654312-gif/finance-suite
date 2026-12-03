@@ -156,7 +156,7 @@ class FinancialStatementService
 
         // Get asset accounts
         $assetAccounts = Account::where('team_id', $teamId)
-            ->whereIn('account_type', ['asset', 'bank', 'current_asset', 'fixed_asset', 'other_asset'])
+            ->whereIn('account_type', ['asset', 'bank', 'cash', 'current_asset', 'fixed_asset', 'other_asset'])
             ->orderBy('account_number')
             ->get();
 

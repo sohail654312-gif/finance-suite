@@ -9,7 +9,9 @@ use App\Filament\App\Resources\Accounts\Pages\ListAccounts;
 use App\Models\Account;
 use App\Models\JournalEntry;
 use App\Models\User;
+use App\Services\FinancialStatementService;
 use App\Services\TeamManagementService;
+use Carbon\Carbon;
 use Filament\Actions\Testing\TestAction;
 use Filament\Facades\Filament;
 use Illuminate\Support\Facades\DB;
@@ -70,4 +72,18 @@ it('validates account numbers within their team before saving', function (): voi
     Livewire::test(CreateAccount::class)->fillForm(['account_number' => 1000, 'account_name' => 'Duplicate',
         'account_type' => 'asset', 'normal_balance' => 'debit'])->call('create')->assertHasFormErrors(['account_number']);
     expect(Account::count())->toBe(1);
+});
+
+it('includes a cash account created through the real form in both balance sheet and cash flow', function (): void {
+    Livewire::test(CreateAccount::class)->fillForm(['account_number' => 1011, 'account_name' => 'Petty cash',
+        'account_type' => 'cash', 'normal_balance' => 'debit', 'is_active' => true])->call('create')->assertHasNoFormErrors();
+    $cash = Account::sole();
+    $capital = Account::factory()->create(['team_id' => $this->accountUiTeam->getKey(), 'account_type' => 'equity', 'normal_balance' => 'credit']);
+    $entry = JournalEntry::factory()->create(['team_id' => $this->accountUiTeam->getKey(), 'entry_date' => '2026-06-01', 'cash_flow_activity' => 'financing']);
+    $entry->lines()->create(['account_id' => $cash->getKey(), 'debit_amount' => '0.01', 'credit_amount' => '0.00']);
+    $entry->lines()->create(['account_id' => $capital->getKey(), 'debit_amount' => '0.00', 'credit_amount' => '0.01']);
+    $entry->post();
+    $service = app(FinancialStatementService::class);
+    expect($service->balanceSheet(Carbon::parse('2026-06-30'))['assets']['total'])->toBe('0.01')
+        ->and($service->cashFlowStatement(Carbon::parse('2026-06-01'), Carbon::parse('2026-06-30'))['ending_cash'])->toBe('0.01');
 });
