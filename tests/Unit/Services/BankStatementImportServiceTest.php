@@ -80,6 +80,22 @@ class BankStatementImportServiceTest extends TestCase
         $this->assertFalse($first->fresh()->reconciled);
     }
 
+    public function test_csv_file_retry_does_not_duplicate_transactions_or_drop_identical_original_rows(): void
+    {
+        $statement = $this->statement();
+        $otherStatement = $this->statement();
+        $csv = "Date,Description,Amount\n"
+            ."2024-06-15,Golden Glass demo customer receipt,100.10\n"
+            ."2024-06-15,Golden Glass demo customer receipt,100.10\n"
+            ."2024-06-16,Golden Glass demo supplier settlement,-40.00\n";
+
+        $this->assertCount(3, $this->service()->importFromCsv($this->tempFile($csv), $statement));
+        $this->assertCount(0, $this->service()->importFromCsv($this->tempFile($csv), $statement->fresh()));
+        $this->assertSame(3, $statement->transactions()->count());
+        $this->assertCount(3, $this->service()->importFromCsv($this->tempFile($csv), $otherStatement));
+        $this->assertSame(3, $otherStatement->transactions()->count());
+    }
+
     // Case 9: malformed row (unparseable date) is caught, logged, skipped; other rows still import.
     public function test_import_from_csv_skips_malformed_rows(): void
     {

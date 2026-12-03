@@ -7,6 +7,7 @@ use App\Filament\Admin\Resources\Vendors\VendorResource;
 use App\Filament\App\Resources\Customers\CustomerResource;
 use App\Models\Account;
 use App\Models\ApprovalRule;
+use App\Models\BankStatement;
 use App\Models\Bill;
 use App\Models\Currency;
 use App\Models\Customer;
@@ -17,6 +18,7 @@ use App\Models\Payment;
 use App\Models\User;
 use App\Models\Vendor;
 use App\Services\ApprovalService;
+use App\Services\BankStatementImportService;
 use App\Services\BillPaymentPostingService;
 use App\Services\BillPostingService;
 use App\Services\FinancialStatementService;
@@ -62,10 +64,10 @@ it('completes real native invoice receipt bill and payment postings with indepen
     app(InvoicePostingService::class)->post($invoice);
     $receipt = Payment::create(['team_id' => $this->payableTeam->getKey(), 'invoice_id' => $invoice->getKey(),
         'payment_date' => '2026-06-02', 'payment_amount' => '100.10']);
-    app(PaymentPostingService::class)->post($receipt);
+    $receiptJournal = app(PaymentPostingService::class)->post($receipt);
     app(BillPostingService::class)->post($this->nativeBill);
     $payment = $this->nativeBill->recordPayment(['payment_date' => '2026-06-02', 'amount' => '40.00']);
-    app(BillPaymentPostingService::class)->post($payment);
+    $paymentJournal = app(BillPaymentPostingService::class)->post($payment);
 
     $control = app(NativeControlReconciliationService::class)->snapshot('2026-06-02');
     expect($control['receivables'])->toMatchArray(['ledger_balance' => '140.15', 'posted_source_balance' => '140.15', 'variance' => '0.00'])
@@ -74,6 +76,44 @@ it('completes real native invoice receipt bill and payment postings with indepen
         ->and(array_sum($control['pending_postings']))->toBe(0)
         ->and($this->nativeBill->fresh()->amount_due)->toBe('20.15')
         ->and(JournalEntry::where('is_posted', true)->count())->toBe(5);
+    $statement = BankStatement::factory()->create([
+        'team_id' => $this->payableTeam->getKey(),
+        'account_id' => $account(1000)->getKey(),
+        'statement_date' => '2026-06-02',
+        'total_credits' => '100.10',
+        'total_debits' => '40.00',
+        'ending_balance' => '1060.10',
+    ]);
+    $csv = tmpfile();
+    if ($csv === false) {
+        throw new RuntimeException('Unable to create a temporary statement fixture.');
+    }
+    try {
+        fwrite($csv, "Date,Description,Amount\n"
+            ."2026-06-02,Golden Glass demo customer receipt,100.10\n"
+            ."2026-06-02,Golden Glass demo supplier settlement,-40.00\n");
+        fflush($csv);
+        $path = stream_get_meta_data($csv)['uri'];
+        $importer = app(BankStatementImportService::class);
+        $rows = $importer->importFromCsv($path, $statement);
+        expect($rows)->toHaveCount(2)
+            ->and($importer->importFromCsv($path, $statement))->toBeEmpty()
+            ->and($statement->transactions()->count())->toBe(2)
+            ->and(JournalEntry::where('is_posted', true)->count())->toBe(5);
+    } finally {
+        fclose($csv);
+    }
+
+    $postedBankAmounts = collect([$receiptJournal, $paymentJournal])->map(
+        function (JournalEntry $journal) use ($account): string {
+            $line = $journal->lines()->where('account_id', $account(1000)->getKey())->sole();
+
+            return bcsub($line->debit_amount, $line->credit_amount, 2);
+        }
+    );
+    expect($rows->pluck('amount')->all())->toBe($postedBankAmounts->all())
+        ->and($statement->ending_balance)->toBe($control['cash_ledger_balance']);
+
     $assets = bcadd($account(1000)->balance, $account(1100)->balance, 2);
     $income = bcsub($account(4000)->balance, $account(5100)->balance, 2);
     $liabilitiesAndEquity = bcadd($account(2000)->balance, bcadd($account(3000)->balance, $income, 2), 2);

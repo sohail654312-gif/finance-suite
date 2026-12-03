@@ -7,40 +7,74 @@ namespace App\Services;
 use App\Models\BankStatement;
 use App\Models\Transaction;
 use Carbon\Carbon;
+use DomainException;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 
 class BankStatementImportService
 {
     public function importFromCsv(string $filePath, BankStatement $bankStatement): Collection
     {
-        $transactions = collect();
-        $handle = fopen($filePath, 'r');
-
-        // Skip header row
-        fgetcsv($handle, escape: '\\');
-
-        while (($data = fgetcsv($handle, escape: '\\')) !== false) {
-            try {
-                $transaction = Transaction::create([
-                    'transaction_date' => $this->parseDate($data[0]),
-                    'description' => $data[1],
-                    'amount' => $this->parseAmount($data[2]),
-                    'account_id' => $bankStatement->account_id,
-                    'bank_statement_id' => $bankStatement->id,
-                    'team_id' => $bankStatement->team_id,
-                    'reconciled' => false,
-                ]);
-
-                $transactions->push($transaction);
-            } catch (\Exception $e) {
-                Log::error('Failed to import transaction: '.$e->getMessage());
-            }
+        $handle = fopen($filePath, 'rb');
+        if ($handle === false) {
+            throw new DomainException('Unable to read the CSV statement.');
         }
 
-        fclose($handle);
+        try {
+            $hash = hash_init('sha256');
+            hash_update_stream($hash, $handle);
+            $fingerprint = hash_final($hash);
+            if (! rewind($handle)) {
+                throw new DomainException('Unable to rewind the CSV statement.');
+            }
 
-        return $transactions;
+            return DB::transaction(function () use ($bankStatement, $handle, $fingerprint): Collection {
+                $statement = BankStatement::query()->lockForUpdate()->findOrFail($bankStatement->getKey());
+                $imports = DB::table('bank_statement_csv_imports')->where('bank_statement_id', $statement->getKey());
+                if ($imports->where('file_sha256', $fingerprint)->exists()) {
+                    return collect();
+                }
+
+                $transactions = collect();
+                fgetcsv($handle, escape: '\\');
+                while (($data = fgetcsv($handle, escape: '\\')) !== false) {
+                    if (count($data) < 3) {
+                        continue;
+                    }
+
+                    try {
+                        $date = $this->parseDate($data[0]);
+                        $amount = $this->parseAmount($data[2]);
+                    } catch (\Exception $e) {
+                        Log::error('Failed to import transaction: '.$e->getMessage());
+
+                        continue;
+                    }
+
+                    $transactions->push(Transaction::create([
+                        'transaction_date' => $date,
+                        'description' => $data[1],
+                        'amount' => $amount,
+                        'account_id' => $statement->account_id,
+                        'bank_statement_id' => $statement->getKey(),
+                        'team_id' => $statement->team_id,
+                        'reconciled' => false,
+                    ]));
+                }
+
+                if ($transactions->isNotEmpty()) {
+                    DB::table('bank_statement_csv_imports')->insert([
+                        'bank_statement_id' => $statement->getKey(),
+                        'file_sha256' => $fingerprint,
+                    ]);
+                }
+
+                return $transactions;
+            });
+        } finally {
+            fclose($handle);
+        }
     }
 
     public function importFromOfx(string $filePath, BankStatement $bankStatement): Collection
