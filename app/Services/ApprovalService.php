@@ -169,6 +169,8 @@ class ApprovalService
             if (! $candidate instanceof Model) {
                 throw new ApprovalDeniedException('The approval source no longer exists.');
             }
+            // Morph metadata alone does not prove that the loaded model supports approval.
+            /** @var Model $source */
             $source = app(ApprovalSourceLock::class)->acquire($candidate);
             if (! $source instanceof ApprovableRecord) {
                 throw new ApprovalDeniedException('This document does not support approval.');

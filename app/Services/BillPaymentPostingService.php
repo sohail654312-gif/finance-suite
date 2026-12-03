@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace App\Services;
 
+use App\Exceptions\ApprovalDeniedException;
 use App\Models\Account;
+use App\Models\ApprovalRule;
 use App\Models\Bill;
 use App\Models\BillPayment;
 use App\Models\JournalEntry;
@@ -63,6 +65,14 @@ class BillPaymentPostingService
             app(ApprovalService::class)->assertApproved($bill);
             $amount = VendorCredit::canonicalAmount($source->getRawOriginal('amount'), positive: true);
             app(ApprovalService::class)->assertApproved($source);
+            if (ApprovalRule::matchFor('BillPayment', $amount, $teamId, lock: true) !== null) {
+                $request = $source->approvalRequest()->firstOrFail();
+                $reviewer = $request->steps()->where('status', 'approved')->orderByDesc('position')->value('decided_by');
+                if ($source->approval_status !== 'approved' || (string) $source->getAttribute('approved_by') !== (string) $reviewer
+                    || $source->getAttribute('approved_at') === null) {
+                    throw new ApprovalDeniedException('Payment approval summary differs from its review evidence; resubmit for review.');
+                }
+            }
             $cash = Account::query()->where('team_id', $teamId)->where('account_number', 1000)->first();
             $payable = Account::query()->where('team_id', $teamId)->where('account_number', 2000)->first();
             if ($cash === null || $payable === null || ! $cash->is_active || ! $payable->is_active

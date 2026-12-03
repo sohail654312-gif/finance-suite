@@ -90,6 +90,24 @@ it('does not trust manually forged approval flags', function (): void {
     expect(JournalEntry::count())->toBe(1)->and($payment->approvalRequest()->firstOrFail()->status)->toBe('pending');
 });
 
+it('requires approval summary fields to agree with the independent review evidence', function (): void {
+    $payment = reviewedSupplierPayment($this);
+    app(ApprovalService::class)->approve($payment->approvalRequest()->firstOrFail()->steps()->firstOrFail(), $this->paymentReviewChecker);
+    $payment->refresh()->forceFill(['approved_by' => $this->paymentReviewMaker->getKey()])->saveQuietly();
+    expect(fn () => app(BillPaymentPostingService::class)->post($payment))->toThrow(ApprovalDeniedException::class, 'summary differs');
+    expect(JournalEntry::count())->toBe(1);
+});
+
+it('retains review history and freezes the approval metadata of posted payments', function (): void {
+    $payment = reviewedSupplierPayment($this);
+    expect(fn () => $payment->deleteQuietly())->toThrow(DomainException::class, 'review history');
+    app(ApprovalService::class)->approve($payment->approvalRequest()->firstOrFail()->steps()->firstOrFail(), $this->paymentReviewChecker);
+    app(BillPaymentPostingService::class)->post($payment);
+    $payment->refresh()->forceFill(['approval_status' => 'draft']);
+    expect(fn () => $payment->saveQuietly())->toThrow(DomainException::class, 'immutable');
+    expect($payment->fresh()->approval_status)->toBe('approved')->and($payment->approvalRequest()->firstOrFail()->status)->toBe('approved');
+});
+
 it('does not let another submitter launder the recorder into an independent reviewer', function (): void {
     $this->paymentReviewMaker->assignRole('manager');
     $payment = $this->paymentReviewBill->recordPayment($this->paymentReviewData);

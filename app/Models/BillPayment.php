@@ -63,7 +63,8 @@ class BillPayment extends Model implements ApprovableRecord
 
     protected function payableLedgerImmutableFields(): array
     {
-        return ['bill_id', 'payment_date', 'amount', 'bank_account_id', 'payment_method', 'reference_number'];
+        return ['bill_id', 'payment_date', 'amount', 'bank_account_id', 'payment_method', 'reference_number',
+            'requested_by', 'approval_status', 'approved_by', 'approved_at', 'rejection_reason'];
     }
 
     /** @return BelongsTo<Bill, $this> */
@@ -119,6 +120,9 @@ class BillPayment extends Model implements ApprovableRecord
 
             // All payment and credit writers serialize on the bill before child locks.
             $stored = $this->exists ? $this->newQuery()->whereKey($key)->lockForUpdate()->firstOrFail() : null;
+            if ($deleting && $stored !== null && $stored->approvalRequest()->exists()) {
+                throw new DomainException('A payment with review history cannot be deleted; use a controlled correction.');
+            }
             $this->assertPayableLedgerHistory($deleting);
             if ($stored !== null && ($this->isDirty($this->getKeyName())
                 || (string) $stored->bill_id !== (string) $billId

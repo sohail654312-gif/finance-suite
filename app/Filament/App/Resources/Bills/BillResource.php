@@ -290,7 +290,7 @@ class BillResource extends Resource
                     ->modalDescription('Record a supplier payment that has already been made. Use Record payment for review when approval is required.')
                     ->visible(fn (Bill $record): bool => $record->journal_entry_id !== null && static::canEdit($record)
                         && bccomp($record->amount_due, '0.00', 2) > 0)
-                    ->schema(static::paymentForm())
+                    ->schema(self::paymentForm())
                     ->action(function (Bill $record, array $data): void {
                         try {
                             $record->getConnection()->transaction(function () use ($record, $data): void {
@@ -308,7 +308,7 @@ class BillResource extends Resource
                     ->modalDescription('Record a supplier payment that has already been made and submit its details for posting review. This does not send money.')
                     ->visible(fn (Bill $record): bool => $record->journal_entry_id !== null && static::canEdit($record)
                         && bccomp($record->amount_due, '0.00', 2) > 0)
-                    ->schema(static::paymentForm())
+                    ->schema(self::paymentForm())
                     ->action(function (Bill $record, array $data): void {
                         try {
                             app(BillPaymentPostingService::class)->recordForReview($record, $data);
