@@ -3,11 +3,15 @@
 declare(strict_types=1);
 
 use App\Models\Account;
+use App\Models\ApprovalRule;
 use App\Models\JournalEntry;
 use App\Models\Team;
 use App\Models\User;
+use App\Services\ApprovalService;
 use App\Services\TeamManagementService;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Notification;
+use Spatie\Permission\Models\Role;
 use Symfony\Component\Process\InputStream;
 use Symfony\Component\Process\Process;
 use Tests\TestCase;
@@ -24,17 +28,33 @@ beforeEach(function (): void {
 });
 
 it('serializes competing legacy journal requests without duplicate financial effects', function (string $operation): void {
+    $reviewedReversal = $operation === 'reviewed reversal';
+    $isReversal = $operation === 'reverse' || $reviewedReversal;
     $user = User::factory()->create();
     $team = app(TeamManagementService::class)->createPersonalTeamForUser($user);
     $cash = Account::factory()->create(['team_id' => $team->getKey(), 'normal_balance' => 'debit', 'balance' => '0.00']);
     $income = Account::factory()->create(['team_id' => $team->getKey(), 'normal_balance' => 'credit', 'balance' => '0.00']);
     $entry = JournalEntry::factory()->create([
         'team_id' => $team->getKey(), 'user_id' => $user->getKey(), 'entry_date' => '2026-10-07',
-    ]);
+    ] + ($reviewedReversal ? ['entry_type' => 'adjusting'] : []));
     $entry->lines()->create(['account_id' => $cash->getKey(), 'debit_amount' => '100.01', 'credit_amount' => '0.00']);
     $entry->lines()->create(['account_id' => $income->getKey(), 'debit_amount' => '0.00', 'credit_amount' => '100.01']);
-    if ($operation === 'reverse') {
+    if ($isReversal) {
         $entry->post();
+    }
+    $approvedReversal = null;
+    if ($reviewedReversal) {
+        Notification::fake();
+        $this->actingAs($user->fresh());
+        setPermissionsTeamId($team->getKey());
+        Role::findOrCreate('manager', 'web');
+        $reviewer = User::factory()->create(['current_team_id' => $team->getKey()]);
+        $team->users()->attach($reviewer, ['role' => 'accountant']);
+        $reviewer->assignRole('manager');
+        ApprovalRule::create(['team_id' => $team->getKey(), 'approvable_type' => 'JournalEntry',
+            'min_amount' => '100.00', 'steps' => ['manager'], 'is_active' => true]);
+        $approvedReversal = $entry->submitReversalForApproval('2026-10-08');
+        app(ApprovalService::class)->approve($approvedReversal->approvalRequest()->sole()->steps()->sole(), $reviewer);
     }
     $secondEntry = null;
     if ($operation === 'parallel journals') {
@@ -57,6 +77,9 @@ it('serializes competing legacy journal requests without duplicate financial eff
         }
         Illuminate\Support\Facades\DB::statement("SET application_name = 'legacy_journal_race'");
         $entry = App\Models\JournalEntry::findOrFail((int) $argv[1]);
+        if (isset($argv[3])) {
+            auth()->loginUsingId((int) $argv[3]);
+        }
         echo "ready\n";
         flush();
         if (trim((string) fgets(STDIN)) !== 'go') {
@@ -91,11 +114,15 @@ it('serializes competing legacy journal requests without duplicate financial eff
     try {
         for ($i = 0; $i < 2; $i++) {
             $entryId = $i === 1 && $secondEntry instanceof JournalEntry ? $secondEntry->getKey() : $entry->getKey();
-            $action = $operation === 'reverse' ? 'reverse' : 'post';
+            $action = $isReversal ? 'reverse' : 'post';
             if ($operation === 'post versus SQL edit' && $i === 1) {
                 $action = 'edit';
             }
-            $process = new Process([PHP_BINARY, '-r', $worker, (string) $entryId, $action], base_path(), timeout: 30);
+            $command = [PHP_BINARY, '-r', $worker, (string) $entryId, $action];
+            if ($reviewedReversal) {
+                $command[] = (string) $user->getKey();
+            }
+            $process = new Process($command, base_path(), timeout: 30);
             $input = new InputStream();
             $process->setInput($input);
             $process->start();
@@ -151,10 +178,10 @@ it('serializes competing legacy journal requests without duplicate financial eff
             expect($processes[0]->getExitCode())->toBe(0)
                 ->and($processes[1]->getExitCode())->toBeIn([0, 20]);
         } else {
-            expect($statuses)->toBe($secondEntry instanceof JournalEntry ? [0, 0] : [0, 10]);
+            expect($statuses)->toBe($secondEntry instanceof JournalEntry || $reviewedReversal ? [0, 0] : [0, 10]);
         }
         $combinedOutput = implode('', array_map(fn (Process $process): string => $process->getOutput(), $processes));
-        if (! $secondEntry instanceof JournalEntry && $operation !== 'post versus SQL edit') {
+        if (! $secondEntry instanceof JournalEntry && $operation !== 'post versus SQL edit' && ! $reviewedReversal) {
             expect($combinedOutput)->toContain($operation === 'post' ? 'already posted' : 'already reversed');
         }
     } finally {
@@ -170,18 +197,22 @@ it('serializes competing legacy journal requests without duplicate financial eff
 
     $balance = match ($operation) {
         'post' => '100.01',
-        'reverse' => '0.00',
+        'reverse', 'reviewed reversal' => '0.00',
         'post versus SQL edit' => $processes[1]->getExitCode() === 0 ? '50.00' : '100.01',
         default => '200.02',
     };
     expect($cash->fresh()->balance)->toBe($balance)
         ->and($income->fresh()->balance)->toBe($balance)
         ->and($entry->fresh()->is_posted)->toBeTrue()
-        ->and($entry->reversal()->count())->toBe($operation === 'reverse' ? 1 : 0);
+        ->and($entry->reversal()->count())->toBe($isReversal ? 1 : 0);
     if ($secondEntry instanceof JournalEntry) {
         expect($secondEntry->fresh()->is_posted)->toBeTrue();
     }
-    if ($operation === 'reverse') {
+    if ($isReversal) {
         expect($entry->fresh()->posted_at->toDateTimeString())->toBe($originalPostedAt);
     }
-})->with(['post', 'reverse', 'parallel journals', 'post versus SQL edit']);
+    if ($approvedReversal instanceof JournalEntry) {
+        expect($entry->reversal()->sole()->getKey())->toBe($approvedReversal->getKey())
+            ->and($approvedReversal->fresh()->is_posted)->toBeTrue();
+    }
+})->with(['post', 'reverse', 'parallel journals', 'post versus SQL edit', 'reviewed reversal']);

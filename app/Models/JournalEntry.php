@@ -8,6 +8,7 @@ use App\Concerns\Approvable;
 use App\Contracts\ApprovableRecord;
 use App\Services\ApprovalService;
 use App\Services\GeneratedJournalReview;
+use App\Support\PersistedTeamAccess;
 use App\Traits\IsTenantModel;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -85,10 +86,10 @@ class JournalEntry extends Model implements ApprovableRecord
         if ($this->exists && $this->isDirty(['generated_source', 'generated_fingerprint', 'generated_originator', 'generated_prepared_by'])) {
             throw new \DomainException('Generated journal provenance is immutable.');
         }
-        if ($this->exists && $this->getRawOriginal('generated_source') !== null && $this->isDirty([
+        if ($this->exists && $this->getRawOriginal('generated_source') !== null && ($this->isDirty([
             'user_id', 'team_id', 'entry_number', 'entry_date', 'entry_type', 'memo', 'reference_number',
-            'cash_flow_activity', 'counterparty_team_id', 'reversal_of_id',
-        ])) {
+            'cash_flow_activity', 'counterparty_team_id',
+        ]) || ($this->isDirty('reversal_of_id') && ! $this->postingThroughLifecycle))) {
             throw new \DomainException('The generated journal header is immutable.');
         }
         if ($this->postingThroughLifecycle) {
@@ -325,7 +326,12 @@ class JournalEntry extends Model implements ApprovableRecord
 
             $entry->postingThroughLifecycle = true;
             try {
-                $entry->forceFill(['is_posted' => true, 'posted_at' => now()])->save();
+                $entry->forceFill(['is_posted' => true, 'posted_at' => now()]);
+                $originalId = GeneratedJournalReview::reversalSourceId($entry);
+                if ($originalId !== null) {
+                    $entry->setAttribute('reversal_of_id', $originalId);
+                }
+                $entry->save();
             } finally {
                 $entry->postingThroughLifecycle = false;
             }
@@ -336,12 +342,44 @@ class JournalEntry extends Model implements ApprovableRecord
 
     public function reverse(?string $entryDate = null): static
     {
-        DB::transaction(function () use ($entryDate): void {
+        $this->prepareReversal($entryDate, review: false);
+
+        return $this->refresh();
+    }
+
+    public function supportsReversalReview(): bool
+    {
+        return $this->entry_type === 'adjusting' && $this->generated_source === null;
+    }
+
+    public function submitReversalForApproval(?string $entryDate = null): JournalEntry
+    {
+        return $this->prepareReversal($entryDate, review: true);
+    }
+
+    private function prepareReversal(?string $entryDate, bool $review): JournalEntry
+    {
+        return DB::transaction(function () use ($entryDate, $review): JournalEntry {
             $entry = static::query()->whereKey($this->getKey())->lockForUpdate()->firstOrFail();
             if (! $entry->is_posted) {
                 throw new \DomainException('Cannot reverse an unposted journal entry.');
             }
-            if ($entry->reversal()->exists()) {
+            $reviewSupported = $entry->supportsReversalReview();
+            if ($review && ! $reviewSupported) {
+                throw new \DomainException('Reversal review is available for native adjusting journals.');
+            }
+            if ($reviewSupported && ($review || auth()->check() || request()->route() !== null)) {
+                abort_unless(PersistedTeamAccess::canWriteRecord($entry), 403);
+            }
+
+            $existing = $entry->reversal()->first();
+            if ($existing !== null) {
+                if (! $review && $existing->is_posted && $reviewSupported
+                    && (int) $existing->team_id === (int) $entry->team_id
+                    && $existing->generated_source === GeneratedJournalReview::sourceKey($entry)
+                    && ($entryDate === null || $existing->entry_date->toDateString() === $entryDate)) {
+                    return $existing;
+                }
                 throw new \DomainException('Journal entry is already reversed.');
             }
 
@@ -352,8 +390,7 @@ class JournalEntry extends Model implements ApprovableRecord
                 throw new \DomainException('Reversal date must be a valid date on or after the original entry.');
             }
 
-            $reversal = $entry->newInstance();
-            $reversal->forceFill([
+            $header = [
                 'entry_number' => 'REV-'.$entry->getKey(),
                 'entry_date' => $date,
                 'entry_type' => 'reversing',
@@ -361,25 +398,31 @@ class JournalEntry extends Model implements ApprovableRecord
                 'memo' => 'Reversal of '.$entry->entry_number,
                 'team_id' => $entry->team_id,
                 'user_id' => auth()->id() ?? $entry->user_id,
-                'reversal_of_id' => $entry->getKey(),
                 'cash_flow_activity' => $entry->cash_flow_activity,
-            ])->save();
-
-            foreach ($entry->lines()->orderBy('id')->get() as $line) {
-                $reversal->lines()->create([
+            ];
+            $lines = $entry->lines()->orderBy('id')->get()->map(
+                fn (JournalEntryLine $line): array => [
                     'account_id' => $line->account_id,
                     'debit_amount' => $line->credit_amount,
                     'credit_amount' => $line->debit_amount,
                     'description' => $line->description,
                     'department' => $line->department,
                     'cost_center' => $line->cost_center,
-                ]);
+                ],
+            )->all();
+
+            if ($reviewSupported) {
+                $generated = app(GeneratedJournalReview::class);
+
+                return $generated->resolve($entry, $generated->lockLatest($entry), $header, $lines, $review);
             }
 
-            $reversal->post();
-        });
+            $reversal = $entry->newInstance();
+            $reversal->forceFill($header + ['reversal_of_id' => $entry->getKey()])->save();
+            $reversal->lines()->createMany($lines);
 
-        return $this->refresh();
+            return $reversal->post();
+        });
     }
 
     protected static function generateEntryNumber(): string

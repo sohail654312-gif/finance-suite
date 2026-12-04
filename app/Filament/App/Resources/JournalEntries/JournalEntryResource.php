@@ -303,6 +303,19 @@ class JournalEntryResource extends Resource
                                 ->send();
                         }
                     }),
+                Action::make('submitReversalForApproval')
+                    ->label('Submit reversal for review')
+                    ->requiresConfirmation()
+                    ->modalDescription('An independent reviewer can inspect the original reference and reversing lines in Pending Approvals. Use Reverse after approval.')
+                    ->visible(fn (JournalEntry $record): bool => $record->is_posted && $record->supportsReversalReview() && PersistedTeamAccess::canWriteRecord($record))
+                    ->action(function (JournalEntry $record): void {
+                        try {
+                            $draft = $record->submitReversalForApproval();
+                            Notification::make()->title('Reversal '.$draft->entry_number.' submitted for review')->success()->send();
+                        } catch (\RuntimeException|\DomainException $exception) {
+                            Notification::make()->title('Cannot submit reversal')->body($exception->getMessage())->danger()->send();
+                        }
+                    }),
                 Action::make('reverse')
                     ->icon('heroicon-o-arrow-down-circle')
                     ->color('warning')

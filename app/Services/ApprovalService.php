@@ -251,6 +251,13 @@ class ApprovalService
 
     private function isCurrentGeneratedDraft(JournalEntry $source): bool
     {
+        $originalId = GeneratedJournalReview::reversalSourceId($source);
+        if ($originalId !== null && ! JournalEntry::query()->whereKey($originalId)
+            ->where('team_id', $source->team_id)->where('is_posted', true)
+            ->where('entry_type', 'adjusting')->whereNull('generated_source')->whereDoesntHave('reversal')->exists()) {
+            return false;
+        }
+
         return ! $source->is_posted && ! JournalEntry::query()
             ->where('generated_source', $source->generated_source)->where('team_id', $source->team_id)
             ->where('id', '>', $source->getKey())->exists();

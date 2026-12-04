@@ -20,12 +20,21 @@ final class GeneratedJournalReview
 {
     private ?JournalEntry $posting = null;
 
-    public static function sourceKey(Invoice|Bill|Payment|BillPayment $source): string
+    public static function sourceKey(Invoice|Bill|Payment|BillPayment|JournalEntry $source): string
     {
         return class_basename($source).':'.$source->getKey();
     }
 
-    public function lockLatest(Invoice|Bill|Payment|BillPayment $source): ?JournalEntry
+    public static function reversalSourceId(JournalEntry $draft): ?int
+    {
+        $source = $draft->generated_source;
+
+        return $source !== null && preg_match('/^JournalEntry:([1-9][0-9]*)$/D', $source, $matches)
+            ? (int) $matches[1]
+            : null;
+    }
+
+    public function lockLatest(Invoice|Bill|Payment|BillPayment|JournalEntry $source): ?JournalEntry
     {
         $latest = JournalEntry::query()->where('generated_source', self::sourceKey($source))
             ->where('team_id', $source->getAttribute('team_id'))
@@ -38,7 +47,7 @@ final class GeneratedJournalReview
      * @param  array<string, mixed>  $header
      * @param  list<array<string, mixed>>  $lines
      */
-    public function resolve(Invoice|Bill|Payment|BillPayment $source, ?JournalEntry $draft, array $header, array $lines, bool $review): JournalEntry
+    public function resolve(Invoice|Bill|Payment|BillPayment|JournalEntry $source, ?JournalEntry $draft, array $header, array $lines, bool $review): JournalEntry
     {
         $teamId = (int) $source->getAttribute('team_id');
         $amount = '0.00';
@@ -49,11 +58,26 @@ final class GeneratedJournalReview
         if ($review) {
             abort_unless(PersistedTeamAccess::canWriteRecord($source), 403);
             if ($rule === null) {
-                throw new ApprovalDeniedException('No journal approval policy applies. Use Post to ledger.');
+                throw new ApprovalDeniedException($source instanceof JournalEntry
+                    ? 'No journal approval policy applies. Use Reverse.'
+                    : 'No journal approval policy applies. Use Post to ledger.');
             }
         }
         if ($rule === null) {
+            if ($source instanceof JournalEntry) {
+                $header['reversal_of_id'] = $source->getKey();
+            }
+
             return $this->create($header, $lines)->post();
+        }
+
+        if ($source instanceof JournalEntry) {
+            $header['memo'] = sprintf(
+                'Reversal of %s, dated %s. Original reference %s.',
+                $source->entry_number,
+                $source->entry_date->toDateString(),
+                $source->reference_number ?? 'none',
+            );
         }
 
         $fingerprint = app(ApprovalCandidateSnapshot::class)->fingerprint([
@@ -83,7 +107,7 @@ final class GeneratedJournalReview
             'entry_number' => 'GEN-'.Str::ulid(),
             'generated_source' => self::sourceKey($source),
             'generated_fingerprint' => $fingerprint,
-            'generated_originator' => $source->getRawOriginal('requested_by'),
+            'generated_originator' => $source->getRawOriginal($source instanceof JournalEntry ? 'user_id' : 'requested_by'),
             'generated_prepared_by' => auth()->id(),
         ]), $lines);
 
@@ -97,6 +121,10 @@ final class GeneratedJournalReview
 
     private function submit(JournalEntry $entry): JournalEntry
     {
+        if (self::reversalSourceId($entry) !== null && ! $entry->isBalanced()) {
+            throw new ApprovalDeniedException('The proposed reversal must be balanced before review.');
+        }
+
         $entry->submitForApproval();
         if ($entry->approvalRequest()->first()?->status !== 'pending') {
             throw new ApprovalDeniedException('The journal policy changed while submitting this draft. Refresh and try again.');
@@ -130,13 +158,15 @@ final class GeneratedJournalReview
     }
 
     /** @return array<string, string|null> */
-    private function sourceFacts(Invoice|Bill|Payment|BillPayment $source): array
+    private function sourceFacts(Invoice|Bill|Payment|BillPayment|JournalEntry $source): array
     {
         $fields = match (true) {
             $source instanceof Invoice => ['customer_id', 'vendor_id', 'sales_order_id', 'due_date'],
             $source instanceof Bill => ['vendor_id', 'due_date'],
             $source instanceof Payment => ['invoice_id', 'payment_method', 'reference_number'],
             $source instanceof BillPayment => ['bill_id', 'payment_method', 'reference_number', 'bank_account_id', 'requested_by'],
+            $source instanceof JournalEntry => ['team_id', 'user_id', 'entry_number', 'entry_date', 'entry_type',
+                'reference_number', 'memo', 'posted_at', 'counterparty_team_id', 'reversal_of_id'],
         };
 
         $facts = [];
