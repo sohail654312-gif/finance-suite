@@ -28,7 +28,7 @@ jobs:
         env:
           GIT_TERMINAL_PROMPT: '0'
         run: >-
-          composer update laravel/framework:13.43.0
+          composer update laravel/framework:13.45.0
           --with-dependencies --minimal-changes
           --no-install --no-scripts --no-interaction --no-progress
       - name: Verify lock proposal without changing root constraints
