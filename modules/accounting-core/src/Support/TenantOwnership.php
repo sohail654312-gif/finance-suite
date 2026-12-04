@@ -16,12 +16,18 @@ final class TenantOwnership
         }
 
         $rawTeamId = $user->getAttribute('current_team_id');
-        if (! is_numeric($rawTeamId) || (int) $rawTeamId < 1) {
+        if ((! is_int($rawTeamId) && ! is_string($rawTeamId)) || ! preg_match('/^[1-9]\d*$/D', (string) $rawTeamId)
+            || filter_var($rawTeamId, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]) === false) {
             return null;
         }
 
-        $team = $user->getRelationValue('currentTeam');
-        if (! $team instanceof Model || ! $user->belongsToTeam($team)) {
+        $persistedUser = $user->fresh();
+        if (! $persistedUser instanceof Model || ! method_exists($persistedUser, 'belongsToTeam') || (string) $persistedUser->getAttribute('current_team_id') !== (string) $rawTeamId) {
+            return null;
+        }
+
+        $team = $persistedUser->getRelationValue('currentTeam');
+        if (! $team instanceof Model || (string) $team->getKey() !== (string) $rawTeamId || ! $persistedUser->belongsToTeam($team)) {
             return null;
         }
 
@@ -33,7 +39,9 @@ final class TenantOwnership
         $currentTeamId = self::currentTeamId($user);
 
         return $currentTeamId !== null
-            && is_numeric($teamId)
+            && (is_int($teamId) || is_string($teamId))
+            && preg_match('/^[1-9]\d*$/D', (string) $teamId) === 1
+            && filter_var($teamId, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]) !== false
             && $currentTeamId === (int) $teamId;
     }
 }

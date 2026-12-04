@@ -13829,11 +13829,12 @@
             "dist": {
                 "type": "path",
                 "url": "modules/accounting-financial-statements-api",
-                "reference": "2ba91ec0b47a3a307137fefa3a35d8b20f529986"
+                "reference": "988169aca8e9ca859bb686a58342a0db1648a9d3"
             },
             "require": {
                 "laravel/framework": "^13.0",
                 "laravel/sanctum": "^4.0",
+                "liberusoftware/module-accounting-core": "^1.0",
                 "liberusoftware/module-accounting-financial-statements": "^1.0",
                 "php": "^8.5"
             },
@@ -14250,9 +14251,10 @@
             "dist": {
                 "type": "path",
                 "url": "modules/accounting-general-ledger",
-                "reference": "e70b647a9633c4fec3bca36e329064421e5635c9"
+                "reference": "aa4f6e2b4317f6715b019fc13ace9f04eeb6bc5b"
             },
             "require": {
+                "ext-bcmath": "*",
                 "illuminate/database": "^13.0",
                 "illuminate/support": "^13.0",
                 "liberusoftware/module-accounting-chart-of-accounts": "^1.0",
@@ -15018,9 +15020,10 @@
             "dist": {
                 "type": "path",
                 "url": "modules/accounting-journal-approvals",
-                "reference": "cc09f85ad8c65f4703743bf6d4d436f8959c2c3f"
+                "reference": "593d1e3af1b32389a7a7b4ddcac3a9f855f4069e"
             },
             "require": {
+                "ext-bcmath": "*",
                 "illuminate/database": "^13.0",
                 "illuminate/support": "^13.0",
                 "php": "^8.5"
@@ -15056,11 +15059,13 @@
             "dist": {
                 "type": "path",
                 "url": "modules/accounting-journal-approvals-api",
-                "reference": "3771743219f5a6125640270c32613f5b3a7d8de0"
+                "reference": "d85392ba825a674cb495dda7673adc469f5a3510"
             },
             "require": {
                 "illuminate/http": "^13.0",
                 "illuminate/routing": "^13.0",
+                "liberusoftware/module-accounting-core": "^1.0",
+                "liberusoftware/module-accounting-general-ledger": "^1.0",
                 "liberusoftware/module-accounting-journal-approvals": "^1.0",
                 "php": "^8.5"
             },
@@ -37645,13 +37650,13 @@
     ],
     "aliases": [],
     "minimum-stability": "dev",
-    "stability-flags": [],
+    "stability-flags": {},
     "prefer-stable": true,
     "prefer-lowest": false,
     "platform": {
         "php": "^8.5"
     },
-    "platform-dev": [],
+    "platform-dev": {},
     "platform-overrides": {
         "php": "8.5"
     },

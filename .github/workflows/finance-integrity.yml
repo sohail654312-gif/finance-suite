@@ -55,6 +55,13 @@ jobs:
           tests/Feature/HostBankFeedIntegrityTest.php
           tests/Feature/HostModuleIntegrityTest.php
           tests/Feature/ModularTenantOwnershipIntegrityTest.php
+          tests/Feature/AccountingTenantSecurityRegressionTest.php
+          tests/Feature/JournalApprovalApiSecurityRegressionTest.php
+          tests/Feature/HostFinancialBoundaryRegressionTest.php
+          tests/Feature/AccountingFinancialStatementsTest.php
+          tests/Feature/Services/ReconciliationServiceTest.php
+          tests/Feature/Services/ReconciliationRuleTest.php
+          tests/Unit/Services/ReconciliationServiceTest.php
           tests/Feature/Api/WiseIntegrityTest.php
           tests/Feature/AccountSetupWizardTest.php
           tests/Unit/HostCoverageGateTest.php tests/Unit/Services/GeneralLedgerServiceTest.php

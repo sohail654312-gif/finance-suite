@@ -9,6 +9,8 @@ use Illuminate\Http\Request;
 use Illuminate\Routing\Controller;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\ValidationException;
+use Liberu\Accounting\Core\Models\Book;
+use Liberu\Accounting\Core\Support\TenantOwnership;
 use Liberu\Accounting\FinancialStatements\Exceptions\InvalidStatementRequest;
 use Liberu\Accounting\FinancialStatements\Queries\StatementQuery;
 
@@ -26,6 +28,7 @@ final class FinancialStatementsController extends Controller
     {
         Gate::authorize('accounting.financial-statements.view');
         $data = $request->validate(['book_id' => ['required', 'integer', 'min:1'], 'as_of_date' => ['required', 'date_format:Y-m-d'], 'dimensions' => ['nullable', 'array']]);
+        $data['book_id'] = $this->ownedBookId($request, (int) $data['book_id']);
 
         return $this->data($this->execute(fn (): array => $query->balanceSheet((int) $data['book_id'], $data['as_of_date'], $data['dimensions'] ?? null)));
     }
@@ -58,6 +61,8 @@ final class FinancialStatementsController extends Controller
             'dimensions' => ['nullable', 'array'],
         ]);
 
+        $data['book_id'] = $this->ownedBookId($request, (int) $data['book_id']);
+
         return $this->data($this->execute(fn (): array => $query->comparative((int) $data['book_id'], $data['start_date'], $data['end_date'], $data['comparative_start_date'], $data['comparative_end_date'], $data['dimensions'] ?? null)));
     }
 
@@ -72,6 +77,8 @@ final class FinancialStatementsController extends Controller
             'dimensions' => ['nullable', 'array'],
         ]);
 
+        $data['book_id'] = $this->ownedBookId($request, (int) $data['book_id']);
+
         return $this->data($this->execute(fn (): array => $query->drillThrough((int) $data['book_id'], (int) $data['account_id'], $data['start_date'], $data['end_date'], $data['dimensions'] ?? null)));
     }
 
@@ -85,9 +92,17 @@ final class FinancialStatementsController extends Controller
             'dimensions' => ['nullable', 'array'],
         ]);
 
-        $data['book_id'] = (int) $data['book_id'];
+        $data['book_id'] = $this->ownedBookId($request, (int) $data['book_id']);
 
         return $data;
+    }
+
+    private function ownedBookId(Request $request, int $bookId): int
+    {
+        $teamId = TenantOwnership::currentTeamId($request->user());
+        abort_if($teamId === null, 403);
+
+        return (int) Book::query()->where('team_id', $teamId)->whereKey($bookId)->firstOrFail()->getKey();
     }
 
     private function data(array $data): JsonResponse

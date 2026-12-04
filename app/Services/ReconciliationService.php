@@ -8,7 +8,11 @@ use App\Models\BankStatement;
 use App\Models\ReconciliationRule;
 use App\Models\Transaction;
 use Carbon\Carbon;
+use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
+use Liberu\Accounting\Core\Support\TenantOwnership;
+use LogicException;
 
 class ReconciliationService
 {
@@ -19,24 +23,45 @@ class ReconciliationService
      */
     public function reconcileStatement(BankStatement $bankStatement): array
     {
-        $result = $this->reconcile($bankStatement);
+        return DB::transaction(function () use ($bankStatement): array {
+            $result = $this->reconcile($bankStatement);
 
-        $reconciled = (int) $result['unmatched_transactions'] === 0
-            && abs((float) $result['balance_discrepancy']) < 0.01;
-        $bankStatement->update(['reconciled' => $reconciled]);
+            $reconciled = (int) $result['unmatched_transactions'] === 0
+                && abs((float) $result['balance_discrepancy']) < 0.01;
+            $bankStatement->refresh()->update(['reconciled' => $reconciled]);
 
-        $result['reconciled'] = $reconciled;
+            $result['reconciled'] = $reconciled;
 
-        return $result;
+            return $result;
+        });
     }
 
     public function reconcile(BankStatement $bankStatement): array
     {
+        return DB::transaction(function () use ($bankStatement): array {
+            $statement = BankStatement::query()->lockForUpdate()->findOrFail($bankStatement->getKey());
+            $account = $statement->account()->firstOrFail();
+            if ((string) $account->getAttribute('team_id') !== (string) $statement->team_id) {
+                throw new LogicException('Bank statement account must belong to the same company.');
+            }
+            $user = auth()->user();
+            if ($user !== null && ! TenantOwnership::owns($user, $statement->team_id)) {
+                throw new AuthorizationException('Bank statement must belong to the selected company.');
+            }
+
+            return $this->reconcileOwnedStatement($statement);
+        });
+    }
+
+    private function reconcileOwnedStatement(BankStatement $bankStatement): array
+    {
         $transactions = Transaction::where('account_id', $bankStatement->account_id)
+            ->where('team_id', $bankStatement->team_id)
             ->whereBetween('transaction_date', [
                 $bankStatement->statement_date->startOfMonth(),
                 $bankStatement->statement_date->endOfMonth(),
             ])
+            ->orderBy('transaction_id')
             ->get();
 
         $totalCredits = 0;
@@ -104,6 +129,7 @@ class ReconciliationService
     {
         // Try exact match first
         $exactMatch = $bankStatement->transactions()
+            ->where('team_id', $bankStatement->team_id)
             ->where('transaction_date', $transaction->transaction_date)
             ->where('amount', $transaction->amount)
             ->exists();
@@ -115,6 +141,7 @@ class ReconciliationService
         // Try fuzzy match within 2 days and exact amount
         $matchDate = Carbon::parse((string) $transaction->transaction_date);
         $fuzzyMatch = $bankStatement->transactions()
+            ->where('team_id', $bankStatement->team_id)
             ->whereBetween('transaction_date', [
                 $matchDate->copy()->subDays(2),
                 $matchDate->copy()->addDays(2),
@@ -137,6 +164,9 @@ class ReconciliationService
         foreach ($rules as $rule) {
             if ($this->ruleMatches($rule, $transaction)) {
                 if ($rule->action_account_id !== null) {
+                    if (! $rule->actionAccount()->where('team_id', $transaction->team_id)->exists()) {
+                        throw new LogicException('Reconciliation rule account must belong to the same company.');
+                    }
                     $transaction->debit_account_id = $rule->action_account_id;
                 }
 

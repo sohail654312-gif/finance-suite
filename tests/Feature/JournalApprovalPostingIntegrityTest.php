@@ -13,6 +13,7 @@ use Liberu\Accounting\GeneralLedger\Actions\PostJournal as PostLedgerJournal;
 use Liberu\Accounting\GeneralLedger\Enums\JournalStatus;
 use Liberu\Accounting\GeneralLedger\Exceptions\InvalidJournal;
 use Liberu\Accounting\GeneralLedger\Models\JournalEntry;
+use Liberu\Accounting\JournalApprovals\Actions\ConfigureThreshold;
 use Liberu\Accounting\JournalApprovals\Actions\DecideJournal;
 use Liberu\Accounting\JournalApprovals\Actions\SubmitJournal;
 use Liberu\Accounting\JournalApprovals\Enums\ApprovalStatus;
@@ -161,4 +162,30 @@ it('does not require approval below a configured posting threshold', function ()
     $posted = app(PostLedgerJournal::class)->handle($journal, 'poster-1');
 
     expect($posted->status)->toBe(JournalStatus::Posted);
+});
+
+it('rejects approval and threshold amounts that would round or bypass decimal policy', function (mixed $amount): void {
+    expect(fn () => app(SubmitJournal::class)->handle(['approval_ref' => 'DECIMAL-SYNTHETIC', 'journal_type' => 'general', 'journal_source' => 'ledger', 'journal_ref' => 'J-SYNTHETIC', 'preparer_ref' => 'synthetic-preparer', 'currency' => 'GBP', 'amount' => $amount]))->toThrow(InvalidApproval::class)
+        ->and(fn () => app(ConfigureThreshold::class)->handle(['journal_type' => 'general', 'minimum_amount' => $amount, 'reviewer_role' => 'accountant']))->toThrow(InvalidApproval::class);
+    expect(ApprovalThreshold::count())->toBe(0);
+    $this->assertDatabaseCount('accounting_journal_approvals', 0);
+})->with(['fractional cents' => ['1.001'], 'rounded float input' => [0.30000000000000004], 'scientific notation' => ['1e2'], 'negative' => ['-1.00'], 'array' => [[]], 'missing' => [null], 'out of storage range' => ['1000000000000000000.00']]);
+
+it('requires a positive integer approval count at the threshold service boundary', function (mixed $required): void {
+    expect(fn () => app(ConfigureThreshold::class)->handle(['journal_type' => 'general', 'minimum_amount' => '0.00', 'reviewer_role' => 'accountant', 'required_approvals' => $required]))->toThrow(InvalidApproval::class);
+    expect(ApprovalThreshold::count())->toBe(0);
+})->with([0, -1, true, '1e0', '4294967296']);
+
+it('retains exact decimal approval amounts and a valid zero threshold', function (): void {
+    $approval = app(SubmitJournal::class)->handle(['approval_ref' => 'EXACT-SYNTHETIC', 'journal_type' => 'general', 'journal_source' => 'ledger', 'journal_ref' => 'J-SYNTHETIC', 'preparer_ref' => 'synthetic-preparer', 'currency' => 'GBP', 'amount' => '1250.45']);
+    $threshold = app(ConfigureThreshold::class)->handle(['journal_type' => 'general', 'minimum_amount' => 0, 'reviewer_role' => 'accountant', 'required_approvals' => 2]);
+    expect($approval->amount)->toBe('1250.45')->and($threshold->minimum_amount)->toBe('0.00')->and($threshold->required_approvals)->toBe(2);
+});
+
+it('rolls approval and threshold creation back when SQLite loses a stored cent', function (): void {
+    $amount = '10000000000000001.01';
+    expect(fn () => app(SubmitJournal::class)->handle(['approval_ref' => 'STORAGE-SYNTHETIC', 'journal_type' => 'general', 'journal_source' => 'ledger', 'journal_ref' => 'J-SYNTHETIC', 'preparer_ref' => 'synthetic-preparer', 'currency' => 'GBP', 'amount' => $amount]))->toThrow(InvalidApproval::class, 'cannot preserve')
+        ->and(fn () => app(ConfigureThreshold::class)->handle(['journal_type' => 'general', 'minimum_amount' => $amount, 'reviewer_role' => 'accountant']))->toThrow(InvalidApproval::class, 'cannot preserve');
+    expect(ApprovalThreshold::count())->toBe(0);
+    $this->assertDatabaseCount('accounting_journal_approvals', 0);
 });

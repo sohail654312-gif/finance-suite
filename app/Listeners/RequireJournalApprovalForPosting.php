@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Listeners;
 
+use Illuminate\Auth\Access\AuthorizationException;
+use Liberu\Accounting\Core\Support\TenantOwnership;
 use Liberu\Accounting\GeneralLedger\Events\AuthorizingJournalPost;
 use Liberu\Accounting\GeneralLedger\Exceptions\InvalidJournal;
 use Liberu\Accounting\JournalApprovals\Enums\ApprovalStatus;
@@ -17,6 +19,20 @@ final class RequireJournalApprovalForPosting
     {
         $journal = $event->journal;
         $teamId = $journal->getAttribute('team_id');
+
+        $user = auth()->user();
+        if ($user !== null && (! TenantOwnership::owns($user, $teamId)
+            || ($event->actor !== null && (string) $event->actor !== (string) $user->getAuthIdentifier()))) {
+            throw new AuthorizationException('Journal posting must be authorized by the selected company actor.');
+        }
+        if ($user !== null) {
+            $persistedActor = $user->fresh();
+            $team = $persistedActor?->getRelationValue('currentTeam');
+            if ($team === null || (string) $team->getKey() !== (string) $teamId || ! method_exists($persistedActor, 'hasTeamPermission')
+                || ! $persistedActor->hasTeamPermission($team, 'accounting.general-ledger.write')) {
+                throw new AuthorizationException('The company actor does not have journal posting permission.');
+            }
+        }
 
         // Historical unowned modular rows are not guessed into a tenant. They remain
         // outside the protected multi-tenant API path until an explicit ownership

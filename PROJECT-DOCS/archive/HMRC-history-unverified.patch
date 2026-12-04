@@ -1,0 +1,124 @@
+diff --git a/app/Models/HmrcCorporationTaxSubmission.php b/app/Models/HmrcCorporationTaxSubmission.php
+index 99a236b8..2442a40e 100644
+--- a/app/Models/HmrcCorporationTaxSubmission.php
++++ b/app/Models/HmrcCorporationTaxSubmission.php
+@@ -77,6 +77,57 @@ public function hmrcSubmission(): BelongsTo
+         return $this->belongsTo(HmrcSubmission::class);
+     }
+ 
++    #[\Override]
++    public function save(array $options = []): bool
++    {
++        return $this->getConnection()->transaction(function () use ($options): bool {
++            $this->assertEditableSnapshot();
++
++            return parent::save($options);
++        });
++    }
++
++    #[\Override]
++    public function delete(): ?bool
++    {
++        return $this->getConnection()->transaction(function (): ?bool {
++            $this->assertEditableSnapshot(deleting: true);
++
++            return parent::delete();
++        });
++    }
++
++    private function assertEditableSnapshot(bool $deleting = false): void
++    {
++        $persisted = $this->exists ? $this->newQuery()->whereKey($this->getKey())->lockForUpdate()->firstOrFail() : null;
++        $parentIds = array_filter([$persisted?->hmrc_submission_id, $this->hmrc_submission_id], static fn ($id): bool => $id !== null);
++        $parents = (new HmrcSubmission())->setConnection($this->getConnectionName())->newQuery()
++            ->whereKey($parentIds)->orderBy('id')->lockForUpdate()->get()->keyBy('id');
++        $originalParent = $persisted?->hmrc_submission_id === null ? null : $parents->get($persisted->hmrc_submission_id);
++
++        // Check the stored linkage before considering an unlink or reparent request.
++        if ($persisted?->hmrc_submission_id !== null && ($originalParent === null
++            || (string) $originalParent->company_id !== (string) $persisted->company_id
++            || (! $originalParent->isEditable() && ($deleting || $this->isDirty())))) {
++            throw new \DomainException('Corporation tax submission history cannot be changed or deleted.');
++        }
++
++        if ($deleting || $this->hmrc_submission_id === null) {
++            return;
++        }
++
++        $parent = $parents->get($this->hmrc_submission_id);
++        if ($parent === null || (string) $parent->company_id !== (string) $this->company_id) {
++            throw new \DomainException('Corporation tax submissions require an HMRC submission for the same company.');
++        }
++
++        // Provider services attach an unchanged draft after receiving a reference.
++        if ($persisted !== null && ! $parent->isEditable()
++            && array_diff(array_keys($this->getDirty()), ['hmrc_submission_id']) !== []) {
++            throw new \DomainException('Corporation tax submission history cannot be changed while linking a filing.');
++        }
++    }
++
+     /**
+      * Calculate corporation tax from financial data.
+      */
+diff --git a/app/Models/HmrcPayeSubmission.php b/app/Models/HmrcPayeSubmission.php
+index ce7072ae..4c3ca8e1 100644
+--- a/app/Models/HmrcPayeSubmission.php
++++ b/app/Models/HmrcPayeSubmission.php
+@@ -75,6 +75,57 @@ public function hmrcSubmission(): BelongsTo
+         return $this->belongsTo(HmrcSubmission::class);
+     }
+ 
++    #[\Override]
++    public function save(array $options = []): bool
++    {
++        return $this->getConnection()->transaction(function () use ($options): bool {
++            $this->assertEditableSnapshot();
++
++            return parent::save($options);
++        });
++    }
++
++    #[\Override]
++    public function delete(): ?bool
++    {
++        return $this->getConnection()->transaction(function (): ?bool {
++            $this->assertEditableSnapshot(deleting: true);
++
++            return parent::delete();
++        });
++    }
++
++    private function assertEditableSnapshot(bool $deleting = false): void
++    {
++        $persisted = $this->exists ? $this->newQuery()->whereKey($this->getKey())->lockForUpdate()->firstOrFail() : null;
++        $parentIds = array_filter([$persisted?->hmrc_submission_id, $this->hmrc_submission_id], static fn ($id): bool => $id !== null);
++        $parents = (new HmrcSubmission())->setConnection($this->getConnectionName())->newQuery()
++            ->whereKey($parentIds)->orderBy('id')->lockForUpdate()->get()->keyBy('id');
++        $originalParent = $persisted?->hmrc_submission_id === null ? null : $parents->get($persisted->hmrc_submission_id);
++
++        // Check the stored linkage before considering an unlink or reparent request.
++        if ($persisted?->hmrc_submission_id !== null && ($originalParent === null
++            || (string) $originalParent->company_id !== (string) $persisted->company_id
++            || (! $originalParent->isEditable() && ($deleting || $this->isDirty())))) {
++            throw new \DomainException('PAYE submission history cannot be changed or deleted.');
++        }
++
++        if ($deleting || $this->hmrc_submission_id === null) {
++            return;
++        }
++
++        $parent = $parents->get($this->hmrc_submission_id);
++        if ($parent === null || (string) $parent->company_id !== (string) $this->company_id) {
++            throw new \DomainException('PAYE submissions require an HMRC submission for the same company.');
++        }
++
++        // Provider services attach an unchanged draft after receiving a reference.
++        if ($persisted !== null && ! $parent->isEditable()
++            && array_diff(array_keys($this->getDirty()), ['hmrc_submission_id']) !== []) {
++            throw new \DomainException('PAYE submission history cannot be changed while linking a filing.');
++        }
++    }
++
+     /**
+      * Calculate PAYE submission from payroll data.
+      */

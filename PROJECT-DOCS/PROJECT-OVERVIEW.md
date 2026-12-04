@@ -1,5 +1,7 @@
 # Finance Suite — Project Overview
 
+14 October CI/security phase: starting ba77d7f passed 1,487 tests with one architecture failure and 74.7023% host coverage. Explicit dependency and financial ownership/approval/reconciliation/job corrections are prepared with regression suites. Local syntax/Pint/Composer checks pass; current cloud verification and coverage measurement are BLOCKED because GitHub refuses runners for account billing/spending-limit reasons. The 100% gate remains unmet; no production, merge or deployment acceptance is claimed. Exact evidence is in REVIEW-REPAIR-BASELINE.md.
+
 ## Vision
 Build a professional Accounting, Tax and Audit platform using an existing open-source accounting foundation rather than starting from zero.
 

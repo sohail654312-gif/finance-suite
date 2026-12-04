@@ -6,7 +6,9 @@ namespace Liberu\Accounting\FinancialStatements\Queries;
 
 use DateTimeImmutable;
 use Illuminate\Database\Query\Builder;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Liberu\Accounting\Core\Support\TenantOwnership;
 use Liberu\Accounting\FinancialStatements\Exceptions\InvalidStatementRequest;
 
 final class StatementQuery
@@ -192,8 +194,13 @@ final class StatementQuery
 
     private function assertBook(int $bookId): void
     {
-        if ($bookId < 1 || ! DB::table('accounting_books')->where('id', $bookId)->exists()) {
+        $book = $bookId < 1 ? null : DB::table('accounting_books')->where('id', $bookId)->first();
+        if ($book === null) {
             throw new InvalidStatementRequest('The requested accounting book does not exist.');
+        }
+        $user = Auth::getFacadeApplication()?->bound('auth') ? Auth::user() : null;
+        if ($user !== null && ! TenantOwnership::owns($user, $book->team_id ?? null)) {
+            throw new InvalidStatementRequest('The requested accounting book is not accessible to the selected company.');
         }
     }
 

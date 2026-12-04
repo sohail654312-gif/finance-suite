@@ -2,28 +2,25 @@
 
 **Production acceptance withheld. Do not merge.** PR #17 remains DRAFT. Preview must wait for a verified accounting checkpoint and a tested isolated demo boundary.
 
-Evidence from 7 October 2026: focused/Install/Docker at 23ef827; completed full verification at 53d2a7f. New schema repairs and an explicit Estimate customer relationship type remain under fresh verification. Exact job links/counts are in [the review baseline](REVIEW-REPAIR-BASELINE.md).
+Evidence refreshed on 14 October 2026. The last executed candidate is ba77d7f; current corrections require new execution. GitHub refuses runners because account payments failed or the spending limit needs increasing. Exact evidence is in [the review baseline](REVIEW-REPAIR-BASELINE.md).
 
-| Gate | Result | Evidence / remaining work |
+| Gate | Current result | Exact scope / remaining work |
 |---|---|---|
-| Composer strict validation | PASS | Local and cloud |
-| Composer locked audit | PASS | Zero advisories after minimum 14-package security patch; no ignores |
-| Strict locked dependency install | PASS cloud | Install workflow; Windows pcntl remains unsupported |
-| Module validation | PASS cloud | Finance Integrity job 112951301390 at 7ef57f5 |
-| Foundation doctor | PASS cloud | Same job |
-| Pint | PASS | Standalone dirty formatter and cloud full test |
-| PHPStan | FAIL current / correction pending | Latest Tests job 112953916706 at 23ef827 found untyped Estimate customer relationship; explicit type added, unchanged level 5. Earlier 53d2a7f/4bedd22 PASS |
-| Clean SQLite migrations | PASS cloud | Install run 37659887812 |
-| Focused accounting regressions | PASS cloud | 33 cases / 76 assertions |
-| Provider/schema recovery | FAIL latest / correction pending | 23 relationship/schema errors in strengthened guard at 2038269; additive migration and real keys under verification. Earlier 55 cases / 156 assertions PASS |
-| Host reporting/identity/subledger/provider regressions | PASS cloud | 111 cases / 697 assertions at 23ef827; new schema persistence cases under verification |
-| Full tests / 100% host coverage | FAIL coverage | 1,312 cases / 4,250 assertions PASS at 53d2a7f; actual coverage 66.3530% (9,379/14,135 lines). Both reordered threshold and independent Clover check reject the result; artifact preserved |
-| Codecov publication | BLOCKED configuration | Previous full Tests job requires a Codecov token; upload failures remain enforced |
-| npm ci / production audit / frontend build | PASS cloud | Install run; local audit zero vulnerabilities |
-| git diff --check | PASS | Repeat after final edits |
-| Docker image build | PASS cloud | Run 37659887820; registry publication skipped on PR |
-| Verified synthetic demo / hosted URL | NOT STARTED | All repair gates must pass before preview branch |
-| Production operational verification | BLOCKED | Tenancy, approvals, integrated lifecycle, providers, backup/restore and external infrastructure |
+| Composer validation / locked audit | PASS local | Strict metadata; zero advisories, zero filters; cloud repeat blocked |
+| Locked dependency install | BLOCKED current | ba77d7f cloud Install PASS; no new runner started. Windows pcntl unsupported |
+| Architecture boundaries | Corrected source / BLOCKED execution | Explicit core dependencies; 466-package static import/cycle inspection clean; actual suite still required |
+| Finance Integrity | BLOCKED current | ba77d7f PASS: 38 accounting/approval, 56 provider/schema, 191 host/security cases; new suites unexecuted |
+| Module validation / foundation doctor | BLOCKED current | ba77d7f PASS; fresh execution unavailable |
+| Pint | PASS dirty local / BLOCKED full cloud | Changed files formatted; full ba77d7f Pint PASS |
+| PHPStan | BLOCKED current | ba77d7f PASS at unchanged level 5; current changes must be analysed |
+| Clean migrations | BLOCKED current | ba77d7f Install PASS; new Linux repeat unavailable |
+| Full tests | BLOCKED current | Last executed: 1,487 passed, 1 architecture failure / 5,571 assertions; no new count claimed |
+| 100% host coverage | FAIL last measured / BLOCKED new measurement | 10,663/14,274 lines (74.7023%), 3,611 uncovered; threshold/source scope unchanged |
+| Codecov | BLOCKED external configuration | Owner reported access unavailable; upload failure enforcement retained |
+| npm audit / frontend build | BLOCKED current cloud | ba77d7f Install PASS; frontend sources unchanged |
+| git diff --check / PHP syntax | PASS local | All changed PHP inspected and parsed |
+| Docker image build | BLOCKED current | ba77d7f PASS; new BCMath build-stage declaration requires cloud build; no local Docker |
+| Production acceptance / public preview / merge | WITHHELD | Critical boundaries and mandatory gates remain unresolved; PR #17 DRAFT |
 
 Gate counts measure verification evidence, not feature readiness. No production acceptance percentage is inferred from a green build. Local Docker is neither installed nor required.
 
