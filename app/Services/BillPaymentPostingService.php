@@ -39,7 +39,17 @@ class BillPaymentPostingService
 
     public function post(BillPayment $payment): JournalEntry
     {
-        $journal = DB::transaction(function () use ($payment): JournalEntry {
+        return $this->process($payment, review: false);
+    }
+
+    public function submitJournalForApproval(BillPayment $payment): JournalEntry
+    {
+        return $this->process($payment, review: true);
+    }
+
+    private function process(BillPayment $payment, bool $review): JournalEntry
+    {
+        $journal = DB::transaction(function () use ($payment, $review): JournalEntry {
             $snapshot = BillPayment::query()->whereKey($payment->getRawOriginal($payment->getKeyName(), $payment->getKey()))->firstOrFail();
             $bill = Bill::query()->whereKey($snapshot->bill_id)->lockForUpdate()->firstOrFail();
             $source = BillPayment::query()->whereKey($snapshot->getKey())->lockForUpdate()->firstOrFail();
@@ -49,6 +59,9 @@ class BillPaymentPostingService
                 throw new DomainException('Bill payment source changed; reload before posting.');
             }
             if ($source->journal_entry_id !== null) {
+                if ($review) {
+                    throw new DomainException('Bill payment is already posted.');
+                }
                 $entry = $source->journalEntry;
                 if (! $entry instanceof JournalEntry || ! $entry->is_posted || (int) $entry->team_id !== $teamId
                     || $entry->reference_number !== 'bill-payment:'.$source->getKey()) {
@@ -62,6 +75,8 @@ class BillPaymentPostingService
                 throw new DomainException('Bill payment posting date cannot precede the source bill.');
             }
             Vendor::query()->whereKey($bill->vendor_id)->lockForUpdate()->firstOrFail();
+            $journalReview = app(GeneratedJournalReview::class);
+            $draft = $journalReview->lockLatest($source);
             app(ApprovalService::class)->assertApproved($bill);
             $amount = VendorCredit::canonicalAmount($source->getRawOriginal('amount'), positive: true);
             app(ApprovalService::class)->assertApproved($source);
@@ -80,13 +95,15 @@ class BillPaymentPostingService
                 || $payable->account_type !== 'liability' || $payable->normal_balance !== 'credit') {
                 throw new DomainException('Active cash (1000) and accounts payable (2000) controls are required.');
             }
-            $entry = new JournalEntry();
-            $entry->forceFill(['team_id' => $teamId, 'user_id' => $bill->team?->user_id,
-                'entry_date' => $source->payment_date, 'entry_type' => 'general', 'cash_flow_activity' => 'operating',
-                'reference_number' => 'bill-payment:'.$source->getKey(), 'memo' => 'Bill payment '.$source->getKey()])->save();
-            $entry->lines()->create(['account_id' => $payable->getKey(), 'debit_amount' => $amount, 'credit_amount' => '0.00', 'description' => 'Accounts payable']);
-            $entry->lines()->create(['account_id' => $cash->getKey(), 'debit_amount' => '0.00', 'credit_amount' => $amount, 'description' => 'Cash']);
-            $entry->post();
+            $entry = $journalReview->resolve($source, $draft, ['team_id' => $teamId, 'user_id' => $bill->team?->user_id,
+                'entry_date' => $source->payment_date->toDateString(), 'entry_type' => 'general', 'cash_flow_activity' => 'operating',
+                'reference_number' => 'bill-payment:'.$source->getKey(), 'memo' => 'Bill payment '.$source->getKey()], [
+                ['account_id' => $payable->getKey(), 'debit_amount' => $amount, 'credit_amount' => '0.00', 'description' => 'Accounts payable'],
+                ['account_id' => $cash->getKey(), 'debit_amount' => '0.00', 'credit_amount' => $amount, 'description' => 'Cash'],
+            ], $review);
+            if ($review) {
+                return $entry;
+            }
             $source->recordLedgerPosting($entry);
 
             return $entry;

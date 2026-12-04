@@ -52,12 +52,12 @@ class JournalEntryResource extends Resource
 
     public static function canEdit(Model $record): bool
     {
-        return $record instanceof JournalEntry && ! $record->is_posted && PersistedTeamAccess::canWriteRecord($record) && parent::canEdit($record);
+        return $record instanceof JournalEntry && $record->generated_source === null && ! $record->is_posted && PersistedTeamAccess::canWriteRecord($record) && parent::canEdit($record);
     }
 
     public static function canDelete(Model $record): bool
     {
-        return $record instanceof JournalEntry && ! $record->is_posted && PersistedTeamAccess::canWriteRecord($record) && parent::canDelete($record);
+        return $record instanceof JournalEntry && $record->generated_source === null && ! $record->is_posted && PersistedTeamAccess::canWriteRecord($record) && parent::canDelete($record);
     }
 
     private static function displayAmount(string $amount): string
@@ -274,7 +274,7 @@ class JournalEntryResource extends Resource
                 Action::make('submitForApproval')
                     ->label('Submit for approval')
                     ->requiresConfirmation()
-                    ->visible(fn (JournalEntry $record): bool => ! $record->is_posted && PersistedTeamAccess::canWriteRecord($record))
+                    ->visible(fn (JournalEntry $record): bool => $record->generated_source === null && ! $record->is_posted && PersistedTeamAccess::canWriteRecord($record))
                     ->action(function (JournalEntry $record): void {
                         try {
                             $record->submitForApproval();
@@ -287,7 +287,7 @@ class JournalEntryResource extends Resource
                     ->icon('heroicon-o-arrow-up-circle')
                     ->color('success')
                     ->requiresConfirmation()
-                    ->visible(fn (JournalEntry $record): bool => ! $record->is_posted && PersistedTeamAccess::canWriteRecord($record))
+                    ->visible(fn (JournalEntry $record): bool => $record->generated_source === null && ! $record->is_posted && PersistedTeamAccess::canWriteRecord($record))
                     ->action(function ($record): void {
                         try {
                             $record->post();
@@ -307,7 +307,7 @@ class JournalEntryResource extends Resource
                     ->icon('heroicon-o-arrow-down-circle')
                     ->color('warning')
                     ->requiresConfirmation()
-                    ->visible(fn (JournalEntry $record): bool => $record->is_posted && PersistedTeamAccess::canWriteRecord($record))
+                    ->visible(fn (JournalEntry $record): bool => $record->generated_source === null && $record->is_posted && PersistedTeamAccess::canWriteRecord($record))
                     ->action(function ($record): void {
                         try {
                             $record->reverse();
@@ -324,7 +324,7 @@ class JournalEntryResource extends Resource
                         }
                     }),
                 DeleteAction::make()
-                    ->visible(fn ($record): bool => ! $record->is_posted),
+                    ->visible(fn (JournalEntry $record): bool => $record->generated_source === null && ! $record->is_posted),
             ])
             ->defaultSort('entry_date', 'desc');
     }

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Filament\App\Resources\Bills;
 
+use App\Filament\App\Actions\SubmitGeneratedJournal;
 use App\Filament\App\Resources\Bills\Pages\CreateBill;
 use App\Filament\App\Resources\Bills\Pages\EditBill;
 use App\Filament\App\Resources\Bills\Pages\ListBills;
@@ -276,6 +277,7 @@ class BillResource extends Resource
                             Notification::make()->title('Cannot submit bill')->body($exception->getMessage())->danger()->send();
                         }
                     }),
+                SubmitGeneratedJournal::make(),
                 Action::make('postToLedger')->label('Post to ledger')->requiresConfirmation()
                     ->visible(fn (Bill $record): bool => $record->journal_entry_id === null && static::canEdit($record))
                     ->action(function (Bill $record): void {

@@ -10,6 +10,7 @@ use App\Models\ApprovalRequest;
 use App\Models\ApprovalRule;
 use App\Models\ApprovalStep;
 use App\Models\BillPayment;
+use App\Models\JournalEntry;
 use App\Models\Team;
 use App\Models\User;
 use App\Notifications\ApprovalRequestedNotification;
@@ -37,8 +38,11 @@ class ApprovalService
             if (! $source instanceof ApprovableRecord) {
                 throw new ApprovalDeniedException('This document does not support approval.');
             }
-            if ($source instanceof BillPayment && ! $this->paymentWriter($actor, $teamId)) {
-                throw new ApprovalDeniedException('Payment review submission requires a current accounting team role.');
+            if ($source instanceof JournalEntry && $source->generated_source !== null && ! $this->isCurrentGeneratedDraft($source)) {
+                throw new ApprovalDeniedException('Submit a new review from the source document.');
+            }
+            if ($this->requiresAccountingRole($source) && ! $this->paymentWriter($actor, $teamId)) {
+                throw new ApprovalDeniedException('Review submission requires a current accounting team role.');
             }
             $pending = $this->requests($source)->where('status', ApprovalRequest::STATUS_PENDING)->lockForUpdate()->get();
             $rule = $this->currentRule($source, lock: true);
@@ -90,7 +94,10 @@ class ApprovalService
         if (! $source instanceof Model) {
             return false;
         }
-        if ($source instanceof BillPayment && ! $this->paymentWriter($actor, (int) $request->team_id)) {
+        if ($source instanceof JournalEntry && $source->generated_source !== null && ! $this->isCurrentGeneratedDraft($source)) {
+            return false;
+        }
+        if ($this->requiresAccountingRole($source) && ! $this->paymentWriter($actor, (int) $request->team_id)) {
             return false;
         }
         try {
@@ -152,7 +159,7 @@ class ApprovalService
             if ($step->position !== $i + 1 || $step->role !== $roles[$i] || $step->status !== ApprovalStep::STATUS_APPROVED
                 || $step->decided_at === null || ! $reviewer instanceof User || ! $this->independent($request, $source, $reviewer)
                 || ! $this->belongsToTeam($reviewer, (int) $request->team_id)
-                || ($source instanceof BillPayment && ! $this->paymentWriter($reviewer, (int) $request->team_id))
+                || ($this->requiresAccountingRole($source) && ! $this->paymentWriter($reviewer, (int) $request->team_id))
                 || (! $this->hasRole($reviewer, (int) $request->team_id, (string) $step->role)
                     && ! ($step->escalated_at !== null && $rule->fallback_role
                         && $this->hasRole($reviewer, (int) $request->team_id, (string) $rule->fallback_role)))) {
@@ -231,7 +238,21 @@ class ApprovalService
     private function independent(ApprovalRequest $request, Model $source, User $actor): bool
     {
         return (int) $request->requested_by !== (int) $actor->getKey()
-            && (int) $source->getRawOriginal('requested_by') !== (int) $actor->getKey();
+            && (int) $source->getRawOriginal('requested_by') !== (int) $actor->getKey()
+            && (! $source instanceof JournalEntry || $source->generated_source === null
+                || ((int) $source->user_id !== (int) $actor->getKey() && (int) $source->getRawOriginal('generated_originator') !== (int) $actor->getKey()));
+    }
+
+    private function requiresAccountingRole(Model $source): bool
+    {
+        return $source instanceof BillPayment || ($source instanceof JournalEntry && $source->generated_source !== null);
+    }
+
+    private function isCurrentGeneratedDraft(JournalEntry $source): bool
+    {
+        return ! $source->is_posted && ! JournalEntry::query()
+            ->where('generated_source', $source->generated_source)->where('team_id', $source->team_id)
+            ->where('id', '>', $source->getKey())->exists();
     }
 
     private function belongsToTeam(User $actor, int $teamId, bool $selected = false): bool

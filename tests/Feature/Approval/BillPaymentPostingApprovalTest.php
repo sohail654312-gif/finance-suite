@@ -179,6 +179,29 @@ it('retains separate journal approval instead of bypassing a generic journal pol
     ApprovalRule::create(['team_id' => $this->paymentReviewTeam->getKey(), 'approvable_type' => 'JournalEntry', 'min_amount' => '0.00', 'steps' => ['manager'], 'is_active' => true]);
     expect(fn () => app(BillPaymentPostingService::class)->post($payment))->toThrow(ApprovalDeniedException::class);
     expect(JournalEntry::count())->toBe(1)->and($payment->fresh()->journal_entry_id)->toBeNull();
+    $service = app(BillPaymentPostingService::class);
+    $draft = $service->submitJournalForApproval($payment);
+    expect($draft->is_posted)->toBeFalse()->and($payment->fresh()->journal_entry_id)->toBeNull();
+    app(ApprovalService::class)->approve($draft->approvalRequest()->firstOrFail()->steps()->firstOrFail(), $this->paymentReviewChecker);
+    expect($service->post($payment)->getKey())->toBe($draft->getKey())
+        ->and($payment->fresh()->journal_entry_id)->toBe($draft->getKey());
+    Http::assertNothingSent();
+});
+
+it('prepares and posts a separate reviewed journal for an open bill', function (): void {
+    $bill = Bill::factory()->create(['team_id' => $this->paymentReviewTeam->getKey(), 'vendor_id' => $this->paymentReviewBill->vendor_id,
+        'status' => 'open', 'bill_date' => '2026-06-01', 'due_date' => '2027-01-01', 'total_amount' => '0.00']);
+    $expense = Account::where('team_id', $this->paymentReviewTeam->getKey())->where('account_number', 5100)->sole();
+    $bill->items()->create(['account_id' => $expense->getKey(), 'description' => 'Second service', 'quantity' => 1, 'unit_price' => '9.99']);
+    ApprovalRule::create(['team_id' => $this->paymentReviewTeam->getKey(), 'approvable_type' => 'JournalEntry',
+        'min_amount' => '0.00', 'steps' => ['manager'], 'is_active' => true]);
+    Livewire::test(ListBills::class)->callTableAction('submitGeneratedJournal', $bill)->assertHasNoActionErrors();
+    $draft = JournalEntry::where('generated_source', 'Bill:'.$bill->getKey())->sole();
+    expect($bill->fresh()->journal_entry_id)->toBeNull()->and($draft->is_posted)->toBeFalse();
+    app(ApprovalService::class)->approve($draft->approvalRequest()->firstOrFail()->steps()->firstOrFail(), $this->paymentReviewChecker);
+    Livewire::test(ListBills::class)->callTableAction('postToLedger', $bill)->assertHasNoActionErrors();
+    expect($bill->fresh()->journal_entry_id)->toBe($draft->getKey())
+        ->and($expense->fresh()->balance)->toBe('70.01');
 });
 
 it('invalidates payment review after an authorized policy edit through the real screen', function (): void {

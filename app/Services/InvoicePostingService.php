@@ -23,13 +23,26 @@ class InvoicePostingService
 {
     public function post(Invoice $invoice): JournalEntry
     {
-        $entry = DB::transaction(function () use ($invoice): JournalEntry {
+        return $this->process($invoice, review: false);
+    }
+
+    public function submitJournalForApproval(Invoice $invoice): JournalEntry
+    {
+        return $this->process($invoice, review: true);
+    }
+
+    private function process(Invoice $invoice, bool $review): JournalEntry
+    {
+        $entry = DB::transaction(function () use ($invoice, $review): JournalEntry {
             $source = Invoice::query()->whereKey($invoice->getKey())->lockForUpdate()->firstOrFail();
             $teamId = (int) $source->team_id;
             if ($teamId < 1) {
                 throw new RuntimeException('Invoice must belong to a team.');
             }
             if ($source->journal_entry_id !== null) {
+                if ($review) {
+                    throw new RuntimeException('Invoice is already posted.');
+                }
                 $existing = $source->journalEntry;
                 if (! $existing instanceof JournalEntry || (int) $existing->team_id !== $teamId || ! $existing->is_posted) {
                     throw new RuntimeException('Invoice linked to an invalid journal entry.');
@@ -41,6 +54,8 @@ class InvoicePostingService
             if (bccomp($amount, '0', 2) <= 0) {
                 throw new RuntimeException('Invoice amount must be positive.');
             }
+            $journalReview = app(GeneratedJournalReview::class);
+            $draft = $journalReview->lockLatest($source);
             app(ApprovalService::class)->assertApproved($source);
             $receivable = $this->resolveByNumber($teamId, 1100);
             $schedule = RevenueSchedule::query()->where('invoice_id', $source->getKey())->lockForUpdate()->first();
@@ -52,33 +67,28 @@ class InvoicePostingService
                 ? $this->resolveById($teamId, (int) $schedule->deferred_account_id)
                 : $this->resolveByNumber($teamId, 4000);
 
-            $entry = new JournalEntry();
-            // team_id + user_id are NOT fillable and there is no auth() here; set
-            // them explicitly so the entry is team-scoped (never default team 1)
-            // and satisfies the non-nullable user_id FK (team owner).
-            $entry->forceFill([
-                'entry_date' => $source->invoice_date,
+            $entry = $journalReview->resolve($source, $draft, [
+                'entry_date' => $source->invoice_date->toDateString(),
                 'entry_type' => 'general',
                 'reference_number' => (string) $source->getKey(),
                 'memo' => 'Invoice '.$source->invoice_number,
                 'team_id' => $teamId,
                 'user_id' => $source->team?->user_id,
-            ])->save();
-
-            $entry->lines()->create([
+            ], [[
                 'account_id' => $receivable->getKey(),
                 'debit_amount' => $amount,
                 'credit_amount' => 0,
                 'description' => 'Accounts Receivable',
-            ]);
-            $entry->lines()->create([
+            ], [
                 'account_id' => $credit->getKey(),
                 'debit_amount' => 0,
                 'credit_amount' => $amount,
                 'description' => $schedule instanceof RevenueSchedule ? 'Deferred revenue' : 'Sales revenue',
-            ]);
+            ]], $review);
 
-            $entry->post();
+            if ($review) {
+                return $entry;
+            }
 
             $source->forceFill(['journal_entry_id' => $entry->getKey()])->save();
 

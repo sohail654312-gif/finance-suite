@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Filament\App\Resources\Bills\RelationManagers;
 
+use App\Filament\App\Actions\SubmitGeneratedJournal;
 use App\Models\Bill;
 use App\Models\BillPayment;
 use App\Services\BillPaymentPostingService;
@@ -49,6 +50,7 @@ class PaymentsRelationManager extends RelationManager
                         Notification::make()->title('Cannot submit payment')->body($exception->getMessage())->danger()->send();
                     }
                 }),
+            SubmitGeneratedJournal::make(),
             Action::make('postToLedger')->label('Post approved payment')->requiresConfirmation()
                 ->visible(fn (BillPayment $record): bool => $record->journal_entry_id === null && PersistedTeamAccess::canWriteRecord($record))
                 ->action(function (BillPayment $record): void {

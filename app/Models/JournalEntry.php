@@ -7,6 +7,7 @@ namespace App\Models;
 use App\Concerns\Approvable;
 use App\Contracts\ApprovableRecord;
 use App\Services\ApprovalService;
+use App\Services\GeneratedJournalReview;
 use App\Traits\IsTenantModel;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -19,6 +20,7 @@ use Illuminate\Support\Facades\DB;
 /**
  * @property int|null $team_id
  * @property string|null $cash_flow_activity
+ * @property string|null $generated_source
  * @property-read Collection<int, JournalEntryLine> $lines
  */
 class JournalEntry extends Model implements ApprovableRecord
@@ -80,6 +82,15 @@ class JournalEntry extends Model implements ApprovableRecord
      */
     private function assertPostingThroughLifecycle(): void
     {
+        if ($this->exists && $this->isDirty(['generated_source', 'generated_fingerprint', 'generated_originator'])) {
+            throw new \DomainException('Generated journal provenance is immutable.');
+        }
+        if ($this->exists && $this->getRawOriginal('generated_source') !== null && $this->isDirty([
+            'user_id', 'team_id', 'entry_number', 'entry_date', 'entry_type', 'memo', 'reference_number',
+            'cash_flow_activity', 'counterparty_team_id', 'reversal_of_id',
+        ])) {
+            throw new \DomainException('The generated journal header is immutable.');
+        }
         if ($this->postingThroughLifecycle) {
             return;
         }
@@ -91,6 +102,17 @@ class JournalEntry extends Model implements ApprovableRecord
         if ($forgedPosting) {
             throw new \DomainException('Journal posting state can only change through the posting lifecycle.');
         }
+    }
+
+    #[\Override]
+    public function delete()
+    {
+        if ($this->exists && static::query()->whereKey($this->getRawOriginal($this->getKeyName()))
+            ->whereNotNull('generated_source')->exists()) {
+            throw new \DomainException('Generated journals retain their review history.');
+        }
+
+        return parent::delete();
     }
 
     #[\Override]
@@ -222,10 +244,13 @@ class JournalEntry extends Model implements ApprovableRecord
             && bccomp($debits, $credits, 2) === 0;
     }
 
-    public function post(): static
+    public function post(?GeneratedJournalReview $generatedReview = null): static
     {
-        DB::transaction(function (): void {
+        DB::transaction(function () use ($generatedReview): void {
             $entry = static::query()->whereKey($this->getKey())->lockForUpdate()->firstOrFail();
+            if ($entry->generated_source !== null && ! $generatedReview?->authorizesPosting($this)) {
+                throw new \DomainException('Post the generated journal from its source document.');
+            }
             if ($entry->is_posted) {
                 throw new \DomainException('Journal entry is already posted.');
             }

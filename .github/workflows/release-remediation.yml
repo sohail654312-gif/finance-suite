@@ -74,6 +74,8 @@ jobs:
           app/Filament/App/Resources/Invoices/InvoiceResource.php
           app/Filament/App/Resources/JournalEntries/JournalEntryResource.php
           tests/Feature/Approval/NativeApprovalPostingBoundaryTest.php
+          app/Services/GeneratedJournalReview.php app/Filament/App/Actions/SubmitGeneratedJournal.php
+          database/migrations/2026_12_13_000002_bind_generated_journal_reviews.php
           app/Concerns/HasPayableLedgerPosting.php app/Services/BillPostingService.php
           app/Services/BillPaymentPostingService.php app/Services/NativeControlReconciliationService.php
           app/Services/ApprovalSourceLock.php tests/Feature/Approval/BillPaymentPostingApprovalTest.php
@@ -157,6 +159,7 @@ jobs:
         run: >-
           php artisan test --compact --stop-on-failure
           tests/Feature/Approval/BillPaymentPostingApprovalTest.php
+          tests/Feature/Approval/NativeApprovalPostingBoundaryTest.php
           tests/Feature/Approval/ApprovalPolicyManagementBoundaryTest.php tests/Feature/Approval/ApprovalRuleResourceTest.php
           tests/Unit/Rules/ExactDoubleEntryBoundaryTest.php tests/Unit/Rules/DoubleEntryValidatorTest.php
           tests/Unit/DoubleEntryValidatorTest.php tests/Feature/NativeJournalResourceBoundaryTest.php

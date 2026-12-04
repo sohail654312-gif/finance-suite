@@ -119,8 +119,13 @@ final class ApprovalCandidateSnapshot
                 ->map(fn (Model $schedule): array => $this->fields($schedule, ['id', 'team_id', 'total_amount', 'deferred_account_id', 'revenue_account_id', 'start_date', 'periods']))->all();
         }
         if ($source instanceof JournalEntry) {
+            $columns = ['account_id', 'debit_amount', 'credit_amount', 'description'];
+            if ($source->generated_source !== null) {
+                $columns = [...$columns, 'department', 'cost_center'];
+                $snapshot['generated'] = $this->fields($source, ['generated_source', 'generated_fingerprint', 'generated_originator', 'user_id', 'memo']);
+            }
             $snapshot['lines'] = $source->lines()->orderBy('id')->get()
-                ->map(fn (Model $line): array => ['id' => (string) $line->getKey(), 'fields' => $this->fields($line, ['account_id', 'debit_amount', 'credit_amount', 'description'])])->all();
+                ->map(fn (Model $line): array => ['id' => (string) $line->getKey(), 'fields' => $this->fields($line, $columns)])->all();
         }
         if ($source instanceof OutboundPayment) {
             // Recipient details are needed for binding, not for approval-list display.

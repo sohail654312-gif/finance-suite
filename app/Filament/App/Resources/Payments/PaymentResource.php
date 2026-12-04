@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Filament\App\Resources\Payments;
 
+use App\Filament\App\Actions\SubmitGeneratedJournal;
 use App\Filament\App\Resources\Payments\Pages\CreatePayment;
 use App\Filament\App\Resources\Payments\Pages\EditPayment;
 use App\Filament\App\Resources\Payments\Pages\ListPayments;
@@ -71,6 +72,7 @@ class PaymentResource extends Resource
             ])
             ->recordActions([
                 EditAction::make(),
+                SubmitGeneratedJournal::make(),
                 Action::make('postToLedger')
                     ->label('Post to ledger')
                     ->icon('heroicon-o-book-open')

@@ -3,16 +3,19 @@
 declare(strict_types=1);
 
 use App\Exceptions\ApprovalDeniedException;
+use App\Filament\App\Pages\PendingApprovals;
 use App\Filament\App\Resources\Invoices\Pages\ListInvoices;
 use App\Filament\App\Resources\JournalEntries\Pages\ListJournalEntries;
 use App\Models\Account;
 use App\Models\ApprovalRule;
 use App\Models\Invoice;
 use App\Models\JournalEntry;
+use App\Models\Payment;
 use App\Models\Team;
 use App\Models\User;
 use App\Services\ApprovalService;
 use App\Services\InvoicePostingService;
+use App\Services\PaymentPostingService;
 use App\Services\TeamManagementService;
 use App\Services\TenantProvisioningService;
 use Filament\Facades\Filament;
@@ -101,4 +104,43 @@ it('does not bypass a separate generic journal policy for an automatically gener
         'min_amount' => '0.00', 'steps' => ['manager'], 'is_active' => true]);
     expect(fn () => app(InvoicePostingService::class)->post($invoice))->toThrow(ApprovalDeniedException::class);
     expect($invoice->fresh()->journal_entry_id)->toBeNull()->and(JournalEntry::count())->toBe(0);
+
+    Livewire::test(ListInvoices::class)->callTableAction('submitGeneratedJournal', $invoice)->assertHasNoActionErrors();
+    $draft = JournalEntry::query()->sole();
+    expect($draft->generated_source)->toBe('Invoice:'.$invoice->getKey())
+        ->and($draft->is_posted)->toBeFalse()->and($invoice->fresh()->journal_entry_id)->toBeNull();
+    $request = $draft->approvalRequest()->firstOrFail();
+    expect($request->approved_amount)->toBe('100.01');
+    expect(fn () => $draft->post())->toThrow(DomainException::class);
+    expect(fn () => $draft->deleteQuietly())->toThrow(DomainException::class);
+    $this->actingAs($this->nativePostingChecker);
+    Livewire::test(PendingApprovals::class)->callTableAction('approve', $request->steps()->firstOrFail())->assertHasNoActionErrors();
+    $this->actingAs($this->nativePostingOwner->fresh());
+    Livewire::test(ListInvoices::class)->callTableAction('postToLedger', $invoice)->assertHasNoActionErrors();
+    expect($invoice->fresh()->journal_entry_id)->toBe($draft->getKey())->and($draft->fresh()->is_posted)->toBeTrue();
+    expect(app(InvoicePostingService::class)->post($invoice)->getKey())->toBe($draft->getKey());
+});
+
+it('rebuilds a changed receipt and requires fresh independent journal approval', function (): void {
+    $invoice = Invoice::factory()->create(['team_id' => $this->nativePostingTeam->getKey(), 'total_amount' => '100.01']);
+    $payment = Payment::create(['team_id' => $this->nativePostingTeam->getKey(), 'invoice_id' => $invoice->getKey(),
+        'payment_date' => '2026-06-02', 'payment_amount' => '50.01']);
+    app(InvoicePostingService::class)->post($invoice);
+    ApprovalRule::create(['team_id' => $this->nativePostingTeam->getKey(), 'approvable_type' => 'JournalEntry',
+        'min_amount' => '0.00', 'steps' => ['manager'], 'is_active' => true]);
+    $service = app(PaymentPostingService::class);
+    $first = $service->submitJournalForApproval($payment);
+    expect($service->submitJournalForApproval($payment)->getKey())->toBe($first->getKey());
+    $decision = $first->approvalRequest()->firstOrFail()->steps()->firstOrFail();
+    app(ApprovalService::class)->approve($decision, $this->nativePostingChecker);
+    $payment->update(['payment_amount' => '50.02']);
+
+    expect(fn () => $service->post($payment))->toThrow(ApprovalDeniedException::class);
+    expect($first->fresh()->is_posted)->toBeFalse()->and($payment->fresh()->journal_entry_id)->toBeNull();
+    $second = $service->submitJournalForApproval($payment);
+    expect($second->getKey())->not->toBe($first->getKey());
+    app(ApprovalService::class)->approve($second->approvalRequest()->firstOrFail()->steps()->firstOrFail(), $this->nativePostingChecker);
+    expect($service->post($payment)->getKey())->toBe($second->getKey())
+        ->and($first->fresh()->is_posted)->toBeFalse()
+        ->and(Account::where('team_id', $this->nativePostingTeam->getKey())->where('account_number', 1000)->sole()->balance)->toBe('50.02');
 });

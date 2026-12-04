@@ -7,6 +7,7 @@ namespace App\Filament\App\Pages;
 use App\Exceptions\ApprovalDeniedException;
 use App\Models\ApprovalRequest;
 use App\Models\ApprovalStep;
+use App\Models\JournalEntry;
 use App\Models\User;
 use App\Services\ApprovalService;
 use Filament\Actions\Action;
@@ -60,6 +61,7 @@ class PendingApprovals extends Page implements HasTable
                 Action::make('approve')
                     ->color('success')
                     ->requiresConfirmation()
+                    ->modalDescription(fn (ApprovalStep $record): ?string => $this->generatedJournalDetails($record))
                     ->action(function (ApprovalStep $record): void {
                         $user = $this->currentUser();
                         $this->act(fn (ApprovalService $service) => $service->approve($record, $user), 'Step approved');
@@ -108,6 +110,21 @@ class PendingApprovals extends Page implements HasTable
         $user = Auth::user();
 
         return $user;
+    }
+
+    private function generatedJournalDetails(ApprovalStep $step): ?string
+    {
+        $entry = $step->request?->approvable;
+        if (! $entry instanceof JournalEntry || $entry->generated_source === null
+            || ! app(ApprovalService::class)->canAct($step, $this->currentUser())) {
+            return null;
+        }
+
+        $lines = $entry->lines()->with('account')->orderBy('id')->get()
+            ->map(fn ($line): string => sprintf('%s (%s) debit %s, credit %s',
+                $line->account->account_name, $line->account_id, $line->debit_amount, $line->credit_amount));
+
+        return sprintf('%s · %s · %s. %s', $entry->generated_source, $entry->entry_date->toDateString(), $entry->memo, $lines->implode(' | '));
     }
 
     private function act(\Closure $action, string $successMessage): void

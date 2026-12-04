@@ -23,7 +23,17 @@ class PaymentPostingService
 {
     public function post(Payment $payment): JournalEntry
     {
-        $entry = DB::transaction(function () use ($payment): JournalEntry {
+        return $this->process($payment, review: false);
+    }
+
+    public function submitJournalForApproval(Payment $payment): JournalEntry
+    {
+        return $this->process($payment, review: true);
+    }
+
+    private function process(Payment $payment, bool $review): JournalEntry
+    {
+        $entry = DB::transaction(function () use ($payment, $review): JournalEntry {
             $source = Payment::query()->whereKey($payment->getKey())->lockForUpdate()->firstOrFail();
             $teamId = (int) $source->team_id;
             if ($teamId < 1) {
@@ -34,6 +44,9 @@ class PaymentPostingService
                 throw new RuntimeException('Payment invoice must belong to the same team.');
             }
             if ($source->journal_entry_id !== null) {
+                if ($review) {
+                    throw new RuntimeException('Payment is already posted.');
+                }
                 $existing = $source->journalEntry;
                 if (! $existing instanceof JournalEntry || (int) $existing->team_id !== $teamId || ! $existing->is_posted) {
                     throw new RuntimeException('Payment linked to an invalid journal entry.');
@@ -48,31 +61,30 @@ class PaymentPostingService
             $cash = $this->resolveByNumber($teamId, 1000);
             $receivable = $this->resolveByNumber($teamId, 1100);
 
-            $entry = new JournalEntry();
-            $entry->forceFill([
-                'entry_date' => $source->payment_date,
+            $journalReview = app(GeneratedJournalReview::class);
+            $entry = $journalReview->resolve($source, $journalReview->lockLatest($source), [
+                'entry_date' => $source->payment_date->toDateString(),
                 'entry_type' => 'general',
                 'cash_flow_activity' => 'operating',
                 'reference_number' => (string) $source->getKey(),
                 'memo' => 'Payment '.$source->getKey(),
                 'team_id' => $teamId,
                 'user_id' => $source->team?->user_id,
-            ])->save();
-
-            $entry->lines()->create([
+            ], [[
                 'account_id' => $cash->getKey(),
                 'debit_amount' => $amount,
                 'credit_amount' => 0,
                 'description' => 'Cash',
-            ]);
-            $entry->lines()->create([
+            ], [
                 'account_id' => $receivable->getKey(),
                 'debit_amount' => 0,
                 'credit_amount' => $amount,
                 'description' => 'Accounts Receivable',
-            ]);
+            ]], $review);
 
-            $entry->post();
+            if ($review) {
+                return $entry;
+            }
 
             $source->forceFill(['journal_entry_id' => $entry->getKey()])->save();
             $invoice->recomputePaymentStatus();

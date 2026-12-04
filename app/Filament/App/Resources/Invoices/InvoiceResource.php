@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Filament\App\Resources\Invoices;
 
 use App\Exceptions\ApprovalDeniedException;
+use App\Filament\App\Actions\SubmitGeneratedJournal;
 use App\Filament\App\Resources\Invoices\Pages\CreateInvoice;
 use App\Filament\App\Resources\Invoices\Pages\EditInvoice;
 use App\Filament\App\Resources\Invoices\Pages\ListInvoices;
@@ -156,6 +157,7 @@ class InvoiceResource extends Resource
                         fn (): int => print ($record->generatePDF()),
                         "invoice_{$record->invoice_number}.pdf"
                     )),
+                SubmitGeneratedJournal::make(),
                 Action::make('postToLedger')
                     ->label('Post to ledger')
                     ->icon('heroicon-o-book-open')

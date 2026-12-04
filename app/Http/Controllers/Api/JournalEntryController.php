@@ -111,6 +111,7 @@ class JournalEntryController extends Controller
     {
         abort_unless(PersistedTeamAccess::canWriteRecord($journalEntry), 403);
         abort_if($journalEntry->is_posted, 422, 'Posted entries cannot be deleted; reverse them instead.');
+        abort_if($journalEntry->generated_source !== null, 422, 'Generated journals retain their review history.');
 
         $journalEntry->delete();
 

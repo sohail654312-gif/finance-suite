@@ -17,7 +17,17 @@ class BillPostingService
 {
     public function post(Bill $bill): JournalEntry
     {
-        $journal = DB::transaction(function () use ($bill): JournalEntry {
+        return $this->process($bill, review: false);
+    }
+
+    public function submitJournalForApproval(Bill $bill): JournalEntry
+    {
+        return $this->process($bill, review: true);
+    }
+
+    private function process(Bill $bill, bool $review): JournalEntry
+    {
+        $journal = DB::transaction(function () use ($bill, $review): JournalEntry {
             $source = Bill::query()->whereKey($bill->getRawOriginal($bill->getKeyName(), $bill->getKey()))->lockForUpdate()->firstOrFail();
             $teamId = (int) $source->team_id;
             abort_unless($teamId > 0 && PersistedTeamAccess::selectedTeamId(write: true) === $teamId, 403);
@@ -26,6 +36,9 @@ class BillPostingService
                 throw new DomainException('Bill vendor must belong to the posting team.');
             }
             if ($source->journal_entry_id !== null) {
+                if ($review) {
+                    throw new DomainException('Bill is already posted.');
+                }
                 $entry = $source->journalEntry;
                 if (! $entry instanceof JournalEntry || ! $entry->is_posted || (int) $entry->team_id !== $teamId
                     || $entry->reference_number !== 'bill:'.$source->getKey()) {
@@ -77,20 +90,20 @@ class BillPostingService
                 || bccomp($sum, VendorCredit::canonicalAmount($source->getRawOriginal('subtotal_amount')), 2) !== 0) {
                 throw new DomainException('Bill totals must agree exactly with its persisted lines.');
             }
+            $journalReview = app(GeneratedJournalReview::class);
+            $draft = $journalReview->lockLatest($source);
             app(ApprovalService::class)->assertApproved($source);
             $payable = Account::query()->where('team_id', $teamId)->where('account_number', 2000)->first();
             if ($payable === null || ! $payable->is_active || $payable->account_type !== 'liability' || $payable->normal_balance !== 'credit') {
                 throw new DomainException('An active accounts payable control account (2000) is required.');
             }
-            $entry = new JournalEntry();
-            $entry->forceFill(['team_id' => $teamId, 'user_id' => $source->team?->user_id,
-                'entry_date' => $source->bill_date, 'entry_type' => 'general',
-                'reference_number' => 'bill:'.$source->getKey(), 'memo' => 'Bill '.$source->bill_number])->save();
-            foreach ($debits as $debit) {
-                $entry->lines()->create($debit);
+            $debits[] = ['account_id' => $payable->getKey(), 'debit_amount' => '0.00', 'credit_amount' => $total, 'description' => 'Accounts payable'];
+            $entry = $journalReview->resolve($source, $draft, ['team_id' => $teamId, 'user_id' => $source->team?->user_id,
+                'entry_date' => $source->bill_date->toDateString(), 'entry_type' => 'general',
+                'reference_number' => 'bill:'.$source->getKey(), 'memo' => 'Bill '.$source->bill_number], $debits, $review);
+            if ($review) {
+                return $entry;
             }
-            $entry->lines()->create(['account_id' => $payable->getKey(), 'debit_amount' => '0.00', 'credit_amount' => $total, 'description' => 'Accounts payable']);
-            $entry->post();
             $source->recordLedgerPosting($entry);
 
             return $entry;
