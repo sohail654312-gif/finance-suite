@@ -1,5 +1,14 @@
 # Synthetic financial lifecycle evidence
 
+## Verified generated journal review (2026-12-04)
+
+Invoices, bills, customer receipts and supplier payments can submit their generated journal for independent review. Drafts retain source and preparer evidence. Review exposes the persisted debit and credit lines. A changed posting plan requires a new review. The source workflow posts and links the approved draft atomically.
+
+Source a8a7452c run 47281963444: 2502 tests / 11307 assertions, zero failures/errors/skips; 25 PostgreSQL cases / 399 assertions; 24 exact restored tables; static analysis, formatting, audits and builds pass. Mandatory coverage 14760/16378 (90.1209%), 1618 uncovered. Digest-verified artifact 15818820544.
+
+Generic review for reversals and other generated entries remains open. Historical recorder evidence, database enforcement, taxed/credited postings and complete 18-gate and 32-stage acceptance remain open.
+
+
 ## Verified supplier-payment review — 4 December 2026
 
 Exact 1b8afbee run 47162866963: 2500 host tests / 11261 assertions, zero failures/errors/skips; focused stages 122 cases / 584 assertions and 863 cases / 4147 assertions (41 overlapping cases; 944 unique cases / 4529 assertions); 25 PostgreSQL cases / 397 assertions; 24 exact restored tables. PHPStan, full/targeted Pint, audits, builds and manifest checks pass. Coverage 14626/16230 (90.1170671596%); required 100%. Digest-verified artifact 15757487325. No whole-project acceptance.

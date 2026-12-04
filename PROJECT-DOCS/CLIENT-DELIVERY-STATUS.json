@@ -1,42 +1,39 @@
 {
   "updated": "2026-12-04",
   "scope": "Finance Suite only; no CIGO, Business OS, MVP or X repository changes",
-  "last_verified_source": "1b8afbee1cdc0f745f557c2ac0a88713b7340cf8",
-  "last_full_run": "https://github.com/sohail654312-gif/finance-suite/actions/runs/47162866963",
+  "last_verified_source": "a8a7452c11124b40aae32c41383af0f18503d91d",
+  "last_full_run": "https://github.com/sohail654312-gif/finance-suite/actions/runs/47281963444",
   "baseline": {
-    "host_passed": 2500,
-    "assertions": 11261,
+    "host_passed": 2502,
+    "assertions": 11307,
     "failures": 0,
     "errors": 0,
     "skipped": 0,
-    "host_covered": 14626,
-    "host_executable": 16230,
-    "host_uncovered": 1604,
-    "host_coverage_percent": 90.11706715958103,
+    "host_covered": 14760,
+    "host_executable": 16378,
+    "host_uncovered": 1618,
+    "host_coverage_percent": 90.12089388203688,
     "required_host_coverage_percent": 100,
-    "focused_passed": 944,
-    "focused_assertions": 4529,
-    "focused_executions": 985,
-    "focused_executed_assertions": 4731,
-    "focused_duplicate_cases": 41,
+    "focused_executions": 998,
+    "focused_executed_assertions": 4872,
     "focused_segments": [
       {
-        "tests": 122,
-        "assertions": 584
+        "tests": 133,
+        "assertions": 678
       },
       {
-        "tests": 863,
-        "assertions": 4147
+        "tests": 865,
+        "assertions": 4194
       }
     ],
-    "focused_counting_note": "The broad Approval directory reruns 40 new cases and the existing ApprovalRuleResourceTest already included in preflight (41 cases / 202 assertions). Raw totals 985 / 4731; deduplicated totals 944 / 4529. Focused cases are also included in the full host suite.",
+    "focused_counting_note": "These stage totals overlap. They are already represented in the full suite and must not be counted as additional unique tests.",
     "postgres_passed": 25,
-    "postgres_assertions": 397,
+    "postgres_assertions": 399,
     "restored_tables": 24,
-    "artifact_id": 15757487325,
-    "archive_sha256": "4848b8e1d1ce77cb99798f74cbf7064404a43078b12422b433014d28b3d296e9",
-    "report_prefix": "finance-suite-1b8",
-    "raw_reports": "Digest-verified source-specific JUnit, Clover, gap summary, complete job logs and PostgreSQL restore evidence are preserved as finance-suite-1b8-* in task outputs."
+    "artifact_id": 15818820544,
+    "archive_sha256": "65a263d7780476eac97e4e778f4df5d118f7ba4b975f6a4ebf3fdbe4298c7d30",
+    "report_prefix": "finance-suite-a8a7452",
+    "raw_reports": "finance-suite-a8a7452-* output files contain exact-source coverage, test logs and restore evidence."
   },
   "canonical_acceptance": [
     "PROJECT-DOCS/FINANCE-SUITE-V1-ACCEPTANCE.md",
@@ -154,10 +151,10 @@
       "id": "P0-HOST-COVERAGE",
       "requirement": "Existing 100% host gate",
       "status": "IN_PROGRESS",
-      "existing": "1604 uncovered executable lines in 16230 host lines at 1b8afbee; mandatory 100% remains unchanged",
+      "existing": "1618 uncovered executable lines of 16378 at a8a7452c with the mandatory 100% gate",
       "remaining": "Meaningful behavioral coverage; no exclusions or lowered threshold",
       "changed_files": [],
-      "evidence": "Digest-verified Clover artifact 15757487325: 14626/16230 = 90.1170671596%. Absolute gap changed by 8 lines. No new source exclusions or lowered threshold.",
+      "evidence": "Artifact 15818820544 verified at 90.1208938820%. The absolute uncovered gap changed by 14 lines.",
       "security_classification": "mandatory release gate",
       "external_dependency": null,
       "owner_action": null
@@ -167,7 +164,7 @@
       "requirement": "Canonical 18 accounting gates and complete 32-stage lifecycle",
       "status": "IN_PROGRESS",
       "existing": "Synthetic ledger and selected native operations verified; complete controls not accepted",
-      "remaining": "Complete native taxed/credited postings, historical payment-recorder evidence, generated-journal review, direct SQL controls, inventory, tax/revaluation, historical cash classification, consolidated arithmetic/elimination, parallel ledgers, year-end and the complete 32-stage lifecycle.",
+      "remaining": "Complete native taxed/credited postings, historical payment-recorder evidence, review of reversals and other journal producers, direct SQL controls, inventory, tax/revaluation, historical cash classification, consolidated arithmetic/elimination, parallel ledgers, year-end and the complete 32-stage lifecycle.",
       "changed_files": [],
       "evidence": "Canonical acceptance documents",
       "security_classification": "mandatory release gate",
@@ -270,7 +267,7 @@
       "existing": "Native host approval decisions were not bound to persisted financial facts and did not gate invoice/manual-journal posting.",
       "implemented": "Authenticated persisted submission identity; exact threshold matching; immutable candidate/policy snapshots; current scoped reviewer authority and maker/checker checks; transactional decisions; invoice/manual journal posting guards; real table submission actions; native approval race tests and 23-table restore scope.",
       "evidence": "Exact 2aaca6b2 run 46820863201: 2366 full host tests / 10501 assertions, zero failures/errors/skips; 762 focused / 3619 assertions; 16 PostgreSQL cases / 266 assertions and 23 exact restored tables. PHPStan, full/targeted Pint, audits and builds pass. Raw artifact 15577721096 ZIP digest verified. Mandatory 100% host coverage FAILS at 14011/15600; no commercial acceptance.",
-      "remaining": "Known-recorder native supplier-payment posting now has independent review. Historical unknown-recorder evidence, direct SQL mutation, generated-journal review under a generic journal policy and complete audit/approval acceptance remain open.",
+      "remaining": "Known-recorder native supplier-payment posting now has independent review. Historical unknown-recorder evidence, direct SQL mutation, review of reversals and other journal producers and complete audit/approval acceptance remain open.",
       "verified_source": "2aaca6b212f1f98aa2a2f87cfa5fb9c0b3ac6628",
       "verified_scope": "Persisted native submission/decision snapshots, current scoped reviewers, quiet evidence protection, invoice/manual-journal posting checks, actual submission actions, queued recipient scoping and two real terminal-decision races. Canonical approval gate 7 remains PARTIAL."
     },
@@ -283,7 +280,7 @@
       "verified_source": "f16424844b3bd7f6d41eb3bde73ec25d54747f9f",
       "evidence": "Exact source f16424844b3bd7f6d41eb3bde73ec25d54747f9f, run 46859381722: 2399 host tests / 10720 assertions, zero failures/errors/skips; 812 focused / 3915 assertions; 19 PostgreSQL / 312 assertions, including three native payable races; 24 exact checked restored tables. PHPStan, full/targeted formatting, audits, frontend and container pass. Coverage fails at 14293/15912 = 89.8252890900%; required 100%; 1619 lines uncovered. Artifact 15594804597 ZIP digest verified.",
       "verified_scope": "Untaxed native host documents and posted-only source/date reporting; bounded portions of the lifecycle, with no external money transfer.",
-      "remaining": "Mandatory 100% coverage; taxed/credited source postings and controlled correction; historical payment-recorder evidence and generated-journal review; direct SQL source/history protection; historical/foreign cash classification; parallel-ledger unification and the complete 18-gate/32-stage acceptance.",
+      "remaining": "Mandatory 100% coverage; taxed/credited source postings and controlled correction; historical payment-recorder evidence and review of reversals and other journal producers; direct SQL source/history protection; historical/foreign cash classification; parallel-ledger unification and the complete 18-gate/32-stage acceptance.",
       "changed_files": [
         "app/Services/BillPostingService.php",
         "app/Services/BillPaymentPostingService.php",
@@ -422,7 +419,7 @@
       "status": "VERIFIED",
       "verified_scope": "Bounded native posting of already-made supplier payments; no external money movement or commercial acceptance",
       "existing": "Authenticated recorder and bill-derived team; exact payment/bill/policy snapshots; independent current accounting reviewers; revoked-role and changed-source rejection; consistent approval summaries; immutable recorder and posted approval metadata; retained review history; real policy setup and record/review/post screens; duplicate approval, approval/edit and duplicate posting PostgreSQL races.",
-      "remaining": "Historical payments with unknown recorders still fail closed under a payment policy and need an evidence-backed legacy review workflow. Generic generated-journal review, provider acknowledgements, direct SQL/history controls and complete AP/lifecycle acceptance remain open.",
+      "remaining": "Historical payments with unknown recorders still fail closed under a payment policy and need an evidence-backed legacy review workflow. review of reversals and other journal producers, provider acknowledgements, direct SQL/history controls and complete AP/lifecycle acceptance remain open.",
       "changed_files": [
         "app/Models/BillPayment.php",
         "app/Concerns/Approvable.php",
@@ -460,18 +457,56 @@
       "security_classification": "Approval configuration authority and history retention",
       "external_dependency": null,
       "owner_action": null
+    },
+    {
+      "id": "P0-GENERATED-JOURNAL-APPROVAL",
+      "requirement": "Independent review before posting a native generated journal subject to a journal policy",
+      "status": "VERIFIED",
+      "verified_scope": "Native invoice, bill, customer receipt and supplier-payment posting. Scope excludes reversals and other producers.",
+      "existing": "Invoices, bills, customer receipts and supplier payments can submit their generated journal for independent review. Drafts retain source and preparer evidence. Review exposes the persisted debit and credit lines. A changed posting plan requires a new review. The source workflow posts and links the approved draft atomically.",
+      "remaining": "Generic review for reversals and other generated entries remains open. Historical recorder evidence, database enforcement, taxed/credited postings and complete 18-gate and 32-stage acceptance remain open.",
+      "evidence": "Source a8a7452c run 47281963444: 2502 tests / 11307 assertions, zero failures/errors/skips; 25 PostgreSQL cases / 399 assertions; 24 exact restored tables; static analysis, formatting, audits and builds pass. Mandatory coverage 14760/16378 (90.1209%), 1618 uncovered. Digest-verified artifact 15818820544.",
+      "verified_source": "a8a7452c11124b40aae32c41383af0f18503d91d",
+      "changed_files": [
+        ".github/workflows/release-remediation.yml",
+        ".github/workflows/release-security-proposal.yml",
+        "app/Filament/App/Actions/SubmitGeneratedJournal.php",
+        "app/Filament/App/Pages/PendingApprovals.php",
+        "app/Filament/App/Resources/Bills/BillResource.php",
+        "app/Filament/App/Resources/Bills/RelationManagers/PaymentsRelationManager.php",
+        "app/Filament/App/Resources/Invoices/InvoiceResource.php",
+        "app/Filament/App/Resources/JournalEntries/JournalEntryResource.php",
+        "app/Filament/App/Resources/Payments/PaymentResource.php",
+        "app/Http/Controllers/Api/JournalEntryController.php",
+        "app/Models/JournalEntry.php",
+        "app/Services/ApprovalCandidateSnapshot.php",
+        "app/Services/ApprovalService.php",
+        "app/Services/BillPaymentPostingService.php",
+        "app/Services/BillPostingService.php",
+        "app/Services/GeneratedJournalReview.php",
+        "app/Services/InvoicePostingService.php",
+        "app/Services/PaymentPostingService.php",
+        "composer.lock",
+        "database/migrations/2026_12_13_000002_bind_generated_journal_reviews.php",
+        "tests/Feature/Approval/BillPaymentPostingApprovalTest.php",
+        "tests/Feature/Approval/NativeApprovalPostingBoundaryTest.php",
+        "tests/Postgres/BillPaymentApprovalConcurrencyTest.php"
+      ],
+      "security_classification": "financial authorization and ledger provenance",
+      "external_dependency": null,
+      "owner_action": null
     }
   ],
   "execution_note": "Finance Suite only; existing application and approval infrastructure extended in place. No paid resources, protected merge, release, live bank payment or production deployment. Test coverage is not a project-completion percentage.",
   "current_security_audit": {
-    "source": "f16424844b3bd7f6d41eb3bde73ec25d54747f9f",
-    "run": 46859381722,
+    "source": "a8a7452c11124b40aae32c41383af0f18503d91d",
+    "run": 47281963444,
     "locked_advisories": 0,
     "abandoned_packages": 0,
     "root_constraints_unchanged": true,
-    "lock_sha256": "6739efef678e440858e8e74ad54ba2a11ba0a012a22516584373e886f0836afe",
+    "lock_sha256": "f3bc8ea6f6cbafcd711e770b5f06e8e1a947038a81a254aa2f3a19cf34b0dddc",
     "result": "PASS",
-    "scope": "Fresh exact-lock audits and full compatibility checks; not complete application security acceptance."
+    "scope": "Exact lock and source verification"
   },
   "interim_verification": {
     "source": "2aaca6b212f1f98aa2a2f87cfa5fb9c0b3ac6628",
@@ -489,6 +524,79 @@
     "release_accepted": false
   },
   "security_proposal": {
+    "source": "c0461802d197346693bd9147daff5cb58060be0a",
+    "run": 47281635051,
+    "artifact_id": 15815243069,
+    "archive_sha256": "e81448f0b8529477e2928de104b0d1310edfc5416227637ea434a55fdcf7ac33",
+    "lock_sha256": "f3bc8ea6f6cbafcd711e770b5f06e8e1a947038a81a254aa2f3a19cf34b0dddc",
+    "root_constraints_unchanged": true,
+    "changed": [
+      {
+        "name": "laravel/framework",
+        "from": "v13.43.0",
+        "to": "v13.45.0"
+      }
+    ],
+    "advisories": 0,
+    "abandoned": 0,
+    "compatibility": "PASS at a8a7452c11124b40aae32c41383af0f18503d91d"
+  },
+  "combined_candidate": {
+    "source": "a8a7452c11124b40aae32c41383af0f18503d91d",
+    "run": 47281963444,
+    "status": "COMPLETED",
+    "full_tests": "PASS",
+    "host_coverage_gate": "FAIL",
+    "phpstan": "PASS",
+    "full_formatting": "PASS",
+    "dependency_audit": "PASS",
+    "frontend": "PASS",
+    "container": "PASS",
+    "postgres_passed": 25,
+    "postgres_assertions": 399,
+    "restored_tables": 24,
+    "conclusion": "failure",
+    "release_accepted": false
+  },
+  "previous_verified_source": "1b8afbee1cdc0f745f557c2ac0a88713b7340cf8",
+  "previous_full_baseline": {
+    "source": "1b8afbee1cdc0f745f557c2ac0a88713b7340cf8",
+    "run": "https://github.com/sohail654312-gif/finance-suite/actions/runs/47162866963",
+    "host_passed": 2500,
+    "assertions": 11261,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0,
+    "host_covered": 14626,
+    "host_executable": 16230,
+    "host_uncovered": 1604,
+    "host_coverage_percent": 90.11706715958103,
+    "required_host_coverage_percent": 100,
+    "focused_passed": 944,
+    "focused_assertions": 4529,
+    "focused_executions": 985,
+    "focused_executed_assertions": 4731,
+    "focused_duplicate_cases": 41,
+    "focused_segments": [
+      {
+        "tests": 122,
+        "assertions": 584
+      },
+      {
+        "tests": 863,
+        "assertions": 4147
+      }
+    ],
+    "focused_counting_note": "The broad Approval directory reruns 40 new cases and the existing ApprovalRuleResourceTest already included in preflight (41 cases / 202 assertions). Raw totals 985 / 4731; deduplicated totals 944 / 4529. Focused cases are also included in the full host suite.",
+    "postgres_passed": 25,
+    "postgres_assertions": 397,
+    "restored_tables": 24,
+    "artifact_id": 15757487325,
+    "archive_sha256": "4848b8e1d1ce77cb99798f74cbf7064404a43078b12422b433014d28b3d296e9",
+    "report_prefix": "finance-suite-1b8",
+    "raw_reports": "Digest-verified source-specific JUnit, Clover, gap summary, complete job logs and PostgreSQL restore evidence are preserved as finance-suite-1b8-* in task outputs."
+  },
+  "previous_security_proposal": {
     "source": "304a87068dfcfbe80894e95074c495421e06b521",
     "run": 47059154225,
     "artifact_id": 15697106738,
@@ -505,73 +613,5 @@
     "advisories": 0,
     "abandoned": 0,
     "compatibility": "PASS at 1b8afbee1cdc0f745f557c2ac0a88713b7340cf8; no dependency changes in this increment"
-  },
-  "combined_candidate": {
-    "source": "1b8afbee1cdc0f745f557c2ac0a88713b7340cf8",
-    "run": 47162866963,
-    "status": "COMPLETED",
-    "full_tests": "PASS",
-    "host_coverage_gate": "FAIL",
-    "phpstan": "PASS",
-    "full_formatting": "PASS",
-    "dependency_audit": "PASS",
-    "frontend": "PASS",
-    "container": "PASS",
-    "focused_passed": 944,
-    "focused_assertions": 4529,
-    "focused_executions": 985,
-    "focused_executed_assertions": 4731,
-    "focused_duplicate_cases": 41,
-    "postgres_passed": 25,
-    "postgres_assertions": 397,
-    "restored_tables": 24,
-    "conclusion": "failure",
-    "release_accepted": false,
-    "reason": "Native supplier-payment review verified as a bounded increment. Mandatory coverage and complete accounting/lifecycle acceptance remain unfulfilled."
-  },
-  "previous_verified_source": "735746659d2c3ad7179328f3814288150eaaeacb",
-  "previous_full_baseline": {
-    "source": "735746659d2c3ad7179328f3814288150eaaeacb",
-    "run": "https://github.com/sohail654312-gif/finance-suite/actions/runs/47064668204",
-    "host_passed": 2460,
-    "assertions": 11066,
-    "failures": 0,
-    "errors": 0,
-    "skipped": 0,
-    "host_covered": 14492,
-    "host_executable": 16088,
-    "host_uncovered": 1596,
-    "host_coverage_percent": 90.0795624067628,
-    "required_host_coverage_percent": 100,
-    "focused_passed": 904,
-    "focused_assertions": 4335,
-    "focused_segments": [
-      {
-        "tests": 81,
-        "assertions": 382
-      },
-      {
-        "tests": 823,
-        "assertions": 3953
-      }
-    ],
-    "postgres_passed": 22,
-    "postgres_assertions": 351,
-    "restored_tables": 24,
-    "artifact_id": 15700898884,
-    "archive_sha256": "d62e2c90f5a9c565fc8a54ca9835666f8677a2e0c2e32cdd276f122a2f41fad2",
-    "report_prefix": "finance-suite-735",
-    "raw_reports": "Digest-verified source-specific JUnit, Clover, gap summary and complete job logs are preserved as finance-suite-735-* in task outputs."
-  },
-  "previous_security_proposal": {
-    "source": "8456a738b6c3a7484ee88dccb5ca9aaae1bbb863",
-    "run": 46815582260,
-    "artifact_id": 15572457363,
-    "archive_sha256": "001caf4990374fab8ed5d7dd171ba363661b9b9f976601d1606dbedda8854fc0",
-    "lock_sha256": "6739efef678e440858e8e74ad54ba2a11ba0a012a22516584373e886f0836afe",
-    "advisories": 0,
-    "abandoned": 0,
-    "root_constraints_unchanged": true,
-    "compatibility": "PASS at f16424844b3bd7f6d41eb3bde73ec25d54747f9f"
   }
 }

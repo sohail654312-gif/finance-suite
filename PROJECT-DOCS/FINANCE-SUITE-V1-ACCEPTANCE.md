@@ -1,5 +1,14 @@
 # Finance Suite V1 acceptance
 
+## Verified generated journal review (2026-12-04)
+
+Invoices, bills, customer receipts and supplier payments can submit their generated journal for independent review. Drafts retain source and preparer evidence. Review exposes the persisted debit and credit lines. A changed posting plan requires a new review. The source workflow posts and links the approved draft atomically.
+
+Source a8a7452c run 47281963444: 2502 tests / 11307 assertions, zero failures/errors/skips; 25 PostgreSQL cases / 399 assertions; 24 exact restored tables; static analysis, formatting, audits and builds pass. Mandatory coverage 14760/16378 (90.1209%), 1618 uncovered. Digest-verified artifact 15818820544.
+
+Generic review for reversals and other generated entries remains open. Historical recorder evidence, database enforcement, taxed/credited postings and complete 18-gate and 32-stage acceptance remain open.
+
+
 ## Verified supplier-payment review — 4 December 2026
 
 Exact 1b8afbee run 47162866963: 2500 host tests / 11261 assertions, zero failures/errors/skips; focused stages 122 cases / 584 assertions and 863 cases / 4147 assertions (41 overlapping cases; 944 unique cases / 4529 assertions); 25 PostgreSQL cases / 397 assertions; 24 exact restored tables. PHPStan, full/targeted Pint, audits, builds and manifest checks pass. Coverage 14626/16230 (90.1170671596%); required 100%. Digest-verified artifact 15757487325. No whole-project acceptance.
@@ -30,7 +39,7 @@ Laravel is patched from 13.40.0 to 13.43.0 for CVE-2026-142611 / GHSA-cq3g-fj94-
 | 4. Controlled correction/reversal | Modular opposite entries; candidate fixes book/provenance/reports; legacy reversal unsafe |
 | 5. Closed-period protection | Candidate configured-period regressions PASS; default missing-calendar rejection and production setup rejection PASS. Disabled module, other ledgers and production database concurrency remain unproven. |
 | 6. Authorized reopening/evidence | Reasons/events exist; authenticated approval and durable evidence incomplete |
-| 7. Approval bypass prevention | PARTIAL: source-bound invoice/manual-journal and native supplier-payment review verified at 1b8afbee; independent current reviewers and source-change rejection exercised under PostgreSQL contention. Historical recorder evidence, generated-journal review, direct SQL and complete audit acceptance remain open. |
+| 7. Approval bypass prevention | PARTIAL: native invoice, bill, receipt and supplier-payment posting can use source-bound generated journal review at a8a7452c. Reversal review, historical recorder evidence, direct SQL and complete audit acceptance remain open. |
 | 8. Account hierarchy | SaveAccount guards cycles/parents; direct/concurrent bypass not proved |
 | 9. GL/source reconciliation | PARTIAL: native invoice/receipt/bill/payment sources reconcile to host posted journals at f1642484. Parallel ledgers, credit postings, corrections and complete lifecycle reconciliation remain open. |
 | 10. Balanced trial balance | PARTIAL: native source fixture yields exact 1,260.40 per side; dated journal queries ignore the current balance cache. Complete currency/consolidation acceptance remains open. |
