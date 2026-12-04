@@ -138,17 +138,42 @@ it('requires fresh approval when the policy or reversal date changes', function 
         ->and($this->original->reversal()->sole()->getKey())->toBe($next->getKey());
 });
 
-it('keeps rejected reversals unposted and preserves the decision when resubmitted', function (): void {
+it('blocks posting after rejection and requires a new decision before posting the resubmitted reversal', function (): void {
     adjustingReversalRule($this->team);
     $draft = $this->original->submitReversalForApproval();
     $rejected = $draft->approvalRequest()->sole();
-    app(ApprovalService::class)->reject($rejected->steps()->sole(), $this->reviewer, 'Check source period');
+    $rejectedStep = $rejected->steps()->sole();
+    $this->actingAs($this->reviewer);
+    Livewire::test(PendingApprovals::class)
+        ->callTableAction('reject', $rejectedStep, data: ['reason' => 'Check source period'])
+        ->assertHasNoActionErrors();
+
+    $this->actingAs($this->preparer);
+    Livewire::test(ListJournalEntries::class)
+        ->callTableAction('reverse', $this->original)
+        ->assertNotified('Error reversing journal entry');
+    expect($rejected->fresh()->status)->toBe('rejected')
+        ->and($draft->fresh()->approval_status)->toBe('rejected')
+        ->and($this->original->reversal()->exists())->toBeFalse();
+
+    expect($this->original->submitReversalForApproval()->getKey())->toBe($draft->getKey());
+    $pending = $draft->approvalRequest()->sole();
+    expect($pending->getKey())->not->toBe($rejected->getKey())
+        ->and($pending->status)->toBe('pending');
     expect(fn () => $this->original->reverse())->toThrow(ApprovalDeniedException::class);
-    expect($this->original->reversal()->exists())->toBeFalse()
-        ->and($this->original->submitReversalForApproval()->getKey())->toBe($draft->getKey())
+    expect($draft->fresh()->is_posted)->toBeFalse()
+        ->and($this->original->reversal()->exists())->toBeFalse()
+        ->and($this->debit->fresh()->balance)->toBe('10.01')
+        ->and($this->credit->fresh()->balance)->toBe('10.01');
+
+    app(ApprovalService::class)->approve($pending->steps()->sole(), $this->reviewer);
+    $this->original->reverse();
+    expect($this->original->reversal()->sole()->getKey())->toBe($draft->getKey())
+        ->and($this->debit->fresh()->balance)->toBe('0.00')
+        ->and($this->credit->fresh()->balance)->toBe('0.00')
         ->and($rejected->fresh()->status)->toBe('rejected')
-        ->and($rejected->steps()->sole()->reason)->toBe('Check source period')
-        ->and($draft->approvalRequest()->latest('id')->firstOrFail()->status)->toBe('pending');
+        ->and($rejectedStep->fresh()->decided_by)->toBe($this->reviewer->getKey())
+        ->and($rejectedStep->fresh()->reason)->toBe('Check source period');
 });
 
 it('isolates reversal preparation, decisions and posting by persisted selected team', function (): void {
@@ -182,7 +207,7 @@ it('uses the immediate native reversal when no journal policy applies', function
     expect(fn () => $this->original->reverse())->toThrow(DomainException::class, 'already reversed');
 });
 
-it('rolls back all ledger effects when the approved posting date is closed', function (): void {
+it('rolls back a closed-period posting and reverses exactly once after review for an open date', function (): void {
     adjustingReversalRule($this->team);
     $draft = $this->original->submitReversalForApproval();
     app(ApprovalService::class)->approve($draft->approvalRequest()->sole()->steps()->sole(), $this->reviewer);
@@ -193,4 +218,37 @@ it('rolls back all ledger effects when the approved posting date is closed', fun
         ->and($draft->fresh()->is_posted)->toBeFalse()
         ->and($this->debit->fresh()->balance)->toBe('10.01')
         ->and($this->credit->fresh()->balance)->toBe('10.01');
+
+    $openDate = today()->addDay()->toDateString();
+    expect(fn () => $this->original->reverse($openDate))->toThrow(ApprovalDeniedException::class);
+    $retry = $this->original->submitReversalForApproval($openDate);
+    app(ApprovalService::class)->approve($retry->approvalRequest()->sole()->steps()->sole(), $this->reviewer);
+    $this->original->reverse($openDate);
+    $this->original->reverse($openDate);
+    expect($this->original->reversal()->sole()->getKey())->toBe($retry->getKey())
+        ->and($draft->fresh()->is_posted)->toBeFalse()
+        ->and($retry->fresh()->entry_date->toDateString())->toBe($openDate)
+        ->and($this->debit->fresh()->balance)->toBe('0.00')
+        ->and($this->credit->fresh()->balance)->toBe('0.00');
+});
+
+it('bars a pending review after a policy-free reversal has already posted', function (): void {
+    $policy = adjustingReversalRule($this->team);
+    $draft = $this->original->submitReversalForApproval();
+    $request = $draft->approvalRequest()->sole();
+    $step = $request->steps()->sole();
+
+    $policy->update(['is_active' => false]);
+    $this->original->reverse();
+    $reversal = $this->original->reversal()->sole();
+    $policy->update(['is_active' => true]);
+
+    $this->actingAs($this->reviewer);
+    Livewire::test(PendingApprovals::class)->assertCanNotSeeTableRecords([$step]);
+    expect(fn () => app(ApprovalService::class)->approve($step, $this->reviewer))->toThrow(ApprovalDeniedException::class);
+    expect($step->fresh()->decided_by)->toBeNull()
+        ->and($draft->fresh()->is_posted)->toBeFalse()
+        ->and($this->original->reversal()->sole()->getKey())->toBe($reversal->getKey())
+        ->and($this->debit->fresh()->balance)->toBe('0.00')
+        ->and($this->credit->fresh()->balance)->toBe('0.00');
 });
