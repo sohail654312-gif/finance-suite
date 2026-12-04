@@ -111,6 +111,9 @@ it('does not bypass a separate generic journal policy for an automatically gener
         ->and($draft->is_posted)->toBeFalse()->and($invoice->fresh()->journal_entry_id)->toBeNull();
     $request = $draft->approvalRequest()->firstOrFail();
     expect($request->approved_amount)->toBe('100.01');
+    $this->nativePostingOwner->assignRole('manager');
+    expect(fn () => app(ApprovalService::class)->approve($request->steps()->firstOrFail(), $this->nativePostingOwner->fresh()))
+        ->toThrow(ApprovalDeniedException::class);
     expect(fn () => $draft->post())->toThrow(DomainException::class);
     expect(fn () => $draft->deleteQuietly())->toThrow(DomainException::class);
     $this->actingAs($this->nativePostingChecker);

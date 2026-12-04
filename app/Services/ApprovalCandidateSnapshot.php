@@ -122,7 +122,7 @@ final class ApprovalCandidateSnapshot
             $columns = ['account_id', 'debit_amount', 'credit_amount', 'description'];
             if ($source->generated_source !== null) {
                 $columns = [...$columns, 'department', 'cost_center'];
-                $snapshot['generated'] = $this->fields($source, ['generated_source', 'generated_fingerprint', 'generated_originator', 'user_id', 'memo']);
+                $snapshot['generated'] = $this->fields($source, ['generated_source', 'generated_fingerprint', 'generated_originator', 'generated_prepared_by', 'memo']);
             }
             $snapshot['lines'] = $source->lines()->orderBy('id')->get()
                 ->map(fn (Model $line): array => ['id' => (string) $line->getKey(), 'fields' => $this->fields($line, $columns)])->all();

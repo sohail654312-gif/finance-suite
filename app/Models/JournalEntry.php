@@ -82,7 +82,7 @@ class JournalEntry extends Model implements ApprovableRecord
      */
     private function assertPostingThroughLifecycle(): void
     {
-        if ($this->exists && $this->isDirty(['generated_source', 'generated_fingerprint', 'generated_originator'])) {
+        if ($this->exists && $this->isDirty(['generated_source', 'generated_fingerprint', 'generated_originator', 'generated_prepared_by'])) {
             throw new \DomainException('Generated journal provenance is immutable.');
         }
         if ($this->exists && $this->getRawOriginal('generated_source') !== null && $this->isDirty([

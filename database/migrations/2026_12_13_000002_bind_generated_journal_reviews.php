@@ -14,6 +14,7 @@ return new class() extends Migration
             $table->string('generated_source', 64)->nullable()->index();
             $table->string('generated_fingerprint', 64)->nullable();
             $table->unsignedBigInteger('generated_originator')->nullable();
+            $table->unsignedBigInteger('generated_prepared_by')->nullable();
         });
     }
 
@@ -21,7 +22,7 @@ return new class() extends Migration
     {
         Schema::table('journal_entries', function (Blueprint $table): void {
             $table->dropIndex(['generated_source']);
-            $table->dropColumn(['generated_source', 'generated_fingerprint', 'generated_originator']);
+            $table->dropColumn(['generated_source', 'generated_fingerprint', 'generated_originator', 'generated_prepared_by']);
         });
     }
 };

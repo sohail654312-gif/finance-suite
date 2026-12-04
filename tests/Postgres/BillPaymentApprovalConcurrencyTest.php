@@ -49,8 +49,12 @@ it('serializes independent payment review and posting against a locked bill', fu
     ApprovalRule::create(['team_id' => $team->getKey(), 'approvable_type' => 'BillPayment', 'min_amount' => '0.00', 'steps' => ['manager'], 'is_active' => true]);
     $payment = app(BillPaymentPostingService::class)->recordForReview($bill, ['payment_date' => '2026-06-02', 'amount' => '30.01', 'payment_method' => 'cash']);
     $step = $payment->approvalRequest()->firstOrFail()->steps()->firstOrFail();
+    $reviewedJournal = null;
     if ($scenario === 'posting') {
         app(ApprovalService::class)->approve($step, $checker);
+        ApprovalRule::create(['team_id' => $team->getKey(), 'approvable_type' => 'JournalEntry', 'min_amount' => '0.00', 'steps' => ['manager'], 'is_active' => true]);
+        $reviewedJournal = app(BillPaymentPostingService::class)->submitJournalForApproval($payment);
+        app(ApprovalService::class)->approve($reviewedJournal->approvalRequest()->firstOrFail()->steps()->firstOrFail(), $checker);
     }
     $worker = <<<'PHP'
         require 'vendor/autoload.php';
@@ -158,5 +162,9 @@ it('serializes independent payment review and posting against a locked bill', fu
             ->and($payment->approvalRequest()->firstOrFail()->status)->toBe('approved')
             ->and(Account::where('team_id', $team->getKey())->where('account_number', 1000)->sole()->balance)->toBe('-30.01')
             ->and(Account::where('team_id', $team->getKey())->where('account_number', 2000)->sole()->balance)->toBe('30.01');
+        if ($reviewedJournal !== null) {
+            expect($entry->getKey())->toBe($reviewedJournal->getKey())
+                ->and($reviewedJournal->fresh()->approvalRequest()->firstOrFail()->status)->toBe('approved');
+        }
     }
 })->with(['approval', 'editing', 'posting']);

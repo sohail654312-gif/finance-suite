@@ -65,9 +65,7 @@ final class GeneratedJournalReview
         if ($draft !== null && $draft->getAttribute('generated_fingerprint') === $fingerprint
             && $this->matchesDraft($draft, $header, $lines)) {
             if ($review) {
-                $draft->submitForApproval();
-
-                return $draft;
+                return $this->submit($draft);
             }
 
             $this->posting = $draft;
@@ -83,19 +81,28 @@ final class GeneratedJournalReview
 
         $entry = $this->create(array_replace($header, [
             'entry_number' => 'GEN-'.Str::ulid(),
-            'user_id' => auth()->id(),
             'generated_source' => self::sourceKey($source),
             'generated_fingerprint' => $fingerprint,
             'generated_originator' => $source->getRawOriginal('requested_by'),
+            'generated_prepared_by' => auth()->id(),
         ]), $lines);
-        $entry->submitForApproval();
 
-        return $entry;
+        return $this->submit($entry);
     }
 
     public function authorizesPosting(JournalEntry $entry): bool
     {
         return $this->posting === $entry;
+    }
+
+    private function submit(JournalEntry $entry): JournalEntry
+    {
+        $entry->submitForApproval();
+        if ($entry->approvalRequest()->first()?->status !== 'pending') {
+            throw new ApprovalDeniedException('The journal policy changed while submitting this draft. Refresh and try again.');
+        }
+
+        return $entry;
     }
 
     /** @param array<string, mixed> $header @param list<array<string, mixed>> $lines */

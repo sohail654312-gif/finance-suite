@@ -240,7 +240,8 @@ class ApprovalService
         return (int) $request->requested_by !== (int) $actor->getKey()
             && (int) $source->getRawOriginal('requested_by') !== (int) $actor->getKey()
             && (! $source instanceof JournalEntry || $source->generated_source === null
-                || ((int) $source->user_id !== (int) $actor->getKey() && (int) $source->getRawOriginal('generated_originator') !== (int) $actor->getKey()));
+                || ((int) $source->getRawOriginal('generated_prepared_by') !== (int) $actor->getKey()
+                    && (int) $source->getRawOriginal('generated_originator') !== (int) $actor->getKey()));
     }
 
     private function requiresAccountingRole(Model $source): bool
