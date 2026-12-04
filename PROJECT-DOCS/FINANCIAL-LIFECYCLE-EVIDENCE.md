@@ -1,5 +1,16 @@
 # Synthetic financial lifecycle evidence
 
+## Verified supplier-payment review — 4 December 2026
+
+Exact 1b8afbee run 47162866963: 2500 host tests / 11261 assertions, zero failures/errors/skips; focused stages 122 cases / 584 assertions and 863 cases / 4147 assertions (41 overlapping cases; 944 unique cases / 4529 assertions); 25 PostgreSQL cases / 397 assertions; 24 exact restored tables. PHPStan, full/targeted Pint, audits, builds and manifest checks pass. Coverage 14626/16230 (90.1170671596%); required 100%. Digest-verified artifact 15757487325. No whole-project acceptance.
+
+The existing bill screens now record an already-made supplier payment for posting review. The authenticated recorder is immutable; the team is derived from the persisted bill. Approval binds the exact amount, date, method, reference, bank selection, posted bill and policy. Submitter/recorder self-review is rejected; current membership, accounting role and reviewer role are rechecked. Source or policy changes invalidate approval, and posting also checks its readable approval summary. Reviewed payment records cannot be deleted through model entry points, and posted approval metadata is immutable.
+
+Owners/admins can configure supplier-payment policies through the existing resource, using exact cent thresholds and team-scoped reviewer roles. Policies with review history support deactivation and retain that history during normal, quiet and bulk deletion attempts. Actual policy, bill, pending-approval and payment-history actions are tested. PostgreSQL observes duplicate approval, approval/edit and duplicate posting contention; the backup fixture retains approved supplier cash and review records. Tests assert that no provider payment request is sent. Historical records with unknown makers remain blocked by an applicable payment policy; no maker is invented during migration. A generic JournalEntry policy still blocks automatically generated cash journals until its separate review workflow exists. This is bounded posting control, not complete AP, audit, provider or 32-stage acceptance.
+
+Current raw evidence: finance-suite-1b8-*. ZIP SHA-256: 4848b8e1d1ce77cb99798f74cbf7064404a43078b12422b433014d28b3d296e9. Previous increments below are historical baselines. No merge, release, paid resource or production mutation occurred.
+
+
 ## Verified reporting and authoring increment — 3 December 2026
 
 Exact 73574665 run 47064668204: 2460 host tests / 11066 assertions, zero failures/errors/skips; 904 focused cases / 4335 assertions; 22 PostgreSQL cases / 351 assertions and 24 exact restored tables. PHPStan, full/targeted Pint, audits and builds pass. Artifact 15700898884 ZIP digest verified. Mandatory coverage is 14492/16088 (90.0795624068%); required 100%. Whole-project acceptance remains incomplete.

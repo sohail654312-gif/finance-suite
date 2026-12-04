@@ -1,5 +1,16 @@
 # Finance Suite V1 acceptance
 
+## Verified supplier-payment review — 4 December 2026
+
+Exact 1b8afbee run 47162866963: 2500 host tests / 11261 assertions, zero failures/errors/skips; focused stages 122 cases / 584 assertions and 863 cases / 4147 assertions (41 overlapping cases; 944 unique cases / 4529 assertions); 25 PostgreSQL cases / 397 assertions; 24 exact restored tables. PHPStan, full/targeted Pint, audits, builds and manifest checks pass. Coverage 14626/16230 (90.1170671596%); required 100%. Digest-verified artifact 15757487325. No whole-project acceptance.
+
+The existing bill screens now record an already-made supplier payment for posting review. The authenticated recorder is immutable; the team is derived from the persisted bill. Approval binds the exact amount, date, method, reference, bank selection, posted bill and policy. Submitter/recorder self-review is rejected; current membership, accounting role and reviewer role are rechecked. Source or policy changes invalidate approval, and posting also checks its readable approval summary. Reviewed payment records cannot be deleted through model entry points, and posted approval metadata is immutable.
+
+Owners/admins can configure supplier-payment policies through the existing resource, using exact cent thresholds and team-scoped reviewer roles. Policies with review history support deactivation and retain that history during normal, quiet and bulk deletion attempts. Actual policy, bill, pending-approval and payment-history actions are tested. PostgreSQL observes duplicate approval, approval/edit and duplicate posting contention; the backup fixture retains approved supplier cash and review records. Tests assert that no provider payment request is sent. Historical records with unknown makers remain blocked by an applicable payment policy; no maker is invented during migration. A generic JournalEntry policy still blocks automatically generated cash journals until its separate review workflow exists. This is bounded posting control, not complete AP, audit, provider or 32-stage acceptance.
+
+Current raw evidence: finance-suite-1b8-*. ZIP SHA-256: 4848b8e1d1ce77cb99798f74cbf7064404a43078b12422b433014d28b3d296e9. Previous increments below are historical baselines. No merge, release, paid resource or production mutation occurred.
+
+
 ## Verified reporting and authoring increment — 3 December 2026
 
 Exact 73574665 run 47064668204: 2460 host tests / 11066 assertions, zero failures/errors/skips; 904 focused cases / 4335 assertions; 22 PostgreSQL cases / 351 assertions and 24 exact restored tables. PHPStan, full/targeted Pint, audits and builds pass. Artifact 15700898884 ZIP digest verified. Mandatory coverage is 14492/16088 (90.0795624068%); required 100%. Whole-project acceptance remains incomplete.
@@ -19,13 +30,13 @@ Laravel is patched from 13.40.0 to 13.43.0 for CVE-2026-142611 / GHSA-cq3g-fj94-
 | 4. Controlled correction/reversal | Modular opposite entries; candidate fixes book/provenance/reports; legacy reversal unsafe |
 | 5. Closed-period protection | Candidate configured-period regressions PASS; default missing-calendar rejection and production setup rejection PASS. Disabled module, other ledgers and production database concurrency remain unproven. |
 | 6. Authorized reopening/evidence | Reasons/events exist; authenticated approval and durable evidence incomplete |
-| 7. Approval bypass prevention | PARTIAL: modular GL binds posting to source approval; host invoice/manual-journal guards and two PostgreSQL decision races are verified at 2aaca6b2. Payment approval, direct SQL, complete audit acceptance and generated-journal review remain open. |
+| 7. Approval bypass prevention | PARTIAL: source-bound invoice/manual-journal and native supplier-payment review verified at 1b8afbee; independent current reviewers and source-change rejection exercised under PostgreSQL contention. Historical recorder evidence, generated-journal review, direct SQL and complete audit acceptance remain open. |
 | 8. Account hierarchy | SaveAccount guards cycles/parents; direct/concurrent bypass not proved |
 | 9. GL/source reconciliation | PARTIAL: native invoice/receipt/bill/payment sources reconcile to host posted journals at f1642484. Parallel ledgers, credit postings, corrections and complete lifecycle reconciliation remain open. |
 | 10. Balanced trial balance | PARTIAL: native source fixture yields exact 1,260.40 per side; dated journal queries ignore the current balance cache. Complete currency/consolidation acceptance remains open. |
 | 11. Posted-only statements | PARTIAL: exact native P&L/BS, direct cash flow and concurrent report locks verified at 73574665. Historical classification review, complete FX/consolidation and full lifecycle acceptance remain open. |
 | 12. AR control reconciliation | PARTIAL: native invoice 240.25 less posted receipt 100.10 agrees with AR 140.15. Credit applications are reported as unsupported; complete AR acceptance remains open. |
-| 13. AP control reconciliation | PARTIAL: real native bill 60.15 less posted supplier cash 40.00 agrees with AP 20.15; real create/approve/post/payment screen actions pass. Tax, credits, independent payment approval and complete AP acceptance remain open. |
+| 13. AP control reconciliation | PARTIAL: native bill/payment ledger controls and independent payment review verified at 1b8afbee. Actual review/post screens and contention pass; taxed/credited AP, provider proof and complete lifecycle acceptance remain open. |
 | 14. Explainable bank variance | Summary/sign-off exist; end-to-end fixture not executed |
 | 15. Opening double entry | Validation/approval exist; actual GL opening posting not proved |
 | 16. Deterministic FX/revaluation | Models/actions exist; decimal/GL reconciliation not executed |
