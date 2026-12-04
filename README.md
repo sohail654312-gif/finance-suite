@@ -4,7 +4,7 @@
 >
 > **Codeedge Finance Suite V1 is not release accepted.** The mandatory 100% host coverage,
 > integrated financial lifecycle and operational gates remain open. See the
-> [current completion checkpoint](PROJECT-DOCS/AUTONOMOUS-COMPLETION-20261126.md).
+> [Codex Cloud handoff](PROJECT-DOCS/CODEX-CLOUD-HANDOFF.md) for the current branch, verification evidence, and archived laptop work.
 
 [Software](https://liberusoftware.com) · [Hosting](https://liberuhosting.com) · [Services](https://liberuservices.com) · [Liberu Group](https://liberugroup.com)
 
