@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Models;
 
+use Closure;
+use DomainException;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 
@@ -36,6 +38,38 @@ class BillItem extends Model
         'amount' => 'decimal:2',
         'tax_amount' => 'decimal:2',
     ];
+
+    #[\Override]
+    public function save(array $options = []): bool
+    {
+        return (bool) $this->changeLine(fn (): bool => parent::save($options));
+    }
+
+    #[\Override]
+    public function saveOrIgnore(array $options = [], array|string|null $uniqueBy = null): bool
+    {
+        return (bool) $this->changeLine(fn (): bool => parent::saveOrIgnore($options, $uniqueBy));
+    }
+
+    #[\Override]
+    public function delete(): ?bool
+    {
+        return $this->changeLine(fn (): ?bool => parent::delete(), deleting: true);
+    }
+
+    private function changeLine(Closure $persist, bool $deleting = false): ?bool
+    {
+        return $this->getConnection()->transaction(function () use ($persist, $deleting): ?bool {
+            $parents = Bill::withTrashed()->whereIn('bill_id', array_filter([$this->bill_id, $this->getRawOriginal('bill_id')]))
+                ->orderBy('bill_id')->lockForUpdate()->get();
+            if ($parents->contains(fn (Bill $bill): bool => $bill->journal_entry_id !== null)
+                && ($deleting || ! $this->exists || $this->isDirty())) {
+                throw new DomainException('Posted bill lines are immutable; use a controlled correction.');
+            }
+
+            return $persist();
+        });
+    }
 
     // Relationships
     public function bill()

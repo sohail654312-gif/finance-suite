@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Models;
 
+use Closure;
+use DomainException;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 
@@ -36,6 +38,61 @@ class CreditMemoItem extends Model
         'tax_amount' => 'decimal:2',
     ];
 
+    #[\Override]
+    public function save(array $options = []): bool
+    {
+        return (bool) $this->changeItem(fn (): bool => parent::save($options));
+    }
+
+    #[\Override]
+    public function saveOrIgnore(array $options = [], array|string|null $uniqueBy = null): bool
+    {
+        return (bool) $this->changeItem(fn (): bool => parent::saveOrIgnore($options, $uniqueBy));
+    }
+
+    #[\Override]
+    public function delete(): ?bool
+    {
+        if (! $this->exists) {
+            return parent::delete();
+        }
+
+        return $this->changeItem(fn (): ?bool => parent::delete(), deleting: true);
+    }
+
+    private function changeItem(Closure $persist, bool $deleting = false): ?bool
+    {
+        return $this->getConnection()->transaction(function () use ($persist, $deleting): ?bool {
+            $key = $this->getRawOriginal($this->getKeyName(), $this->getKey());
+            $snapshot = $this->exists ? $this->newQuery()->whereKey($key)->firstOrFail() : null;
+            $memoId = $snapshot === null ? $this->credit_memo_id : $snapshot->credit_memo_id;
+            $memo = (new CreditMemo())->setConnection($this->getConnectionName())->newQuery()->whereKey($memoId)->lockForUpdate()->first();
+            if ($memo === null) {
+                throw new DomainException('Credit memo items require an active credit memo.');
+            }
+            $stored = $this->exists ? $this->newQuery()->whereKey($key)->lockForUpdate()->firstOrFail() : null;
+            if ($stored !== null && ($this->isDirty($this->getKeyName())
+                || (string) $stored->credit_memo_id !== (string) $memoId
+                || (string) $stored->credit_memo_id !== (string) $this->getRawOriginal('credit_memo_id')
+                || ($this->isDirty('credit_memo_id') && (string) $this->credit_memo_id !== (string) $stored->credit_memo_id))) {
+                throw new DomainException('Credit memo item identity and parent cannot change; reload stale linkage.');
+            }
+            if ($memo->hasApplicationHistory()) {
+                $memo->authorizeCreditActor();
+            }
+            $this->setRelation('creditMemo', $memo);
+            if (! $deleting && $this->isDirty(['quantity', 'unit_price'])) {
+                $this->calculateAmount();
+            }
+            $saved = $persist();
+            if ($saved) {
+                $memo->calculateTotals();
+            }
+
+            return $saved;
+        });
+    }
+
     // Relationships
     public function creditMemo()
     {
@@ -59,32 +116,5 @@ class CreditMemoItem extends Model
         }
 
         return (float) $this->amount;
-    }
-
-    // Auto-calculate amount when saving
-    #[\Override]
-    protected static function boot()
-    {
-        parent::boot();
-
-        static::saving(function ($item): void {
-            if ($item->isDirty(['quantity', 'unit_price'])) {
-                $item->calculateAmount();
-            }
-        });
-
-        static::saved(function ($item): void {
-            // Recalculate credit memo totals
-            if ($item->creditMemo) {
-                $item->creditMemo->calculateTotals();
-            }
-        });
-
-        static::deleted(function ($item): void {
-            // Recalculate credit memo totals
-            if ($item->creditMemo) {
-                $item->creditMemo->calculateTotals();
-            }
-        });
     }
 }

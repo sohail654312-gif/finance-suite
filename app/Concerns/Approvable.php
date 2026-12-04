@@ -6,10 +6,11 @@ namespace App\Concerns;
 
 use App\Events\ApprovableApproved;
 use App\Events\ApprovableRejected;
+use App\Exceptions\ApprovalDeniedException;
 use App\Models\ApprovalRequest;
-use App\Models\ApprovalRule;
 use App\Models\ApprovalStep;
-use App\Notifications\ApprovalRequestedNotification;
+use App\Services\ApprovalService;
+use App\Services\ApprovalSourceLock;
 use Illuminate\Database\Eloquent\Relations\MorphOne;
 use Illuminate\Support\Facades\DB;
 
@@ -17,6 +18,7 @@ trait Approvable
 {
     abstract public function approvalAmount(): float;
 
+    /** @return MorphOne<ApprovalRequest, $this> */
     public function approvalRequest(): MorphOne
     {
         return $this->morphOne(ApprovalRequest::class, 'approvable')->latestOfMany();
@@ -24,74 +26,27 @@ trait Approvable
 
     public function submitForApproval(): void
     {
-        // Idempotency: never spawn a second parallel chain for a document already
-        // under approval. Query directly (not via latestOfMany).
-        $alreadyPending = ApprovalRequest::query()
-            ->where('approvable_type', $this->getMorphClass())
-            ->where('approvable_id', $this->getKey())
-            ->where('status', ApprovalRequest::STATUS_PENDING)
-            ->exists();
-
-        if ($alreadyPending) {
-            return;
-        }
-
-        // The document's own team is authoritative. Fail closed on a missing team —
-        // do NOT fall back to the auth team and do NOT silently auto-approve.
-        $teamId = (int) $this->team_id;
-
-        if ($teamId <= 0) {
-            throw new \RuntimeException('Cannot submit for approval: document has no team.');
-        }
-
-        $type = class_basename($this);
-        $rule = ApprovalRule::matchFor($type, $this->approvalAmount(), $teamId);
-
-        if (! $rule instanceof ApprovalRule) {
-            $this->markApproved();
-
-            return;
-        }
-
-        DB::transaction(function () use ($rule, $teamId): void {
-            $request = ApprovalRequest::create([
-                'team_id' => $teamId,
-                'approvable_type' => $this->getMorphClass(),
-                'approvable_id' => $this->getKey(),
-                'rule_id' => $rule->getKey(),
-                'status' => ApprovalRequest::STATUS_PENDING,
-                'current_step' => 1,
-            ]);
-
-            foreach ($rule->steps as $i => $role) {
-                ApprovalStep::create([
-                    'approval_request_id' => $request->getKey(),
-                    'position' => $i + 1,
-                    'role' => $role,
-                    'status' => ApprovalStep::STATUS_PENDING,
-                    'deadline_at' => $i === 0 && $rule->deadline_days ? now()->addDays($rule->deadline_days) : null,
-                ]);
-            }
-
-            $this->forceFill(['approval_status' => 'pending'])->save();
-
-            $firstStep = $request->steps()->first();
-
-            if ($firstStep instanceof ApprovalStep) {
-                ApprovalRequestedNotification::dispatchToRole($firstStep, $teamId);
-            }
-        });
+        app(ApprovalService::class)->submit($this);
     }
 
     public function markApproved(): void
     {
-        $this->forceFill([
-            'approval_status' => 'approved',
-            'approved_by' => auth()->id(),
-            'approved_at' => now(),
-        ])->save();
-
-        event(new ApprovableApproved($this));
+        if (! $this->exists || $this->isDirty()) {
+            throw new ApprovalDeniedException('Save the document before approving it.');
+        }
+        DB::transaction(function (): void {
+            $source = app(ApprovalSourceLock::class)->acquire($this);
+            app(ApprovalService::class)->assertApproved($source);
+            $request = $source->approvalRequest()->first();
+            $reviewer = $request?->status === ApprovalRequest::STATUS_APPROVED
+                ? $request->steps()->where('status', ApprovalStep::STATUS_APPROVED)->orderByDesc('position')->value('decided_by')
+                : auth()->id();
+            $source->forceFill([
+                'approval_status' => 'approved', 'approved_by' => $reviewer, 'approved_at' => now(),
+            ])->save();
+            event(new ApprovableApproved($source));
+        });
+        $this->refresh();
     }
 
     public function markRejected(?string $reason): void

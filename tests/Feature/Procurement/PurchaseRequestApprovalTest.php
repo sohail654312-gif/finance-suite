@@ -23,6 +23,8 @@ class PurchaseRequestApprovalTest extends TestCase
         // so a team is required even for the no-rule-matches path.
         $user = User::factory()->create();
         $team = Team::forceCreate(['user_id' => $user->id, 'name' => 'Acme', 'personal_team' => false]);
+        $user->forceFill(['current_team_id' => $team->getKey()])->save();
+        $this->actingAs($user);
 
         $request = PurchaseRequest::create([
             'request_date' => '2026-07-01', 'total_amount' => 500, 'status' => 'draft', 'team_id' => $team->id,
@@ -37,6 +39,8 @@ class PurchaseRequestApprovalTest extends TestCase
     {
         $user = User::factory()->create();
         $team = Team::forceCreate(['user_id' => $user->id, 'name' => 'Acme', 'personal_team' => false]);
+        $user->forceFill(['current_team_id' => $team->getKey()])->save();
+        $this->actingAs($user);
         // The first approval step notifies users holding this Spatie role (see
         // ApprovalRequestedNotification::dispatchToRole), so it must exist first.
         Role::create(['name' => 'manager', 'guard_name' => 'web']);

@@ -24,19 +24,19 @@ class GeneralLedgerPolicy
     public function create($user): bool
     {
         return $this->can($user, 'accounting.general-ledger.write')
-            && TenantOwnership::currentTeamId($user) !== null;
+            && TenantOwnership::currentTeamId($user, write: true) !== null;
     }
 
     public function update($user, JournalEntry $entry): bool
     {
         return $this->can($user, 'accounting.general-ledger.write')
-            && TenantOwnership::owns($user, $entry->getAttribute('team_id'));
+            && TenantOwnership::owns($user, $entry->getAttribute('team_id'), write: true);
     }
 
     public function delete($user, JournalEntry $entry): bool
     {
         return $this->can($user, 'accounting.general-ledger.write')
-            && TenantOwnership::owns($user, $entry->getAttribute('team_id'));
+            && TenantOwnership::owns($user, $entry->getAttribute('team_id'), write: true);
     }
 
     private function can($user, string $ability): bool

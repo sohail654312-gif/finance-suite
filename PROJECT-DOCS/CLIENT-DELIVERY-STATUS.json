@@ -1,0 +1,617 @@
+{
+  "updated": "2026-12-04",
+  "scope": "Finance Suite only; no CIGO, Business OS, MVP or X repository changes",
+  "last_verified_source": "a8a7452c11124b40aae32c41383af0f18503d91d",
+  "last_full_run": "https://github.com/sohail654312-gif/finance-suite/actions/runs/47281963444",
+  "baseline": {
+    "host_passed": 2502,
+    "assertions": 11307,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0,
+    "host_covered": 14760,
+    "host_executable": 16378,
+    "host_uncovered": 1618,
+    "host_coverage_percent": 90.12089388203688,
+    "required_host_coverage_percent": 100,
+    "focused_executions": 998,
+    "focused_executed_assertions": 4872,
+    "focused_segments": [
+      {
+        "tests": 133,
+        "assertions": 678
+      },
+      {
+        "tests": 865,
+        "assertions": 4194
+      }
+    ],
+    "focused_counting_note": "These stage totals overlap. They are already represented in the full suite and must not be counted as additional unique tests.",
+    "postgres_passed": 25,
+    "postgres_assertions": 399,
+    "restored_tables": 24,
+    "artifact_id": 15818820544,
+    "archive_sha256": "65a263d7780476eac97e4e778f4df5d118f7ba4b975f6a4ebf3fdbe4298c7d30",
+    "report_prefix": "finance-suite-a8a7452",
+    "raw_reports": "finance-suite-a8a7452-* output files contain exact-source coverage, test logs and restore evidence."
+  },
+  "canonical_acceptance": [
+    "PROJECT-DOCS/FINANCE-SUITE-V1-ACCEPTANCE.md",
+    "PROJECT-DOCS/FINANCIAL-LIFECYCLE-EVIDENCE.md"
+  ],
+  "release_accepted": false,
+  "items": [
+    {
+      "id": "P0-DEPS-20261127",
+      "requirement": "Resolve 12 fresh Symfony advisories without exceptions",
+      "status": "VERIFIED",
+      "existing": "Seven Symfony packages patched to 8.1.12, including required http-foundation companion; root constraints unchanged; current audit zero advisories",
+      "remaining": "Maintain fresh dependency audits; this bounded clean audit is not complete application security or commercial acceptance.",
+      "changed_files": [
+        "composer.lock",
+        ".github/workflows/release-security-proposal.yml"
+      ],
+      "source_sha": "0300d79e07268662aed25b89c454813eaf639da2",
+      "evidence": "Exact 2aaca6b2 run 46820863201: 2366 full host tests / 10501 assertions, zero failures/errors/skips; 762 focused / 3619 assertions; 16 PostgreSQL cases / 266 assertions and 23 exact restored tables. PHPStan, full/targeted Pint, audits and builds pass. Raw artifact 15577721096 ZIP digest verified. Mandatory 100% host coverage FAILS at 14011/15600; no commercial acceptance.",
+      "security_classification": "release blocking",
+      "external_dependency": null,
+      "owner_action": null,
+      "previous_verified_source": "cb3f54e3351411bc1bc4265620a190a9743aa644",
+      "verified_source": "2aaca6b212f1f98aa2a2f87cfa5fb9c0b3ac6628",
+      "implemented": "Audited normal Linux Composer lock updates: Symfony 8.1.12, Filament 5.12.1, Livewire 4.4.9 and required transitive dependencies. Root constraints/content hash unchanged."
+    },
+    {
+      "id": "P0-RECON-PRECISION",
+      "requirement": "Exact financial reconciliation calculations",
+      "status": "VERIFIED",
+      "existing": "BC Math totals, full decimal rule comparisons, same-team rule accounts and atomic direct reconciliation writes implemented",
+      "remaining": "Wider reconciliation authorization and canonical accounting acceptance remain separate open controls.",
+      "changed_files": [
+        "app/Services/ReconciliationService.php",
+        "tests/Feature/ReconciliationPrecisionBoundaryTest.php"
+      ],
+      "evidence": "Exact 2aaca6b2 run 46820863201: 2366 full host tests / 10501 assertions, zero failures/errors/skips; 762 focused / 3619 assertions; 16 PostgreSQL cases / 266 assertions and 23 exact restored tables. PHPStan, full/targeted Pint, audits and builds pass. Raw artifact 15577721096 ZIP digest verified. Mandatory 100% host coverage FAILS at 14011/15600; no commercial acceptance.",
+      "security_classification": "financial integrity",
+      "external_dependency": null,
+      "owner_action": null,
+      "verified_source": "2aaca6b212f1f98aa2a2f87cfa5fb9c0b3ac6628"
+    },
+    {
+      "id": "P0-HMRC-HISTORY",
+      "requirement": "Persisted-state and tenant guards on locked submission details",
+      "status": "VERIFIED",
+      "existing": "Persisted child and parent locks, same-company checks and lifecycle-safe first linkage implemented in PAYE/CT child models",
+      "remaining": "Bounded child snapshot guard verified; raw SQL, mutable parent history and statutory calculation schema remain open",
+      "changed_files": [
+        "app/Models/HmrcPayeSubmission.php",
+        "app/Models/HmrcCorporationTaxSubmission.php",
+        "tests/Feature/FinancialTaxModelBoundaryTest.php",
+        "tests/Feature/HmrcBoundaryCoverageTest.php"
+      ],
+      "evidence": "Exact 2aaca6b2 run 46820863201: 2366 full host tests / 10501 assertions, zero failures/errors/skips; 762 focused / 3619 assertions; 16 PostgreSQL cases / 266 assertions and 23 exact restored tables. PHPStan, full/targeted Pint, audits and builds pass. Raw artifact 15577721096 ZIP digest verified. Mandatory 100% host coverage FAILS at 14011/15600; no commercial acceptance.",
+      "security_classification": "financial history integrity",
+      "external_dependency": null,
+      "owner_action": null,
+      "verified_source": "2aaca6b212f1f98aa2a2f87cfa5fb9c0b3ac6628"
+    },
+    {
+      "id": "P0-AI-AUTOMATION-AUTHORITY",
+      "requirement": "Persisted tenant membership and business role checks",
+      "status": "VERIFIED",
+      "existing": "Persisted selected-team membership and owner/admin/accountant mutation checks implemented",
+      "remaining": "Conversational inference, authoritative tool execution and complete AI acceptance remain separate requirements.",
+      "changed_files": [
+        "modules/accounting-copilot-api/src/Http/Controllers/CopilotRequestController.php",
+        "modules/accounting-automation-pack-api/src/Http/Controllers/AutomationRecipeController.php",
+        "tests/Feature/AiAutomationTenantBoundaryTest.php"
+      ],
+      "evidence": "Exact 2aaca6b2 run 46820863201: 2366 full host tests / 10501 assertions, zero failures/errors/skips; 762 focused / 3619 assertions; 16 PostgreSQL cases / 266 assertions and 23 exact restored tables. PHPStan, full/targeted Pint, audits and builds pass. Raw artifact 15577721096 ZIP digest verified. Mandatory 100% host coverage FAILS at 14011/15600; no commercial acceptance.",
+      "security_classification": "tenant confidentiality and authority",
+      "external_dependency": null,
+      "owner_action": null,
+      "verified_source": "2aaca6b212f1f98aa2a2f87cfa5fb9c0b3ac6628"
+    },
+    {
+      "id": "P0-JOURNAL-PERSISTENCE",
+      "requirement": "Prevent forged posted state through model persistence including eventless writes",
+      "status": "VERIFIED",
+      "existing": "save/saveOrIgnore guards reject premarked posted creation and draft promotion; private real-posting lifecycle retained",
+      "remaining": "Bounded model persistence guard verified; direct SQL posting transitions remain OPEN",
+      "changed_files": [
+        "app/Models/JournalEntry.php",
+        "tests/Feature/LegacyJournalPostingHistoryTest.php"
+      ],
+      "evidence": "Exact 2aaca6b2 run 46820863201: 2366 full host tests / 10501 assertions, zero failures/errors/skips; 762 focused / 3619 assertions; 16 PostgreSQL cases / 266 assertions and 23 exact restored tables. PHPStan, full/targeted Pint, audits and builds pass. Raw artifact 15577721096 ZIP digest verified. Mandatory 100% host coverage FAILS at 14011/15600; no commercial acceptance.",
+      "security_classification": "ledger posting integrity",
+      "external_dependency": null,
+      "owner_action": null,
+      "verified_source": "2aaca6b212f1f98aa2a2f87cfa5fb9c0b3ac6628"
+    },
+    {
+      "id": "P0-VENDOR-CREDIT-ALLOCATION",
+      "requirement": "Exact positive vendor-credit allocation bounded by owned persisted unpaid balances",
+      "status": "VERIFIED",
+      "existing": "Raw positive cents, exact balances, transaction locks, same-team vendor/bill links, persisted actor authority, immutable model application writes, read-only history and derived header aggregates implemented",
+      "remaining": "Bounded credit allocation verified including two observed PostgreSQL races; cash-payment persistence and full native AP/GL/SQL controls remain separate work",
+      "changed_files": [
+        "app/Models/VendorCredit.php",
+        "app/Models/VendorCreditApplication.php",
+        "app/Filament/App/Resources/VendorCredits/VendorCreditResource.php",
+        "tests/Feature/VendorCreditApplicationBoundaryTest.php",
+        "tests/Postgres/VendorCreditAllocationConcurrencyTest.php",
+        ".github/workflows/release-remediation.yml"
+      ],
+      "evidence": "Exact 2aaca6b2 run 46820863201: 2366 full host tests / 10501 assertions, zero failures/errors/skips; 762 focused / 3619 assertions; 16 PostgreSQL cases / 266 assertions and 23 exact restored tables. PHPStan, full/targeted Pint, audits and builds pass. Raw artifact 15577721096 ZIP digest verified. Mandatory 100% host coverage FAILS at 14011/15600; no commercial acceptance.",
+      "security_classification": "payable allocation integrity",
+      "external_dependency": null,
+      "owner_action": null,
+      "verified_source": "2aaca6b212f1f98aa2a2f87cfa5fb9c0b3ac6628"
+    },
+    {
+      "id": "P0-HOST-COVERAGE",
+      "requirement": "Existing 100% host gate",
+      "status": "IN_PROGRESS",
+      "existing": "1618 uncovered executable lines of 16378 at a8a7452c with the mandatory 100% gate",
+      "remaining": "Meaningful behavioral coverage; no exclusions or lowered threshold",
+      "changed_files": [],
+      "evidence": "Artifact 15818820544 verified at 90.1208938820%. The absolute uncovered gap changed by 14 lines.",
+      "security_classification": "mandatory release gate",
+      "external_dependency": null,
+      "owner_action": null
+    },
+    {
+      "id": "P0-ACCOUNTING-ACCEPTANCE",
+      "requirement": "Canonical 18 accounting gates and complete 32-stage lifecycle",
+      "status": "IN_PROGRESS",
+      "existing": "Synthetic ledger and selected native operations verified; complete controls not accepted",
+      "remaining": "Complete native taxed/credited postings, historical payment-recorder evidence, review of reversals and other journal producers, direct SQL controls, inventory, tax/revaluation, historical cash classification, consolidated arithmetic/elimination, parallel ledgers, year-end and the complete 32-stage lifecycle.",
+      "changed_files": [],
+      "evidence": "Canonical acceptance documents",
+      "security_classification": "mandatory release gate",
+      "external_dependency": null,
+      "owner_action": null
+    },
+    {
+      "id": "P1-AI-ACCOUNTANT",
+      "requirement": "Authorized English, Urdu and Roman Urdu financial conversation",
+      "status": "NOT_STARTED",
+      "existing": "Copilot request recorder; no verified conversational inference or authoritative financial tool registry",
+      "remaining": "Inventory existing components, build deterministic read-only tools and controlled drafts after P0",
+      "changed_files": [],
+      "evidence": "Read-only source inventory in progress",
+      "security_classification": "requires tenant, role, approval and prompt-injection boundaries",
+      "external_dependency": null,
+      "owner_action": null
+    },
+    {
+      "id": "OPS-DEPLOYMENT",
+      "requirement": "Authorized production target and independently reviewed operations",
+      "status": "BLOCKED_EXTERNAL",
+      "existing": "Container/manifests and isolated PostgreSQL restore verified; no repository secrets or configured environments",
+      "remaining": "After engineering gates, configure existing authorized hosting, TLS, protected environment and supported recovery objectives",
+      "changed_files": [],
+      "evidence": "27 November repository metadata; prior CI",
+      "security_classification": "production release boundary",
+      "external_dependency": "Authorized infrastructure and independent production review",
+      "owner_action": "Required only when software is eligible; no credential request now"
+    },
+    {
+      "id": "P0-PAYABLE-SOURCE-HISTORY",
+      "requirement": "Preserve allocated bill source and vendor cascade history",
+      "status": "VERIFIED",
+      "existing": "Persisted allocated-bill save/delete guards, exact settlement bounds, stale-state checks, API validation responses, atomic recordPayment rollback and guarded Vendor deletion implemented. Resource deletion is unavailable for allocated vendors; actual UI supports inactivation.",
+      "remaining": "Bounded allocated bill/vendor guards and known-recorder supplier-payment review are verified. Historical recorder evidence, SQL/cascades outside model entry points and complete native AP/GL remain open.",
+      "changed_files": [
+        "app/Models/Bill.php",
+        "app/Models/Vendor.php",
+        "app/Http/Controllers/Api/BillController.php",
+        "app/Filament/Admin/Resources/Vendors/VendorResource.php",
+        "tests/Feature/PayableAllocationHistoryBoundaryTest.php",
+        "tests/Feature/VendorHistoryResourceBoundaryTest.php"
+      ],
+      "evidence": "Exact 2aaca6b2 run 46820863201: 2366 full host tests / 10501 assertions, zero failures/errors/skips; 762 focused / 3619 assertions; 16 PostgreSQL cases / 266 assertions and 23 exact restored tables. PHPStan, full/targeted Pint, audits and builds pass. Raw artifact 15577721096 ZIP digest verified. Mandatory 100% host coverage FAILS at 14011/15600; no commercial acceptance.",
+      "security_classification": "payable settlement and history integrity",
+      "external_dependency": null,
+      "owner_action": null,
+      "verified_source": "2aaca6b212f1f98aa2a2f87cfa5fb9c0b3ac6628"
+    },
+    {
+      "id": "P0-BILL-PAYMENT-LIFECYCLE",
+      "requirement": "Exact atomic payment and credit settlement with persisted authority",
+      "status": "VERIFIED",
+      "existing": "Transactional BillPayment save/saveOrIgnore/update/delete rechecks persisted bill/vendor/bank and accounting-role authority; exact cash-plus-credit caps and summaries, rejected-write rollback, event cancellation checks and exact persisted amount_due implemented.",
+      "remaining": "Bounded payment lifecycle verified, including two observed cash/cash and cash/credit PostgreSQL races. Native AP/GL, provider acknowledgements, approval/audit completeness, idempotency and raw SQL remain separate requirements.",
+      "changed_files": [
+        "app/Models/BillPayment.php",
+        "app/Models/Bill.php",
+        "tests/Feature/BillPaymentSettlementBoundaryTest.php",
+        "tests/Feature/HostSubledgerIntegrityTest.php",
+        "tests/Postgres/BillSettlementConcurrencyTest.php",
+        ".github/workflows/release-remediation.yml"
+      ],
+      "evidence": "Exact 2aaca6b2 run 46820863201: 2366 full host tests / 10501 assertions, zero failures/errors/skips; 762 focused / 3619 assertions; 16 PostgreSQL cases / 266 assertions and 23 exact restored tables. PHPStan, full/targeted Pint, audits and builds pass. Raw artifact 15577721096 ZIP digest verified. Mandatory 100% host coverage FAILS at 14011/15600; no commercial acceptance.",
+      "security_classification": "cash/payable settlement integrity",
+      "external_dependency": null,
+      "owner_action": null,
+      "verified_source": "2aaca6b212f1f98aa2a2f87cfa5fb9c0b3ac6628"
+    },
+    {
+      "id": "P0-CUSTOMER-CREDIT-HISTORY",
+      "requirement": "Atomic customer credit history and persisted app resource tenant boundaries",
+      "status": "VERIFIED",
+      "existing": "Allocated memo guards, exact application summaries and remaining amounts, atomic item/application persistence, customer cascade prevention, zero draft defaults, guarded bulk deletion, app queries scoped to persisted team and accounting role, reference validation and atomic edit feedback implemented",
+      "remaining": "Native AR/GL reconciliation, other posted-customer history, statutory tax precision and direct SQL remain separate requirements.",
+      "changed_files": [
+        "app/Models/CreditMemo.php",
+        "app/Models/CreditMemoApplication.php",
+        "app/Models/CreditMemoItem.php",
+        "app/Models/Customer.php",
+        "app/Support/PersistedTeamAccess.php",
+        "app/Filament/App/Resources/Customers",
+        "app/Filament/App/Resources/CreditMemos",
+        "tests/Feature/CustomerCreditHistoryBoundaryTest.php",
+        "tests/Feature/CustomerCreditResourceBoundaryTest.php",
+        "tests/Postgres/CustomerCreditConcurrencyTest.php"
+      ],
+      "evidence": "Exact 2aaca6b2 run 46820863201: 2366 full host tests / 10501 assertions, zero failures/errors/skips; 762 focused / 3619 assertions; 16 PostgreSQL cases / 266 assertions and 23 exact restored tables. PHPStan, full/targeted Pint, audits and builds pass. Raw artifact 15577721096 ZIP digest verified. Mandatory 100% host coverage FAILS at 14011/15600; no commercial acceptance.",
+      "security_classification": "customer credit history, confidentiality and authority",
+      "external_dependency": null,
+      "owner_action": null,
+      "verified_source": "2aaca6b212f1f98aa2a2f87cfa5fb9c0b3ac6628",
+      "verified_scope": "Allocated credit memo/application/item and customer-credit history boundaries, actual forms and bulk actions, selected-team authority and both customer-credit races."
+    },
+    {
+      "id": "P0-NATIVE-APPROVAL",
+      "priority": "P0",
+      "status": "VERIFIED",
+      "existing": "Native host approval decisions were not bound to persisted financial facts and did not gate invoice/manual-journal posting.",
+      "implemented": "Authenticated persisted submission identity; exact threshold matching; immutable candidate/policy snapshots; current scoped reviewer authority and maker/checker checks; transactional decisions; invoice/manual journal posting guards; real table submission actions; native approval race tests and 23-table restore scope.",
+      "evidence": "Exact 2aaca6b2 run 46820863201: 2366 full host tests / 10501 assertions, zero failures/errors/skips; 762 focused / 3619 assertions; 16 PostgreSQL cases / 266 assertions and 23 exact restored tables. PHPStan, full/targeted Pint, audits and builds pass. Raw artifact 15577721096 ZIP digest verified. Mandatory 100% host coverage FAILS at 14011/15600; no commercial acceptance.",
+      "remaining": "Known-recorder native supplier-payment posting now has independent review. Historical unknown-recorder evidence, direct SQL mutation, review of reversals and other journal producers and complete audit/approval acceptance remain open.",
+      "verified_source": "2aaca6b212f1f98aa2a2f87cfa5fb9c0b3ac6628",
+      "verified_scope": "Persisted native submission/decision snapshots, current scoped reviewers, quiet evidence protection, invoice/manual-journal posting checks, actual submission actions, queued recipient scoping and two real terminal-decision races. Canonical approval gate 7 remains PARTIAL."
+    },
+    {
+      "id": "P0-NATIVE-PAYABLE-POSTING",
+      "requirement": "Native payable documents and actual screen actions post once to the existing host ledger and reconcile with dated reports",
+      "status": "PARTIAL",
+      "existing": "Native bill and cash settlement records previously had no source-linked host journal posting path.",
+      "implemented": "Atomic Bill/BillPayment posting with unique source links, persisted team authorization, source approvals, exact source checks, payable history guards, protected customer/vendor deletion, actual create/approve/post/payment screen actions, derived control API, exact dated trial balance and P&L/balance-sheet totals, and fail-closed historical FX display.",
+      "verified_source": "f16424844b3bd7f6d41eb3bde73ec25d54747f9f",
+      "evidence": "Exact source f16424844b3bd7f6d41eb3bde73ec25d54747f9f, run 46859381722: 2399 host tests / 10720 assertions, zero failures/errors/skips; 812 focused / 3915 assertions; 19 PostgreSQL / 312 assertions, including three native payable races; 24 exact checked restored tables. PHPStan, full/targeted formatting, audits, frontend and container pass. Coverage fails at 14293/15912 = 89.8252890900%; required 100%; 1619 lines uncovered. Artifact 15594804597 ZIP digest verified.",
+      "verified_scope": "Untaxed native host documents and posted-only source/date reporting; bounded portions of the lifecycle, with no external money transfer.",
+      "remaining": "Mandatory 100% coverage; taxed/credited source postings and controlled correction; historical payment-recorder evidence and review of reversals and other journal producers; direct SQL source/history protection; historical/foreign cash classification; parallel-ledger unification and the complete 18-gate/32-stage acceptance.",
+      "changed_files": [
+        "app/Services/BillPostingService.php",
+        "app/Services/BillPaymentPostingService.php",
+        "app/Services/NativeControlReconciliationService.php",
+        "app/Services/FinancialStatementService.php",
+        "app/Services/GeneralLedgerService.php",
+        "app/Filament/App/Resources/Bills/BillResource.php",
+        "tests/Feature/NativePayablePostingTest.php",
+        "tests/Feature/NativePayableResourceTest.php",
+        "tests/Postgres/NativePayablePostingConcurrencyTest.php"
+      ],
+      "security_classification": "Financial posting integrity; canonical acceptance remains partial",
+      "owner_action": null
+    },
+    {
+      "id": "P0-MODULAR-PERSISTED-AUTHORITY",
+      "requirement": "Recheck persisted modular accounting membership, selected team and business write role",
+      "status": "VERIFIED",
+      "verified_scope": "Bounded engineering behavior only; no complete accounting or commercial acceptance",
+      "existing": "Shared TenantOwnership resolver reloads the actor and current team and ignores stale membership caches. Entity/book/account/journal API writes require owner, admin or accountant authority as well as the token ability. Viewers retain read access. Foreign persisted selection, membership revocation and role downgrade fail closed.",
+      "remaining": "Eventless model ownership changes, direct SQL, modular/native ledger reconciliation and complete accounting acceptance remain open.",
+      "changed_files": [
+        "modules/accounting-core/src/Support/TenantOwnership.php",
+        "modules/accounting-core-api/src/Policies",
+        "modules/accounting-chart-of-accounts-api/src/Policies/AccountPolicy.php",
+        "modules/accounting-general-ledger-api/src/Policies/GeneralLedgerPolicy.php",
+        "tests/Feature/ModularPersistedAuthorityBoundaryTest.php"
+      ],
+      "evidence": "Exact 73574665 run 47064668204: 2460 host tests / 11066 assertions, zero failures/errors/skips; 904 focused cases / 4335 assertions; 22 PostgreSQL cases / 351 assertions and 24 exact restored tables. PHPStan, full/targeted Pint, audits and builds pass. Artifact 15700898884 ZIP digest verified. Mandatory coverage is 14492/16088 (90.0795624068%); required 100%. Whole-project acceptance remains incomplete.",
+      "verified_source": "735746659d2c3ad7179328f3814288150eaaeacb",
+      "security_classification": "financial integrity and tenant authority",
+      "external_dependency": null,
+      "owner_action": null
+    },
+    {
+      "id": "P0-LARAVEL-20261203",
+      "requirement": "Resolve Laravel wildcard-validation bypass without dependency exceptions",
+      "status": "VERIFIED",
+      "verified_scope": "Bounded engineering behavior only; no complete accounting or commercial acceptance",
+      "existing": "Normal Linux Composer resolution changes only laravel/framework 13.40.0 to 13.43.0; constraints and root content hash remain unchanged. Empty-key journal request payloads and unexpected line fields are rejected before persistence.",
+      "remaining": "Continue fresh audits; a clean dependency audit does not accept complete application security.",
+      "changed_files": [
+        "composer.lock",
+        ".github/workflows/release-security-proposal.yml",
+        "app/Http/Controllers/Api/JournalEntryController.php",
+        "tests/Feature/Api/JournalRequestSecurityBoundaryTest.php"
+      ],
+      "evidence": "Exact 73574665 run 47064668204: 2460 host tests / 11066 assertions, zero failures/errors/skips; 904 focused cases / 4335 assertions; 22 PostgreSQL cases / 351 assertions and 24 exact restored tables. PHPStan, full/targeted Pint, audits and builds pass. Artifact 15700898884 ZIP digest verified. Mandatory coverage is 14492/16088 (90.0795624068%); required 100%. Whole-project acceptance remains incomplete.",
+      "verified_source": "735746659d2c3ad7179328f3814288150eaaeacb",
+      "security_classification": "financial integrity and tenant authority",
+      "external_dependency": null,
+      "owner_action": null
+    },
+    {
+      "id": "P0-CASH-FLOW",
+      "requirement": "Derive actual classified cash movements from posted native journals",
+      "status": "VERIFIED",
+      "verified_scope": "Bounded engineering behavior only; no complete accounting or commercial acceptance",
+      "existing": "Exact direct-method receipts/payments, opening/closing cash and variance derive from the dated ledger; internal cash transfers and noncash entries are excluded. Legacy unclassified and mixed-direction journals require review. Native receipt/supplier cash stamps operating activity; reversal preserves activity.",
+      "remaining": "Historical classification review, foreign-cash translation and complete intercompany elimination remain open. No statutory-compliance certification.",
+      "changed_files": [
+        "app/Services/FinancialStatementService.php",
+        "app/Services/ConsolidationService.php",
+        "tests/Feature/FinancialReportConsistencyTest.php",
+        "database/migrations/2026_12_12_000001_add_cash_flow_activity_to_journal_entries.php"
+      ],
+      "evidence": "Exact 73574665 run 47064668204: 2460 host tests / 11066 assertions, zero failures/errors/skips; 904 focused cases / 4335 assertions; 22 PostgreSQL cases / 351 assertions and 24 exact restored tables. PHPStan, full/targeted Pint, audits and builds pass. Artifact 15700898884 ZIP digest verified. Mandatory coverage is 14492/16088 (90.0795624068%); required 100%. Whole-project acceptance remains incomplete.",
+      "verified_source": "735746659d2c3ad7179328f3814288150eaaeacb",
+      "security_classification": "financial integrity and tenant authority",
+      "external_dependency": null,
+      "owner_action": null
+    },
+    {
+      "id": "P0-REPORT-SNAPSHOT",
+      "requirement": "Read consistent account metadata and posted balances during concurrent writes",
+      "status": "VERIFIED",
+      "verified_scope": "Bounded engineering behavior only; no complete accounting or commercial acceptance",
+      "existing": "Sorted shared team/account locks serialize actual posting, account creation and account edits; reports pin selected team once. Posted account identity, opening amounts, normal balance and currency cannot change through ordinary or eventless model persistence. PostgreSQL proves a waiting writer and identical before/after reports.",
+      "remaining": "Direct SQL metadata mutation, complete currency/consolidation and the full 32-stage lifecycle remain separate open controls.",
+      "changed_files": [
+        "app/Services/FinancialReportSnapshot.php",
+        "app/Models/Account.php",
+        "app/Services/GeneralLedgerService.php",
+        "app/Services/NativeControlReconciliationService.php",
+        "tests/Postgres/FinancialReportSnapshotConcurrencyTest.php"
+      ],
+      "evidence": "Exact 73574665 run 47064668204: 2460 host tests / 11066 assertions, zero failures/errors/skips; 904 focused cases / 4335 assertions; 22 PostgreSQL cases / 351 assertions and 24 exact restored tables. PHPStan, full/targeted Pint, audits and builds pass. Artifact 15700898884 ZIP digest verified. Mandatory coverage is 14492/16088 (90.0795624068%); required 100%. Whole-project acceptance remains incomplete.",
+      "verified_source": "735746659d2c3ad7179328f3814288150eaaeacb",
+      "security_classification": "financial integrity and tenant authority",
+      "external_dependency": null,
+      "owner_action": null
+    },
+    {
+      "id": "P0-NATIVE-JOURNAL-AUTHORING",
+      "requirement": "Scope native account/journal screens and validate exact money atomically",
+      "status": "VERIFIED",
+      "verified_scope": "Bounded engineering behavior only; no complete accounting or commercial acceptance",
+      "existing": "Real create/edit/list screens use persisted team permissions, server ownership and same-team accounts. Exact cents replace float comparison; invalid fractional cents and nonfinite inputs fail. A later line persistence failure rolls back the entire journal. Posted entries cannot be edited/deleted; stale account-team writes are rejected.",
+      "remaining": "Direct SQL posting transitions/history and generated-journal approval review remain open.",
+      "changed_files": [
+        "app/Filament/App/Resources/Accounts",
+        "app/Filament/App/Resources/JournalEntries",
+        "app/Rules/DoubleEntryValidator.php",
+        "tests/Feature/NativeAccountResourceBoundaryTest.php",
+        "tests/Feature/NativeJournalResourceBoundaryTest.php",
+        "tests/Unit/Rules/ExactDoubleEntryBoundaryTest.php"
+      ],
+      "evidence": "Exact 73574665 run 47064668204: 2460 host tests / 11066 assertions, zero failures/errors/skips; 904 focused cases / 4335 assertions; 22 PostgreSQL cases / 351 assertions and 24 exact restored tables. PHPStan, full/targeted Pint, audits and builds pass. Artifact 15700898884 ZIP digest verified. Mandatory coverage is 14492/16088 (90.0795624068%); required 100%. Whole-project acceptance remains incomplete.",
+      "verified_source": "735746659d2c3ad7179328f3814288150eaaeacb",
+      "security_classification": "financial integrity and tenant authority",
+      "external_dependency": null,
+      "owner_action": null
+    },
+    {
+      "id": "P0-CONSOLIDATION-AUTHORITY",
+      "requirement": "Prevent group membership from granting access to foreign books",
+      "status": "VERIFIED",
+      "verified_scope": "Bounded engineering behavior only; no complete accounting or commercial acceptance",
+      "existing": "Consolidated report UI requires current independent access to owner and every member team. Group management requires selected-team accounting authority; member choices require accounting authority in each member. Invalid injected members fail before saving; revoked access clears results. All three displayed statements share the report lock boundary and publish only after all succeed.",
+      "remaining": "Canonical Gate 17 remains PARTIAL: modular entity/book ownership, direct SQL, exact consolidated P&L/BS, foreign currencies and intercompany matching/elimination require completion.",
+      "changed_files": [
+        "app/Support/PersistedTeamAccess.php",
+        "app/Filament/App/Pages/ConsolidatedReports.php",
+        "app/Filament/App/Resources/ConsolidationGroups",
+        "tests/Feature/Consolidation/ConsolidationAuthorityBoundaryTest.php"
+      ],
+      "evidence": "Exact 73574665 run 47064668204: 2460 host tests / 11066 assertions, zero failures/errors/skips; 904 focused cases / 4335 assertions; 22 PostgreSQL cases / 351 assertions and 24 exact restored tables. PHPStan, full/targeted Pint, audits and builds pass. Artifact 15700898884 ZIP digest verified. Mandatory coverage is 14492/16088 (90.0795624068%); required 100%. Whole-project acceptance remains incomplete.",
+      "verified_source": "735746659d2c3ad7179328f3814288150eaaeacb",
+      "security_classification": "financial integrity and tenant authority",
+      "external_dependency": null,
+      "owner_action": null
+    },
+    {
+      "id": "P0-BILL-PAYMENT-APPROVAL",
+      "requirement": "Independent source-bound review before native supplier-payment posting",
+      "status": "VERIFIED",
+      "verified_scope": "Bounded native posting of already-made supplier payments; no external money movement or commercial acceptance",
+      "existing": "Authenticated recorder and bill-derived team; exact payment/bill/policy snapshots; independent current accounting reviewers; revoked-role and changed-source rejection; consistent approval summaries; immutable recorder and posted approval metadata; retained review history; real policy setup and record/review/post screens; duplicate approval, approval/edit and duplicate posting PostgreSQL races.",
+      "remaining": "Historical payments with unknown recorders still fail closed under a payment policy and need an evidence-backed legacy review workflow. review of reversals and other journal producers, provider acknowledgements, direct SQL/history controls and complete AP/lifecycle acceptance remain open.",
+      "changed_files": [
+        "app/Models/BillPayment.php",
+        "app/Concerns/Approvable.php",
+        "app/Services/ApprovalSourceLock.php",
+        "app/Services/ApprovalService.php",
+        "app/Services/ApprovalCandidateSnapshot.php",
+        "app/Services/BillPaymentPostingService.php",
+        "app/Filament/App/Resources/Bills/BillResource.php",
+        "app/Filament/App/Resources/Bills/RelationManagers/PaymentsRelationManager.php",
+        "database/migrations/2026_12_13_000001_add_bill_payment_approval_evidence.php",
+        "tests/Feature/Approval/BillPaymentPostingApprovalTest.php",
+        "tests/Postgres/BillPaymentApprovalConcurrencyTest.php",
+        ".github/workflows/release-remediation.yml"
+      ],
+      "evidence": "Exact 1b8afbee run 47162866963: 2500 host tests / 11261 assertions, zero failures/errors/skips; focused stages 122 cases / 584 assertions and 863 cases / 4147 assertions (41 overlapping cases; 944 unique cases / 4529 assertions); 25 PostgreSQL cases / 397 assertions; 24 exact restored tables. PHPStan, full/targeted Pint, audits, builds and manifest checks pass. Coverage 14626/16230 (90.1170671596%); required 100%. Digest-verified artifact 15757487325. No whole-project acceptance.",
+      "verified_source": "1b8afbee1cdc0f745f557c2ac0a88713b7340cf8",
+      "security_classification": "Financial authorization and review evidence",
+      "external_dependency": null,
+      "owner_action": null
+    },
+    {
+      "id": "P0-APPROVAL-POLICY-MANAGEMENT",
+      "requirement": "Configure approval policies through persisted team owner/admin authority",
+      "status": "VERIFIED",
+      "verified_scope": "Actual policy resource permissions, validation and model history retention; no complete SQL or audit acceptance",
+      "existing": "Supplier-payment policies selectable without a Filament tenant. Current owners/admins configure policy thresholds and same-team/global web reviewer roles. Accountant/viewer mutations and foreign/stale selections are rejected. Policies with review history cannot be deleted through normal or quiet model deletion; the real bulk action preserves them and supports unused-policy cleanup and deactivation.",
+      "remaining": "Direct SQL/cascade enforcement, complete policy-change concurrency, durable policy-change auditing and independent commercial acceptance remain open.",
+      "changed_files": [
+        "app/Models/ApprovalRule.php",
+        "app/Filament/App/Resources/ApprovalRules",
+        "tests/Feature/Approval/ApprovalPolicyManagementBoundaryTest.php"
+      ],
+      "evidence": "Exact 1b8afbee run 47162866963: 2500 host tests / 11261 assertions, zero failures/errors/skips; focused stages 122 cases / 584 assertions and 863 cases / 4147 assertions (41 overlapping cases; 944 unique cases / 4529 assertions); 25 PostgreSQL cases / 397 assertions; 24 exact restored tables. PHPStan, full/targeted Pint, audits, builds and manifest checks pass. Coverage 14626/16230 (90.1170671596%); required 100%. Digest-verified artifact 15757487325. No whole-project acceptance.",
+      "verified_source": "1b8afbee1cdc0f745f557c2ac0a88713b7340cf8",
+      "security_classification": "Approval configuration authority and history retention",
+      "external_dependency": null,
+      "owner_action": null
+    },
+    {
+      "id": "P0-GENERATED-JOURNAL-APPROVAL",
+      "requirement": "Independent review before posting a native generated journal subject to a journal policy",
+      "status": "VERIFIED",
+      "verified_scope": "Native invoice, bill, customer receipt and supplier-payment posting. Scope excludes reversals and other producers.",
+      "existing": "Invoices, bills, customer receipts and supplier payments can submit their generated journal for independent review. Drafts retain source and preparer evidence. Review exposes the persisted debit and credit lines. A changed posting plan requires a new review. The source workflow posts and links the approved draft atomically.",
+      "remaining": "Generic review for reversals and other generated entries remains open. Historical recorder evidence, database enforcement, taxed/credited postings and complete 18-gate and 32-stage acceptance remain open.",
+      "evidence": "Source a8a7452c run 47281963444: 2502 tests / 11307 assertions, zero failures/errors/skips; 25 PostgreSQL cases / 399 assertions; 24 exact restored tables; static analysis, formatting, audits and builds pass. Mandatory coverage 14760/16378 (90.1209%), 1618 uncovered. Digest-verified artifact 15818820544.",
+      "verified_source": "a8a7452c11124b40aae32c41383af0f18503d91d",
+      "changed_files": [
+        ".github/workflows/release-remediation.yml",
+        ".github/workflows/release-security-proposal.yml",
+        "app/Filament/App/Actions/SubmitGeneratedJournal.php",
+        "app/Filament/App/Pages/PendingApprovals.php",
+        "app/Filament/App/Resources/Bills/BillResource.php",
+        "app/Filament/App/Resources/Bills/RelationManagers/PaymentsRelationManager.php",
+        "app/Filament/App/Resources/Invoices/InvoiceResource.php",
+        "app/Filament/App/Resources/JournalEntries/JournalEntryResource.php",
+        "app/Filament/App/Resources/Payments/PaymentResource.php",
+        "app/Http/Controllers/Api/JournalEntryController.php",
+        "app/Models/JournalEntry.php",
+        "app/Services/ApprovalCandidateSnapshot.php",
+        "app/Services/ApprovalService.php",
+        "app/Services/BillPaymentPostingService.php",
+        "app/Services/BillPostingService.php",
+        "app/Services/GeneratedJournalReview.php",
+        "app/Services/InvoicePostingService.php",
+        "app/Services/PaymentPostingService.php",
+        "composer.lock",
+        "database/migrations/2026_12_13_000002_bind_generated_journal_reviews.php",
+        "tests/Feature/Approval/BillPaymentPostingApprovalTest.php",
+        "tests/Feature/Approval/NativeApprovalPostingBoundaryTest.php",
+        "tests/Postgres/BillPaymentApprovalConcurrencyTest.php"
+      ],
+      "security_classification": "financial authorization and ledger provenance",
+      "external_dependency": null,
+      "owner_action": null
+    }
+  ],
+  "execution_note": "Finance Suite only; existing application and approval infrastructure extended in place. No paid resources, protected merge, release, live bank payment or production deployment. Test coverage is not a project-completion percentage.",
+  "current_security_audit": {
+    "source": "a8a7452c11124b40aae32c41383af0f18503d91d",
+    "run": 47281963444,
+    "locked_advisories": 0,
+    "abandoned_packages": 0,
+    "root_constraints_unchanged": true,
+    "lock_sha256": "f3bc8ea6f6cbafcd711e770b5f06e8e1a947038a81a254aa2f3a19cf34b0dddc",
+    "result": "PASS",
+    "scope": "Exact lock and source verification"
+  },
+  "interim_verification": {
+    "source": "2aaca6b212f1f98aa2a2f87cfa5fb9c0b3ac6628",
+    "run": "https://github.com/sohail654312-gif/finance-suite/actions/runs/46820863201",
+    "status": "COMPLETED",
+    "full_tests": "PASS",
+    "host_coverage_gate": "FAIL",
+    "release_accepted": false
+  },
+  "approval_candidate": {
+    "source": "2aaca6b212f1f98aa2a2f87cfa5fb9c0b3ac6628",
+    "run": "https://github.com/sohail654312-gif/finance-suite/actions/runs/46820863201",
+    "status": "VERIFIED_BOUNDED",
+    "canonical_gate_7": "PARTIAL",
+    "release_accepted": false
+  },
+  "security_proposal": {
+    "source": "c0461802d197346693bd9147daff5cb58060be0a",
+    "run": 47281635051,
+    "artifact_id": 15815243069,
+    "archive_sha256": "e81448f0b8529477e2928de104b0d1310edfc5416227637ea434a55fdcf7ac33",
+    "lock_sha256": "f3bc8ea6f6cbafcd711e770b5f06e8e1a947038a81a254aa2f3a19cf34b0dddc",
+    "root_constraints_unchanged": true,
+    "changed": [
+      {
+        "name": "laravel/framework",
+        "from": "v13.43.0",
+        "to": "v13.45.0"
+      }
+    ],
+    "advisories": 0,
+    "abandoned": 0,
+    "compatibility": "PASS at a8a7452c11124b40aae32c41383af0f18503d91d"
+  },
+  "combined_candidate": {
+    "source": "a8a7452c11124b40aae32c41383af0f18503d91d",
+    "run": 47281963444,
+    "status": "COMPLETED",
+    "full_tests": "PASS",
+    "host_coverage_gate": "FAIL",
+    "phpstan": "PASS",
+    "full_formatting": "PASS",
+    "dependency_audit": "PASS",
+    "frontend": "PASS",
+    "container": "PASS",
+    "postgres_passed": 25,
+    "postgres_assertions": 399,
+    "restored_tables": 24,
+    "conclusion": "failure",
+    "release_accepted": false
+  },
+  "previous_verified_source": "1b8afbee1cdc0f745f557c2ac0a88713b7340cf8",
+  "previous_full_baseline": {
+    "source": "1b8afbee1cdc0f745f557c2ac0a88713b7340cf8",
+    "run": "https://github.com/sohail654312-gif/finance-suite/actions/runs/47162866963",
+    "host_passed": 2500,
+    "assertions": 11261,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0,
+    "host_covered": 14626,
+    "host_executable": 16230,
+    "host_uncovered": 1604,
+    "host_coverage_percent": 90.11706715958103,
+    "required_host_coverage_percent": 100,
+    "focused_passed": 944,
+    "focused_assertions": 4529,
+    "focused_executions": 985,
+    "focused_executed_assertions": 4731,
+    "focused_duplicate_cases": 41,
+    "focused_segments": [
+      {
+        "tests": 122,
+        "assertions": 584
+      },
+      {
+        "tests": 863,
+        "assertions": 4147
+      }
+    ],
+    "focused_counting_note": "The broad Approval directory reruns 40 new cases and the existing ApprovalRuleResourceTest already included in preflight (41 cases / 202 assertions). Raw totals 985 / 4731; deduplicated totals 944 / 4529. Focused cases are also included in the full host suite.",
+    "postgres_passed": 25,
+    "postgres_assertions": 397,
+    "restored_tables": 24,
+    "artifact_id": 15757487325,
+    "archive_sha256": "4848b8e1d1ce77cb99798f74cbf7064404a43078b12422b433014d28b3d296e9",
+    "report_prefix": "finance-suite-1b8",
+    "raw_reports": "Digest-verified source-specific JUnit, Clover, gap summary, complete job logs and PostgreSQL restore evidence are preserved as finance-suite-1b8-* in task outputs."
+  },
+  "previous_security_proposal": {
+    "source": "304a87068dfcfbe80894e95074c495421e06b521",
+    "run": 47059154225,
+    "artifact_id": 15697106738,
+    "archive_sha256": "cb031fa9929ed518d3b19d4e55f8666466fa8a1eb95760de50a7ba7bd7f239d3",
+    "lock_sha256": "2098d58735f9dc3f34c0720e650f20525a911d75f343cf23c5951184a5ed7bdd",
+    "root_constraints_unchanged": true,
+    "changed": [
+      {
+        "name": "laravel/framework",
+        "from": "v13.40.0",
+        "to": "v13.43.0"
+      }
+    ],
+    "advisories": 0,
+    "abandoned": 0,
+    "compatibility": "PASS at 1b8afbee1cdc0f745f557c2ac0a88713b7340cf8; no dependency changes in this increment"
+  }
+}

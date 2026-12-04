@@ -28,8 +28,9 @@ class ReportingCurrencyTest extends TestCase
         $team = app(TeamManagementService::class)->createPersonalTeamForUser($user);
         $this->actingAs($user->fresh());
 
-        // Account holds 1000 in the default currency (no explicit currency = default).
-        Account::factory()->create(['team_id' => $team->getKey(), 'account_type' => 'asset', 'normal_balance' => 'debit', 'balance' => 1000]);
+        // Undated opening amounts are retained; the current balance cache is not report evidence.
+        Account::factory()->create(['team_id' => $team->getKey(), 'account_type' => 'asset', 'normal_balance' => 'debit',
+            'opening_balance' => '1000.00', 'balance' => '2000.00']);
 
         $rows = app(GeneralLedgerService::class)->getTrialBalance(now(), $eur);
 

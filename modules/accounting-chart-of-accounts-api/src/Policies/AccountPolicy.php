@@ -25,19 +25,19 @@ final class AccountPolicy
     public function create(?Authenticatable $user): bool
     {
         return $this->can($user, 'accounting.chart.write')
-            && TenantOwnership::currentTeamId($user) !== null;
+            && TenantOwnership::currentTeamId($user, write: true) !== null;
     }
 
     public function update(?Authenticatable $user, Account $account): bool
     {
         return $this->can($user, 'accounting.chart.write')
-            && TenantOwnership::owns($user, $account->getAttribute('team_id'));
+            && TenantOwnership::owns($user, $account->getAttribute('team_id'), write: true);
     }
 
     public function delete(?Authenticatable $user, Account $account): bool
     {
         return $this->can($user, 'accounting.chart.write')
-            && TenantOwnership::owns($user, $account->getAttribute('team_id'));
+            && TenantOwnership::owns($user, $account->getAttribute('team_id'), write: true);
     }
 
     private function can(?Authenticatable $user, string $ability): bool

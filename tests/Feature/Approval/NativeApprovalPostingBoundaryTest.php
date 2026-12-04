@@ -1,0 +1,149 @@
+<?php
+
+declare(strict_types=1);
+
+use App\Exceptions\ApprovalDeniedException;
+use App\Filament\App\Pages\PendingApprovals;
+use App\Filament\App\Resources\Invoices\Pages\ListInvoices;
+use App\Filament\App\Resources\JournalEntries\Pages\ListJournalEntries;
+use App\Models\Account;
+use App\Models\ApprovalRule;
+use App\Models\Invoice;
+use App\Models\JournalEntry;
+use App\Models\Payment;
+use App\Models\Team;
+use App\Models\User;
+use App\Services\ApprovalService;
+use App\Services\InvoicePostingService;
+use App\Services\PaymentPostingService;
+use App\Services\TeamManagementService;
+use App\Services\TenantProvisioningService;
+use Filament\Facades\Filament;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Notification;
+use Livewire\Livewire;
+use Spatie\Permission\Models\Role;
+
+beforeEach(function (): void {
+    Notification::fake();
+    $this->nativePostingOwner = User::factory()->create();
+    $this->nativePostingTeam = app(TeamManagementService::class)->createPersonalTeamForUser($this->nativePostingOwner);
+    $this->actingAs($this->nativePostingOwner->fresh());
+    app(TenantProvisioningService::class)->provisionChartOfAccounts($this->nativePostingTeam);
+    setPermissionsTeamId($this->nativePostingTeam->getKey());
+    Role::findOrCreate('manager', 'web');
+    $this->nativePostingChecker = User::factory()->create(['current_team_id' => $this->nativePostingTeam->getKey()]);
+    $this->nativePostingTeam->users()->attach($this->nativePostingChecker, ['role' => 'accountant']);
+    $this->nativePostingChecker->assignRole('manager');
+    Filament::setCurrentPanel(Filament::getPanel('app'));
+    Filament::setTenant($this->nativePostingTeam);
+});
+
+function nativeApprovalPostingSource(string $kind, Team $team): Invoice|JournalEntry
+{
+    ApprovalRule::create(['team_id' => $team->getKey(), 'approvable_type' => $kind,
+        'min_amount' => '0.00', 'steps' => ['manager'], 'is_active' => true]);
+    if ($kind === 'Invoice') {
+        return Invoice::factory()->create(['team_id' => $team->getKey(), 'total_amount' => '100.01']);
+    }
+    $source = JournalEntry::factory()->create(['team_id' => $team->getKey(), 'user_id' => $team->user_id]);
+    $debit = Account::where('team_id', $team->getKey())->where('account_number', 1100)->sole();
+    $credit = Account::where('team_id', $team->getKey())->where('account_number', 4000)->sole();
+    $source->lines()->create(['account_id' => $debit->getKey(), 'debit_amount' => '100.01', 'credit_amount' => '0.00']);
+    $source->lines()->create(['account_id' => $credit->getKey(), 'credit_amount' => '100.01', 'debit_amount' => '0.00']);
+
+    return $source;
+}
+
+it('rejects posting before independent approval despite forged flags', function (string $kind, bool $forged): void {
+    $source = nativeApprovalPostingSource($kind, $this->nativePostingTeam);
+    $source->submitForApproval();
+    if ($forged) {
+        $source->forceFill(['approval_status' => 'approved', 'approved_by' => $this->nativePostingChecker->getKey(), 'approved_at' => now()])->save();
+    }
+    expect(fn () => $source instanceof Invoice ? app(InvoicePostingService::class)->post($source) : $source->post())
+        ->toThrow(ApprovalDeniedException::class);
+    expect(JournalEntry::where('is_posted', true)->count())->toBe(0)
+        ->and(Account::where('team_id', $this->nativePostingTeam->getKey())->where('balance', '!=', 0)->count())->toBe(0);
+})->with([['Invoice', false], ['Invoice', true], ['JournalEntry', false], ['JournalEntry', true]]);
+
+it('submits from the real table action and posts after an independent decision', function (string $kind): void {
+    $source = nativeApprovalPostingSource($kind, $this->nativePostingTeam);
+    $page = $kind === 'Invoice' ? ListInvoices::class : ListJournalEntries::class;
+    Livewire::test($page)->callTableAction('submitForApproval', $source)->assertHasNoActionErrors();
+    $request = $source->approvalRequest()->firstOrFail();
+    expect($request->status)->toBe('pending')->and($request->approved_amount)->toBe('100.01');
+    app(ApprovalService::class)->approve($request->steps()->firstOrFail(), $this->nativePostingChecker);
+    Livewire::test($page)->callTableAction($kind === 'Invoice' ? 'postToLedger' : 'post', $source)->assertHasNoActionErrors();
+    expect(JournalEntry::where('is_posted', true)->count())->toBe(1)
+        ->and(Account::where('team_id', $this->nativePostingTeam->getKey())->where('account_number', 1100)->sole()->balance)->toBe('100.01')
+        ->and(Account::where('team_id', $this->nativePostingTeam->getKey())->where('account_number', 4000)->sole()->balance)->toBe('100.01');
+})->with(['Invoice', 'JournalEntry']);
+
+it('does not reuse approval after a persisted amount or journal line changes', function (string $kind): void {
+    $source = nativeApprovalPostingSource($kind, $this->nativePostingTeam);
+    $source->submitForApproval();
+    app(ApprovalService::class)->approve($source->approvalRequest()->firstOrFail()->steps()->firstOrFail(), $this->nativePostingChecker);
+    if ($source instanceof Invoice) {
+        DB::table('invoices')->where('id', $source->getKey())->update(['total_amount' => '100.02']);
+    } else {
+        $source->lines()->where('debit_amount', '>', 0)->update(['debit_amount' => '100.02']);
+        $source->lines()->where('credit_amount', '>', 0)->update(['credit_amount' => '100.02']);
+    }
+    expect(fn () => $source instanceof Invoice ? app(InvoicePostingService::class)->post($source) : $source->post())
+        ->toThrow(ApprovalDeniedException::class);
+    expect(JournalEntry::where('is_posted', true)->count())->toBe(0)
+        ->and(Account::where('team_id', $this->nativePostingTeam->getKey())->where('balance', '!=', 0)->count())->toBe(0);
+})->with(['Invoice', 'JournalEntry']);
+
+it('does not bypass a separate generic journal policy for an automatically generated invoice journal', function (): void {
+    $invoice = nativeApprovalPostingSource('Invoice', $this->nativePostingTeam);
+    $invoice->submitForApproval();
+    app(ApprovalService::class)->approve($invoice->approvalRequest()->firstOrFail()->steps()->firstOrFail(), $this->nativePostingChecker);
+    ApprovalRule::create(['team_id' => $this->nativePostingTeam->getKey(), 'approvable_type' => 'JournalEntry',
+        'min_amount' => '0.00', 'steps' => ['manager'], 'is_active' => true]);
+    expect(fn () => app(InvoicePostingService::class)->post($invoice))->toThrow(ApprovalDeniedException::class);
+    expect($invoice->fresh()->journal_entry_id)->toBeNull()->and(JournalEntry::count())->toBe(0);
+
+    Livewire::test(ListInvoices::class)->callTableAction('submitGeneratedJournal', $invoice)->assertHasNoActionErrors();
+    $draft = JournalEntry::query()->sole();
+    expect($draft->generated_source)->toBe('Invoice:'.$invoice->getKey())
+        ->and($draft->is_posted)->toBeFalse()->and($invoice->fresh()->journal_entry_id)->toBeNull();
+    $request = $draft->approvalRequest()->firstOrFail();
+    expect($request->approved_amount)->toBe('100.01');
+    $this->nativePostingOwner->assignRole('manager');
+    expect(fn () => app(ApprovalService::class)->approve($request->steps()->firstOrFail(), $this->nativePostingOwner->fresh()))
+        ->toThrow(ApprovalDeniedException::class);
+    expect(fn () => $draft->post())->toThrow(DomainException::class);
+    expect(fn () => $draft->deleteQuietly())->toThrow(DomainException::class);
+    $this->actingAs($this->nativePostingChecker);
+    Livewire::test(PendingApprovals::class)->callTableAction('approve', $request->steps()->firstOrFail())->assertHasNoActionErrors();
+    $this->actingAs($this->nativePostingOwner->fresh());
+    Livewire::test(ListInvoices::class)->callTableAction('postToLedger', $invoice)->assertHasNoActionErrors();
+    expect($invoice->fresh()->journal_entry_id)->toBe($draft->getKey())->and($draft->fresh()->is_posted)->toBeTrue();
+    expect(app(InvoicePostingService::class)->post($invoice)->getKey())->toBe($draft->getKey());
+});
+
+it('rebuilds a changed receipt and requires fresh independent journal approval', function (): void {
+    $invoice = Invoice::factory()->create(['team_id' => $this->nativePostingTeam->getKey(), 'total_amount' => '100.01']);
+    $payment = Payment::create(['team_id' => $this->nativePostingTeam->getKey(), 'invoice_id' => $invoice->getKey(),
+        'payment_date' => '2026-06-02', 'payment_amount' => '50.01']);
+    app(InvoicePostingService::class)->post($invoice);
+    ApprovalRule::create(['team_id' => $this->nativePostingTeam->getKey(), 'approvable_type' => 'JournalEntry',
+        'min_amount' => '0.00', 'steps' => ['manager'], 'is_active' => true]);
+    $service = app(PaymentPostingService::class);
+    $first = $service->submitJournalForApproval($payment);
+    expect($service->submitJournalForApproval($payment)->getKey())->toBe($first->getKey());
+    $decision = $first->approvalRequest()->firstOrFail()->steps()->firstOrFail();
+    app(ApprovalService::class)->approve($decision, $this->nativePostingChecker);
+    $payment->update(['payment_amount' => '50.02']);
+
+    expect(fn () => $service->post($payment))->toThrow(ApprovalDeniedException::class);
+    expect($first->fresh()->is_posted)->toBeFalse()->and($payment->fresh()->journal_entry_id)->toBeNull();
+    $second = $service->submitJournalForApproval($payment);
+    expect($second->getKey())->not->toBe($first->getKey());
+    app(ApprovalService::class)->approve($second->approvalRequest()->firstOrFail()->steps()->firstOrFail(), $this->nativePostingChecker);
+    expect($service->post($payment)->getKey())->toBe($second->getKey())
+        ->and($first->fresh()->is_posted)->toBeFalse()
+        ->and(Account::where('team_id', $this->nativePostingTeam->getKey())->where('account_number', 1000)->sole()->balance)->toBe('50.02');
+});

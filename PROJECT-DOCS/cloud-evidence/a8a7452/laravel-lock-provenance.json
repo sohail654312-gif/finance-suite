@@ -1,0 +1,17 @@
+{
+  "source": "c0461802d197346693bd9147daff5cb58060be0a",
+  "run": 47281635051,
+  "artifact_id": 15815243069,
+  "archive_sha256": "e81448f0b8529477e2928de104b0d1310edfc5416227637ea434a55fdcf7ac33",
+  "lock_sha256": "f3bc8ea6f6cbafcd711e770b5f06e8e1a947038a81a254aa2f3a19cf34b0dddc",
+  "root_constraints_unchanged": true,
+  "changed": [
+    {
+      "name": "laravel/framework",
+      "from": "v13.43.0",
+      "to": "v13.45.0"
+    }
+  ],
+  "advisories": 0,
+  "abandoned": 0
+}

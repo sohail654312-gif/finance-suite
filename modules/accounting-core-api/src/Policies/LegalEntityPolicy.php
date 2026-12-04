@@ -25,19 +25,19 @@ final class LegalEntityPolicy
     public function create(?Authenticatable $user): bool
     {
         return $this->hasAbility($user, 'accounting.core.write')
-            && TenantOwnership::currentTeamId($user) !== null;
+            && TenantOwnership::currentTeamId($user, write: true) !== null;
     }
 
     public function update(?Authenticatable $user, LegalEntity $entity): bool
     {
         return $this->hasAbility($user, 'accounting.core.write')
-            && TenantOwnership::owns($user, $entity->getAttribute('team_id'));
+            && TenantOwnership::owns($user, $entity->getAttribute('team_id'), write: true);
     }
 
     public function delete(?Authenticatable $user, LegalEntity $entity): bool
     {
         return $this->hasAbility($user, 'accounting.core.write')
-            && TenantOwnership::owns($user, $entity->getAttribute('team_id'));
+            && TenantOwnership::owns($user, $entity->getAttribute('team_id'), write: true);
     }
 
     private function hasAbility(?Authenticatable $user, string $ability): bool

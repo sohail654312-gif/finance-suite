@@ -21,6 +21,7 @@ use Filament\Tables\Columns\BadgeColumn;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
+use Illuminate\Database\Eloquent\Model;
 
 class VendorResource extends Resource
 {
@@ -32,6 +33,13 @@ class VendorResource extends Resource
 
     #[\Override]
     protected static string|\UnitEnum|null $navigationGroup = 'Vendors';
+
+    #[\Override]
+    public static function canDelete(Model $record): bool
+    {
+        return $record instanceof Vendor && ! $record->hasCreditAllocationHistory()
+            && ! $record->hasBillPaymentHistory() && ! $record->hasPostedBillHistory() && parent::canDelete($record);
+    }
 
     #[\Override]
     public static function form(Schema $schema): Schema
@@ -55,6 +63,7 @@ class VendorResource extends Resource
                     ->numeric()
                     ->default(30),
                 Select::make('status')
+                    ->helperText('Set the vendor to inactive to retain its financial history.')
                     ->options([
                         'active' => 'Active',
                         'inactive' => 'Inactive',
@@ -95,7 +104,8 @@ class VendorResource extends Resource
                     // Needs an email to send the signed link to.
                     ->visible(fn (Vendor $record): bool => filled($record->email))
                     ->action(fn (Vendor $record) => $record->notify(new PortalAccessNotification('vendor'))),
-                DeleteAction::make(),
+                DeleteAction::make()
+                    ->visible(fn (Vendor $record): bool => static::canDelete($record)),
             ]);
     }
 

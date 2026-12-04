@@ -7,6 +7,7 @@ namespace Tests\Feature\Approval;
 use App\Filament\App\Pages\PendingApprovals;
 use App\Models\ApprovalRule;
 use App\Models\Bill;
+use App\Models\Team;
 use App\Models\User;
 use App\Services\ApprovalService;
 use App\Services\TeamManagementService;
@@ -28,7 +29,7 @@ class PendingApprovalsPageTest extends TestCase
         [$team, $manager] = $this->userWithRole('manager');
         ApprovalRule::create(['team_id' => $team, 'approvable_type' => 'Bill', 'min_amount' => 0, 'steps' => ['manager'], 'is_active' => true]);
         $bill = Bill::factory()->create(['team_id' => $team, 'total_amount' => 9000, 'approval_status' => 'draft']);
-        $bill->submitForApproval();
+        $this->submit($bill);
         $step = $bill->approvalRequest()->first()->steps()->first();
 
         $this->actingAs($manager);
@@ -49,7 +50,7 @@ class PendingApprovalsPageTest extends TestCase
         $intruder = $this->userWithRoleOnTeam('clerk', $team);
         ApprovalRule::create(['team_id' => $team, 'approvable_type' => 'Bill', 'min_amount' => 0, 'steps' => ['manager'], 'is_active' => true]);
         $bill = Bill::factory()->create(['team_id' => $team, 'total_amount' => 9000, 'approval_status' => 'draft']);
-        $bill->submitForApproval();
+        $this->submit($bill);
 
         $this->actingAs($intruder);
         $page = new PendingApprovals();
@@ -66,7 +67,7 @@ class PendingApprovalsPageTest extends TestCase
         foreach ([$team, $foreignTeam] as $teamId) {
             ApprovalRule::create(['team_id' => $teamId, 'approvable_type' => 'Bill', 'min_amount' => 0, 'steps' => ['manager'], 'is_active' => true]);
             $bill = Bill::factory()->create(['team_id' => $teamId, 'total_amount' => 9000, 'approval_status' => 'draft']);
-            $bill->submitForApproval();
+            $this->submit($bill);
             $steps[] = $bill->approvalRequest()->firstOrFail()->steps()->firstOrFail();
         }
         [$mine, $foreign] = $steps;
@@ -93,6 +94,7 @@ class PendingApprovalsPageTest extends TestCase
         $user = User::factory()->create();
         app(TeamManagementService::class)->createPersonalTeamForUser($user);
         $user = $user->fresh();
+        setPermissionsTeamId($user->current_team_id);
         Role::findOrCreate($role, 'web');
         $user->assignRole($role);
 
@@ -102,9 +104,19 @@ class PendingApprovalsPageTest extends TestCase
     private function userWithRoleOnTeam(string $role, int $team): User
     {
         $user = User::factory()->create(['current_team_id' => $team]);
+        Team::findOrFail($team)->users()->attach($user, ['role' => 'accountant']);
+        setPermissionsTeamId($user->current_team_id);
         Role::findOrCreate($role, 'web');
         $user->assignRole($role);
 
         return $user;
+    }
+
+    private function submit(Bill $bill): void
+    {
+        $maker = User::factory()->create(['current_team_id' => $bill->team_id]);
+        Team::findOrFail($bill->team_id)->users()->attach($maker, ['role' => 'accountant']);
+        $this->actingAs($maker);
+        $bill->submitForApproval();
     }
 }

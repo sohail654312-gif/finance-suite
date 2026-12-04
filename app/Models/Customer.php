@@ -62,6 +62,49 @@ class Customer extends Authenticatable implements FilamentUser
         'remember_token',
     ];
 
+    #[\Override]
+    public function delete(): ?bool
+    {
+        if (! $this->exists) {
+            return parent::delete();
+        }
+
+        return $this->getConnection()->transaction(function (): ?bool {
+            $this->newQuery()->whereKey($this->getRawOriginal($this->getKeyName(), $this->getKey()))->lockForUpdate()->firstOrFail();
+            if ($this->hasCreditApplicationHistory()) {
+                throw new \DomainException('A customer with credit application history cannot be deleted.');
+            }
+            if ($this->hasPostedReceivableHistory()) {
+                throw new \DomainException('A customer with posted receivable history cannot be deleted.');
+            }
+
+            return parent::delete();
+        });
+    }
+
+    public function hasCreditApplicationHistory(): bool
+    {
+        $key = $this->getRawOriginal($this->getKeyName(), $this->getKey());
+        $throughMemo = $this->getConnection()->table('credit_memo_applications as applications')
+            ->join('credit_memos as memos', 'memos.credit_memo_id', '=', 'applications.credit_memo_id')
+            ->where('memos.customer_id', $key)->exists();
+        $throughInvoice = $this->getConnection()->table('credit_memo_applications as applications')
+            ->join('invoices', 'invoices.id', '=', 'applications.invoice_id')->where('invoices.customer_id', $key)->exists();
+
+        return $throughMemo || $throughInvoice;
+    }
+
+    public function hasPostedReceivableHistory(): bool
+    {
+        $key = $this->getRawOriginal($this->getKeyName(), $this->getKey());
+        $postedInvoice = $this->getConnection()->table('invoices')->where('customer_id', $key)
+            ->whereNotNull('journal_entry_id')->exists();
+        $postedReceipt = $this->getConnection()->table('payments')->join('invoices', 'invoices.id', '=', 'payments.invoice_id')
+            ->where('invoices.customer_id', $key)->whereNotNull('payments.journal_entry_id')->exists();
+
+        return $postedInvoice || $postedReceipt;
+    }
+
     /**
      * @return HasMany<Invoice, $this>
      */

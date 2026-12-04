@@ -1,0 +1,74 @@
+{
+  "source": "a8a7452c11124b40aae32c41383af0f18503d91d",
+  "run": 47281963444,
+  "job": 144871814743,
+  "status": "PASS",
+  "totals": [
+    {
+      "tests": 4,
+      "assertions": 53
+    },
+    {
+      "tests": 1,
+      "assertions": 8
+    },
+    {
+      "tests": 3,
+      "assertions": 35
+    },
+    {
+      "tests": 2,
+      "assertions": 31
+    },
+    {
+      "tests": 2,
+      "assertions": 37
+    },
+    {
+      "tests": 2,
+      "assertions": 60
+    },
+    {
+      "tests": 2,
+      "assertions": 42
+    },
+    {
+      "tests": 6,
+      "assertions": 83
+    },
+    {
+      "tests": 3,
+      "assertions": 50
+    }
+  ],
+  "tests": 25,
+  "assertions": 399,
+  "restored_tables": 24,
+  "tables": [
+    "users",
+    "teams",
+    "accounts",
+    "invoices",
+    "payments",
+    "journal_entries",
+    "journal_entry_lines",
+    "migrations",
+    "vendors",
+    "bills",
+    "bill_items",
+    "vendor_credits",
+    "vendor_credit_applications",
+    "bill_payments",
+    "customers",
+    "credit_memos",
+    "credit_memo_items",
+    "credit_memo_applications",
+    "approval_rules",
+    "approval_requests",
+    "approval_steps",
+    "team_user",
+    "roles",
+    "model_has_roles"
+  ],
+  "raw_log_sha256": "3087d61e9edfef0ee9f00ecd130cd0189c04a8f316c676a91ea14dccb6e6a58e"
+}

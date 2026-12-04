@@ -1,5 +1,34 @@
 # Synthetic financial lifecycle evidence
 
+## Verified generated journal review (2026-12-04)
+
+Invoices, bills, customer receipts and supplier payments can submit their generated journal for independent review. Drafts retain source and preparer evidence. Review exposes the persisted debit and credit lines. A changed posting plan requires a new review. The source workflow posts and links the approved draft atomically.
+
+Source a8a7452c run 47281963444: 2502 tests / 11307 assertions, zero failures/errors/skips; 25 PostgreSQL cases / 399 assertions; 24 exact restored tables; static analysis, formatting, audits and builds pass. Mandatory coverage 14760/16378 (90.1209%), 1618 uncovered. Digest-verified artifact 15818820544.
+
+Generic review for reversals and other generated entries remains open. Historical recorder evidence, database enforcement, taxed/credited postings and complete 18-gate and 32-stage acceptance remain open.
+
+
+## Verified supplier-payment review — 4 December 2026
+
+Exact 1b8afbee run 47162866963: 2500 host tests / 11261 assertions, zero failures/errors/skips; focused stages 122 cases / 584 assertions and 863 cases / 4147 assertions (41 overlapping cases; 944 unique cases / 4529 assertions); 25 PostgreSQL cases / 397 assertions; 24 exact restored tables. PHPStan, full/targeted Pint, audits, builds and manifest checks pass. Coverage 14626/16230 (90.1170671596%); required 100%. Digest-verified artifact 15757487325. No whole-project acceptance.
+
+The existing bill screens now record an already-made supplier payment for posting review. The authenticated recorder is immutable; the team is derived from the persisted bill. Approval binds the exact amount, date, method, reference, bank selection, posted bill and policy. Submitter/recorder self-review is rejected; current membership, accounting role and reviewer role are rechecked. Source or policy changes invalidate approval, and posting also checks its readable approval summary. Reviewed payment records cannot be deleted through model entry points, and posted approval metadata is immutable.
+
+Owners/admins can configure supplier-payment policies through the existing resource, using exact cent thresholds and team-scoped reviewer roles. Policies with review history support deactivation and retain that history during normal, quiet and bulk deletion attempts. Actual policy, bill, pending-approval and payment-history actions are tested. PostgreSQL observes duplicate approval, approval/edit and duplicate posting contention; the backup fixture retains approved supplier cash and review records. Tests assert that no provider payment request is sent. Historical records with unknown makers remain blocked by an applicable payment policy; no maker is invented during migration. A generic JournalEntry policy still blocks automatically generated cash journals until its separate review workflow exists. This is bounded posting control, not complete AP, audit, provider or 32-stage acceptance.
+
+Current raw evidence: finance-suite-1b8-*. ZIP SHA-256: 4848b8e1d1ce77cb99798f74cbf7064404a43078b12422b433014d28b3d296e9. Previous increments below are historical baselines. No merge, release, paid resource or production mutation occurred.
+
+
+## Verified reporting and authoring increment — 3 December 2026
+
+Exact 73574665 run 47064668204: 2460 host tests / 11066 assertions, zero failures/errors/skips; 904 focused cases / 4335 assertions; 22 PostgreSQL cases / 351 assertions and 24 exact restored tables. PHPStan, full/targeted Pint, audits and builds pass. Artifact 15700898884 ZIP digest verified. Mandatory coverage is 14492/16088 (90.0795624068%); required 100%. Whole-project acceptance remains incomplete.
+
+Actual cash flow now reports exact posted receipts/payments and distinguishes operating, investing and financing activity. Transfers/noncash entries are excluded; unclassified historical cash remains visibly incomplete. Native fixture operating cash is 60.10, financing is 1,000.00 and ending cash is 1,060.10. Consistent reports hold shared team/account locks; three PostgreSQL cases observe a real writer waiting. Native account and journal screens enforce current team/role permissions, exact cents and atomic journal creation. Group reports require independent current access to every member; configuration requires accounting authority. These controls remain separate from full accounting acceptance.
+
+Laravel is patched from 13.40.0 to 13.43.0 for CVE-2026-142611 / GHSA-cq3g-fj94-c8p3. The audited Linux resolver changed no other package and preserved root constraints. Current raw reports are finance-suite-735-*; ZIP SHA-256 d62e2c90f5a9c565fc8a54ca9835666f8677a2e0c2e32cdd276f122a2f41fad2. No merge, release or production deployment occurred.
+
+
 This milestone implements `tests/Feature/FinancialLifecycleAcceptanceTest.php`. Run it with
 `php artisan test --compact tests/Feature/FinancialLifecycleAcceptanceTest.php`.
 Execution results and exact SHA belong in the milestone verification report. Until that run succeeds,
@@ -8,6 +37,31 @@ the scenarios below are **IMPLEMENTED / EXECUTION PENDING**, not accepted stages
 The authoritative lifecycle is the 32-step sequence in `FINANCE-SUITE-V1-ACCEPTANCE.md`.
 This suite advances one reconciled ledger path; it does not certify all 32 stages.
 No provider, bank, tax, payment, deployment, or production integration is invoked.
+
+## Verified native document subset
+
+Source `f16424844b3bd7f6d41eb3bde73ec25d54747f9f` passes **812 focused cases / 3,915 assertions**
+in [run 46859381722](https://github.com/sohail654312-gif/finance-suite/actions/runs/46859381722).
+The original modular ledger fixture below remains distinct. The new native fixture uses
+`InvoicePostingService`, `PaymentPostingService`, `BillPostingService` and `BillPaymentPostingService`
+against actual persisted document records and their journal links. The bill is also exercised through
+the existing create, approval, posting and record-payment screens. Recording payment describes cash
+already paid; it does not send money to a provider.
+
+Native amounts: posted invoice 240.25; receipt 100.10; supplier bill 60.15; payment 40.00; posted
+capital 1,000.00. AR is 140.15, AP 20.15 and cash 1,060.10. Trial-balance totals are exactly
+1,260.40 each side; net income is 180.10; assets and liabilities/equity are each 1,200.25.
+The earlier-date report excludes both later cash postings. A deliberately corrupted current balance
+cache does not change dated journal reports. One-cent cost of goods appears exactly once.
+
+This advances bounded portions of stages 5–11, 18–20 and 22. Historical FX display is covered;
+FX revaluation, provider payment, taxed/credited bills, full cash-flow classification, independent
+payment approvals, concurrent statement snapshots and parallel-ledger unification remain open.
+The complete 32-stage scenario is not accepted. This exact source also passes **19 PostgreSQL
+cases / 312 assertions**, including three observed native payable lock races, and **24 tables** agree
+exactly after backup/restore with posted bills, bill items and supplier payments retained. Full host
+tests pass **2,399 cases / 10,720 assertions**, zero failures/errors/skips. Mandatory coverage still
+fails at **89.8252890900%**, leaving **1,619 lines** uncovered. The artifact ZIP digest was verified.
 
 ## Fixture and independent reconciliation
 

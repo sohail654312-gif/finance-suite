@@ -66,7 +66,9 @@ it('recalculates bill and customer credit totals after line creation, edits and 
 ]);
 
 it('tracks supplier payment application and restores open status after a payment is removed', function (): void {
-    $bill = Bill::factory()->create(['total_amount' => 100, 'amount_paid' => 0, 'status' => 'open', 'payment_status' => 'unpaid']);
+    $vendor = Vendor::factory()->create(['team_id' => $this->subledgerTeam->id]);
+    $bill = Bill::factory()->create(['vendor_id' => $vendor->getKey(), 'team_id' => $this->subledgerTeam->id,
+        'total_amount' => 100, 'amount_paid' => 0, 'status' => 'open', 'payment_status' => 'unpaid']);
     $partial = $bill->recordPayment(['payment_date' => '2026-10-07', 'amount' => 40, 'payment_method' => 'bank_transfer']);
     expect($bill->fresh()->amount_due)->toEqual(60)
         ->and($bill->fresh()->payment_status)->toBe('partial');

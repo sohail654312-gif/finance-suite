@@ -20,7 +20,7 @@ class AccountFactory extends Factory
      */
     public function definition(): array
     {
-        static $accountNumber = 1000;
+        static $accountNumber = 1000000;
 
         return [
             'user_id' => User::factory(),

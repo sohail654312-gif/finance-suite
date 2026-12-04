@@ -8,6 +8,7 @@ use App\Filament\App\Resources\CreditMemos\Pages\CreateCreditMemo;
 use App\Filament\App\Resources\CreditMemos\Pages\EditCreditMemo;
 use App\Filament\App\Resources\CreditMemos\Pages\ListCreditMemos;
 use App\Models\CreditMemo;
+use App\Support\PersistedTeamAccess;
 use Filament\Actions\BulkActionGroup;
 use Filament\Actions\DeleteBulkAction;
 use Filament\Actions\EditAction;
@@ -21,6 +22,9 @@ use Filament\Schemas\Schema;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Validation\Rule;
 
 class CreditMemoResource extends Resource
 {
@@ -39,19 +43,54 @@ class CreditMemoResource extends Resource
     #[\Override]
     protected static ?string $recordTitleAttribute = 'credit_memo_number';
 
+    protected static bool $isScopedToTenant = false;
+
+    #[\Override]
+    public static function getEloquentQuery(): Builder
+    {
+        return parent::getEloquentQuery()->where('credit_memos.team_id', PersistedTeamAccess::selectedTeamId() ?? -1);
+    }
+
+    #[\Override]
+    public static function canCreate(): bool
+    {
+        return PersistedTeamAccess::selectedTeamId(write: true) !== null && parent::canCreate();
+    }
+
+    #[\Override]
+    public static function canEdit(Model $record): bool
+    {
+        return PersistedTeamAccess::canWriteRecord($record) && parent::canEdit($record);
+    }
+
+    #[\Override]
+    public static function canDelete(Model $record): bool
+    {
+        return $record instanceof CreditMemo && PersistedTeamAccess::canWriteRecord($record)
+            && ! $record->hasApplicationHistory() && parent::canDelete($record);
+    }
+
     #[\Override]
     public static function form(Schema $schema): Schema
     {
         return $schema
             ->components([
                 Select::make('customer_id')
-                    ->relationship('customer', 'customer_name')
+                    ->rules(['bail', 'integer'])
+                    ->disabled(fn (?CreditMemo $record): bool => $record !== null && $record->hasApplicationHistory())
+                    ->relationship('customer', 'customer_name', modifyQueryUsing: fn (Builder $query): Builder => $query
+                        ->where('team_id', PersistedTeamAccess::selectedTeamId() ?? -1))
+                    ->rule(fn () => Rule::exists('customers', 'id')->where('team_id', PersistedTeamAccess::selectedTeamId() ?? -1))
                     ->required()
                     ->searchable()
                     ->preload(),
 
                 Select::make('invoice_id')
-                    ->relationship('invoice', 'invoice_number')
+                    ->rules(['bail', 'integer'])
+                    ->disabled(fn (?CreditMemo $record): bool => $record !== null && $record->hasApplicationHistory())
+                    ->relationship('invoice', 'invoice_number', modifyQueryUsing: fn (Builder $query): Builder => $query
+                        ->where('team_id', PersistedTeamAccess::selectedTeamId() ?? -1))
+                    ->rule(fn () => Rule::exists('invoices', 'id')->where('team_id', PersistedTeamAccess::selectedTeamId() ?? -1))
                     ->searchable()
                     ->preload(),
 
@@ -117,6 +156,8 @@ class CreditMemoResource extends Resource
                     ->dehydrated(false),
 
                 Select::make('status')
+                    ->disabled(fn (?CreditMemo $record): bool => $record !== null && $record->hasApplicationHistory())
+                    ->helperText('Applied credits retain their source and application history.')
                     ->options([
                         'draft' => 'Draft',
                         'open' => 'Open',
@@ -195,7 +236,9 @@ class CreditMemoResource extends Resource
             ])
             ->toolbarActions([
                 BulkActionGroup::make([
-                    DeleteBulkAction::make(),
+                    DeleteBulkAction::make()
+                        ->fetchSelectedRecords()
+                        ->authorizeIndividualRecords(fn (CreditMemo $record): bool => static::canDelete($record)),
                 ]),
             ])
             ->defaultSort('credit_memo_date', 'desc');

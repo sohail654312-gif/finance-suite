@@ -26,10 +26,12 @@ class ApprovalNotificationTest extends TestCase
         $owner = User::factory()->create();
         $team = app(TeamManagementService::class)->createPersonalTeamForUser($owner);
         $teamId = $team->getKey();
+        setPermissionsTeamId($teamId);
 
         Role::findOrCreate('manager', 'web');
 
         $manager = User::factory()->create(['current_team_id' => $teamId]);
+        $team->users()->attach($manager, ['role' => 'accountant']);
         $manager->assignRole('manager');
 
         $other = User::factory()->create(['current_team_id' => $teamId]);
@@ -59,7 +61,12 @@ class ApprovalNotificationTest extends TestCase
         // A manager on a SECOND team must never be notified for this team's step.
         $otherTeam = app(TeamManagementService::class)->createPersonalTeamForUser(User::factory()->create());
         $otherTeamManager = User::factory()->create(['current_team_id' => $otherTeam->getKey()]);
+        $otherTeam->users()->attach($otherTeamManager, ['role' => 'accountant']);
+        setPermissionsTeamId($otherTeam->getKey());
+        Role::findOrCreate('manager', 'web');
         $otherTeamManager->assignRole('manager');
+
+        setPermissionsTeamId(null);
 
         ApprovalRequestedNotification::dispatchToRole($step, $teamId);
 

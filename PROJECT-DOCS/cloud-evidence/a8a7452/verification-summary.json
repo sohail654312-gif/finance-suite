@@ -1,0 +1,2948 @@
+{
+    "tests": {
+        "tests": 2502,
+        "assertions": 11307,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 0,
+        "passed": 2502
+    },
+    "coverage": {
+        "covered": 14760,
+        "executable": 16378,
+        "uncovered": 1618,
+        "percent": 90.12089388203688,
+        "required": 100
+    },
+    "coverage_gaps": [
+        {
+            "file": "app/Models/HmrcPayeSubmission.php",
+            "uncovered": 43,
+            "lines": [
+                186,
+                187,
+                188,
+                189,
+                191,
+                192,
+                193,
+                194,
+                195,
+                196,
+                198,
+                199,
+                201,
+                202,
+                203,
+                204,
+                205,
+                206,
+                207,
+                208,
+                209,
+                210,
+                212,
+                213,
+                214,
+                215,
+                216,
+                219,
+                220,
+                221,
+                222,
+                223,
+                224,
+                225,
+                227,
+                237,
+                239,
+                240,
+                243,
+                246,
+                249,
+                250,
+                253
+            ]
+        },
+        {
+            "file": "app/Modules/ModuleManager.php",
+            "uncovered": 42,
+            "lines": [
+                229,
+                230,
+                253,
+                254,
+                260,
+                262,
+                267,
+                268,
+                270,
+                274,
+                283,
+                284,
+                286,
+                287,
+                291,
+                292,
+                299,
+                300,
+                304,
+                305,
+                306,
+                312,
+                313,
+                314,
+                319,
+                320,
+                321,
+                326,
+                327,
+                328,
+                333,
+                338,
+                343,
+                348,
+                351,
+                353,
+                357,
+                359,
+                361,
+                362,
+                363,
+                364
+            ]
+        },
+        {
+            "file": "app/Models/HmrcCorporationTaxSubmission.php",
+            "uncovered": 38,
+            "lines": [
+                189,
+                190,
+                191,
+                194,
+                195,
+                196,
+                198,
+                199,
+                202,
+                205,
+                206,
+                209,
+                211,
+                214,
+                215,
+                216,
+                217,
+                218,
+                219,
+                221,
+                229,
+                231,
+                232,
+                233,
+                234,
+                236,
+                237,
+                238,
+                239,
+                243,
+                251,
+                253,
+                254,
+                255,
+                257,
+                258,
+                262,
+                264
+            ]
+        },
+        {
+            "file": "app/Filament/App/Resources/BankStatements/BankStatementResource.php",
+            "uncovered": 29,
+            "lines": [
+                207,
+                209,
+                210,
+                211,
+                214,
+                215,
+                216,
+                217,
+                220,
+                221,
+                222,
+                223,
+                224,
+                225,
+                226,
+                227,
+                228,
+                229,
+                230,
+                232,
+                234,
+                262,
+                263,
+                264,
+                267,
+                268,
+                269,
+                270,
+                271
+            ]
+        },
+        {
+            "file": "app/Http/Controllers/Api/WiseController.php",
+            "uncovered": 28,
+            "lines": [
+                43,
+                44,
+                45,
+                46,
+                47,
+                49,
+                50,
+                51,
+                52,
+                100,
+                155,
+                156,
+                157,
+                158,
+                159,
+                161,
+                162,
+                163,
+                164,
+                340,
+                341,
+                342,
+                343,
+                344,
+                346,
+                347,
+                348,
+                349
+            ]
+        },
+        {
+            "file": "app/Services/InvoiceScanner.php",
+            "uncovered": 26,
+            "lines": [
+                14,
+                15,
+                17,
+                22,
+                23,
+                24,
+                25,
+                26,
+                27,
+                32,
+                34,
+                39,
+                40,
+                41,
+                44,
+                49,
+                51,
+                56,
+                57,
+                58,
+                59,
+                64,
+                66,
+                71,
+                73,
+                80
+            ]
+        },
+        {
+            "file": "app/Services/SaasPremiumBillingService.php",
+            "uncovered": 26,
+            "lines": [
+                50,
+                51,
+                52,
+                55,
+                56,
+                57,
+                58,
+                65,
+                74,
+                94,
+                95,
+                96,
+                97,
+                98,
+                99,
+                100,
+                101,
+                110,
+                113,
+                131,
+                169,
+                185,
+                191,
+                213,
+                227,
+                249
+            ]
+        },
+        {
+            "file": "app/Models/HmrcVatReturn.php",
+            "uncovered": 25,
+            "lines": [
+                86,
+                87,
+                88,
+                91,
+                92,
+                93,
+                96,
+                97,
+                98,
+                101,
+                102,
+                103,
+                104,
+                106,
+                108,
+                109,
+                110,
+                111,
+                114,
+                115,
+                117,
+                125,
+                126,
+                129,
+                137
+            ]
+        },
+        {
+            "file": "app/Http/Middleware/TeamsPermission.php",
+            "uncovered": 24,
+            "lines": [
+                18,
+                20,
+                21,
+                24,
+                25,
+                28,
+                29,
+                32,
+                33,
+                36,
+                37,
+                38,
+                39,
+                42,
+                43,
+                44,
+                47,
+                52,
+                53,
+                54,
+                55,
+                56,
+                57,
+                59
+            ]
+        },
+        {
+            "file": "app/Filament/App/Resources/BankConnections/BankConnectionResource.php",
+            "uncovered": 22,
+            "lines": [
+                132,
+                133,
+                139,
+                140,
+                197,
+                198,
+                199,
+                200,
+                202,
+                203,
+                204,
+                206,
+                207,
+                208,
+                209,
+                210,
+                211,
+                212,
+                213,
+                214,
+                215,
+                216
+            ]
+        },
+        {
+            "file": "app/Http/Controllers/Api/QboController.php",
+            "uncovered": 22,
+            "lines": [
+                26,
+                83,
+                84,
+                85,
+                86,
+                94,
+                96,
+                98,
+                99,
+                100,
+                101,
+                102,
+                103,
+                104,
+                105,
+                106,
+                107,
+                108,
+                109,
+                114,
+                116,
+                118
+            ]
+        },
+        {
+            "file": "app/Http/Middleware/RoleBasedRedirect.php",
+            "uncovered": 22,
+            "lines": [
+                25,
+                26,
+                29,
+                30,
+                31,
+                32,
+                33,
+                34,
+                36,
+                37,
+                42,
+                43,
+                44,
+                45,
+                46,
+                47,
+                49,
+                50,
+                54,
+                58,
+                67,
+                73
+            ]
+        },
+        {
+            "file": "app/Services/InventoryService.php",
+            "uncovered": 22,
+            "lines": [
+                33,
+                34,
+                35,
+                36,
+                37,
+                38,
+                39,
+                41,
+                42,
+                43,
+                44,
+                45,
+                46,
+                47,
+                48,
+                49,
+                51,
+                52,
+                53,
+                56,
+                57,
+                59
+            ]
+        },
+        {
+            "file": "app/Filament/App/Pages/UpdateProfileInformationPage.php",
+            "uncovered": 21,
+            "lines": [
+                39,
+                40,
+                41,
+                42,
+                47,
+                48,
+                49,
+                50,
+                51,
+                52,
+                53,
+                54,
+                55,
+                60,
+                62,
+                63,
+                64,
+                65,
+                67,
+                73,
+                79
+            ]
+        },
+        {
+            "file": "app/Filament/App/Resources/Invoices/InvoiceResource.php",
+            "uncovered": 21,
+            "lines": [
+                135,
+                136,
+                150,
+                151,
+                173,
+                174,
+                175,
+                176,
+                177,
+                178,
+                189,
+                190,
+                191,
+                192,
+                193,
+                194,
+                195,
+                196,
+                197,
+                198,
+                199
+            ]
+        },
+        {
+            "file": "app/Filament/App/Resources/JournalEntries/JournalEntryResource.php",
+            "uncovered": 21,
+            "lines": [
+                229,
+                231,
+                282,
+                283,
+                298,
+                299,
+                300,
+                301,
+                302,
+                303,
+                313,
+                314,
+                315,
+                316,
+                317,
+                318,
+                319,
+                320,
+                321,
+                322,
+                323
+            ]
+        },
+        {
+            "file": "app/Filament/Customer/Resources/Invoices/PortalInvoiceResource.php",
+            "uncovered": 20,
+            "lines": [
+                66,
+                67,
+                68,
+                69,
+                70,
+                71,
+                72,
+                73,
+                74,
+                75,
+                76,
+                77,
+                78,
+                79,
+                83,
+                85,
+                86,
+                87,
+                88,
+                94
+            ]
+        },
+        {
+            "file": "app/Filament/App/Pages/EditTeam.php",
+            "uncovered": 19,
+            "lines": [
+                21,
+                27,
+                33,
+                34,
+                35,
+                36,
+                37,
+                38,
+                43,
+                45,
+                46,
+                47,
+                48,
+                49,
+                51,
+                52,
+                54,
+                60,
+                65
+            ]
+        },
+        {
+            "file": "app/Http/Controllers/Api/PlaidController.php",
+            "uncovered": 19,
+            "lines": [
+                180,
+                181,
+                182,
+                183,
+                184,
+                186,
+                187,
+                188,
+                189,
+                216,
+                406,
+                446,
+                447,
+                448,
+                449,
+                451,
+                452,
+                453,
+                454
+            ]
+        },
+        {
+            "file": "app/Modules/BaseModule.php",
+            "uncovered": 18,
+            "lines": [
+                67,
+                68,
+                95,
+                96,
+                112,
+                113,
+                118,
+                119,
+                139,
+                140,
+                148,
+                149,
+                167,
+                168,
+                202,
+                203,
+                234,
+                235
+            ]
+        },
+        {
+            "file": "app/Filament/App/Resources/HmrcVatReturns/HmrcVatReturnResource.php",
+            "uncovered": 17,
+            "lines": [
+                193,
+                194,
+                195,
+                196,
+                197,
+                206,
+                207,
+                208,
+                209,
+                210,
+                211,
+                212,
+                213,
+                214,
+                215,
+                216,
+                217
+            ]
+        },
+        {
+            "file": "app/Models/Bill.php",
+            "uncovered": 17,
+            "lines": [
+                151,
+                160,
+                307,
+                308,
+                311,
+                313,
+                318,
+                375,
+                380,
+                396,
+                401,
+                402,
+                403,
+                409,
+                410,
+                415,
+                420
+            ]
+        },
+        {
+            "file": "app/Models/Estimate.php",
+            "uncovered": 17,
+            "lines": [
+                143,
+                144,
+                145,
+                146,
+                148,
+                149,
+                213,
+                259,
+                260,
+                265,
+                266,
+                267,
+                268,
+                269,
+                274,
+                313,
+                314
+            ]
+        },
+        {
+            "file": "app/Models/Transaction.php",
+            "uncovered": 17,
+            "lines": [
+                84,
+                85,
+                86,
+                87,
+                88,
+                147,
+                148,
+                151,
+                152,
+                154,
+                159,
+                161,
+                166,
+                167,
+                168,
+                169,
+                171
+            ]
+        },
+        {
+            "file": "app/Filament/App/Pages/EditProfile.php",
+            "uncovered": 16,
+            "lines": [
+                67,
+                69,
+                70,
+                71,
+                72,
+                74,
+                75,
+                76,
+                77,
+                121,
+                122,
+                123,
+                125,
+                126,
+                127,
+                128
+            ]
+        },
+        {
+            "file": "app/Filament/App/Resources/BankConnections/Pages/ListBankConnections.php",
+            "uncovered": 16,
+            "lines": [
+                33,
+                34,
+                36,
+                39,
+                41,
+                42,
+                43,
+                44,
+                45,
+                49,
+                51,
+                52,
+                53,
+                54,
+                55,
+                56
+            ]
+        },
+        {
+            "file": "app/Http/Controllers/Api/EstimateController.php",
+            "uncovered": 16,
+            "lines": [
+                61,
+                63,
+                65,
+                66,
+                67,
+                68,
+                69,
+                70,
+                71,
+                72,
+                73,
+                75,
+                77,
+                82,
+                84,
+                86
+            ]
+        },
+        {
+            "file": "app/Http/Controllers/Api/InvoiceController.php",
+            "uncovered": 16,
+            "lines": [
+                65,
+                67,
+                69,
+                70,
+                71,
+                72,
+                73,
+                74,
+                75,
+                76,
+                77,
+                79,
+                81,
+                86,
+                88,
+                90
+            ]
+        },
+        {
+            "file": "app/Filament/App/Resources/ChartOfAccounts/Pages/ListChartOfAccounts.php",
+            "uncovered": 15,
+            "lines": [
+                47,
+                64,
+                66,
+                67,
+                68,
+                69,
+                70,
+                92,
+                93,
+                95,
+                96,
+                98,
+                99,
+                101,
+                104
+            ]
+        },
+        {
+            "file": "app/Filament/Widgets/FinancialDashboard.php",
+            "uncovered": 15,
+            "lines": [
+                23,
+                25,
+                26,
+                27,
+                28,
+                29,
+                31,
+                32,
+                33,
+                34,
+                36,
+                37,
+                38,
+                39,
+                40
+            ]
+        },
+        {
+            "file": "app/Http/Controllers/Api/TransactionController.php",
+            "uncovered": 15,
+            "lines": [
+                37,
+                63,
+                65,
+                66,
+                67,
+                68,
+                69,
+                70,
+                71,
+                72,
+                74,
+                76,
+                81,
+                83,
+                85
+            ]
+        },
+        {
+            "file": "app/Models/CreditMemo.php",
+            "uncovered": 15,
+            "lines": [
+                90,
+                191,
+                199,
+                267,
+                268,
+                269,
+                270,
+                272,
+                273,
+                302,
+                318,
+                336,
+                337,
+                342,
+                347
+            ]
+        },
+        {
+            "file": "app/Http/Controllers/Api/SageController.php",
+            "uncovered": 14,
+            "lines": [
+                49,
+                51,
+                53,
+                54,
+                55,
+                56,
+                57,
+                58,
+                59,
+                60,
+                61,
+                62,
+                63,
+                64
+            ]
+        },
+        {
+            "file": "app/Http/Controllers/Api/XeroController.php",
+            "uncovered": 14,
+            "lines": [
+                49,
+                51,
+                53,
+                54,
+                55,
+                56,
+                57,
+                58,
+                59,
+                60,
+                61,
+                62,
+                63,
+                64
+            ]
+        },
+        {
+            "file": "app/Http/Controllers/LoginController.php",
+            "uncovered": 14,
+            "lines": [
+                26,
+                27,
+                28,
+                29,
+                31,
+                32,
+                34,
+                37,
+                38,
+                39,
+                44,
+                45,
+                46,
+                48
+            ]
+        },
+        {
+            "file": "app/Notifications/Channels/SmsChannel.php",
+            "uncovered": 14,
+            "lines": [
+                25,
+                26,
+                29,
+                30,
+                31,
+                34,
+                35,
+                36,
+                39,
+                40,
+                41,
+                42,
+                47,
+                49
+            ]
+        },
+        {
+            "file": "app/Filament/App/Resources/PurchaseRequests/PurchaseRequestResource.php",
+            "uncovered": 13,
+            "lines": [
+                98,
+                99,
+                100,
+                118,
+                119,
+                120,
+                121,
+                130,
+                131,
+                132,
+                133,
+                134,
+                135
+            ]
+        },
+        {
+            "file": "app/Filament/App/Resources/RevenueSchedules/Pages/CreateRevenueSchedule.php",
+            "uncovered": 13,
+            "lines": [
+                25,
+                26,
+                27,
+                28,
+                29,
+                30,
+                31,
+                32,
+                33,
+                34,
+                35,
+                36,
+                38
+            ]
+        },
+        {
+            "file": "app/Filament/App/Widgets/SocialLinksWidget.php",
+            "uncovered": 13,
+            "lines": [
+                18,
+                20,
+                22,
+                23,
+                26,
+                27,
+                30,
+                31,
+                34,
+                35,
+                38,
+                39,
+                40
+            ]
+        },
+        {
+            "file": "app/Filament/Vendor/Resources/Bills/PortalBillResource.php",
+            "uncovered": 13,
+            "lines": [
+                51,
+                57,
+                63,
+                64,
+                65,
+                66,
+                67,
+                68,
+                69,
+                70,
+                71,
+                72,
+                73
+            ]
+        },
+        {
+            "file": "app/Filament/Vendor/Resources/VendorCredits/PortalVendorCreditResource.php",
+            "uncovered": 13,
+            "lines": [
+                38,
+                44,
+                50,
+                56,
+                62,
+                63,
+                64,
+                65,
+                66,
+                67,
+                68,
+                69,
+                70
+            ]
+        },
+        {
+            "file": "app/Http/Middleware/RedirectIfAuthenticated.php",
+            "uncovered": 13,
+            "lines": [
+                32,
+                34,
+                35,
+                36,
+                37,
+                38,
+                39,
+                43,
+                44,
+                45,
+                47,
+                51,
+                55
+            ]
+        },
+        {
+            "file": "app/Http/Middleware/ScreeningDataEncryptor.php",
+            "uncovered": 13,
+            "lines": [
+                14,
+                16,
+                17,
+                19,
+                20,
+                21,
+                22,
+                23,
+                25,
+                26,
+                27,
+                31,
+                34
+            ]
+        },
+        {
+            "file": "app/Http/Middleware/SecurityHeaders.php",
+            "uncovered": 13,
+            "lines": [
+                36,
+                37,
+                38,
+                41,
+                42,
+                43,
+                44,
+                45,
+                46,
+                47,
+                48,
+                49,
+                50
+            ]
+        },
+        {
+            "file": "app/Models/Account.php",
+            "uncovered": 13,
+            "lines": [
+                55,
+                182,
+                184,
+                185,
+                188,
+                190,
+                195,
+                197,
+                205,
+                207,
+                208,
+                211,
+                220
+            ]
+        },
+        {
+            "file": "app/Modules/ModuleServiceProvider.php",
+            "uncovered": 13,
+            "lines": [
+                33,
+                46,
+                47,
+                48,
+                104,
+                154,
+                155,
+                157,
+                159,
+                160,
+                161,
+                164,
+                165
+            ]
+        },
+        {
+            "file": "app/Notifications/ApprovalRequestedNotification.php",
+            "uncovered": 13,
+            "lines": [
+                34,
+                59,
+                64,
+                66,
+                67,
+                68,
+                69,
+                74,
+                75,
+                76,
+                77,
+                78,
+                79
+            ]
+        },
+        {
+            "file": "app/Observers/InvoiceObserver.php",
+            "uncovered": 13,
+            "lines": [
+                15,
+                20,
+                25,
+                30,
+                31,
+                32,
+                33,
+                34,
+                35,
+                36,
+                37,
+                38,
+                39
+            ]
+        },
+        {
+            "file": "app/Console/Commands/ProcessRecurringTransactions.php",
+            "uncovered": 12,
+            "lines": [
+                23,
+                25,
+                26,
+                28,
+                29,
+                31,
+                32,
+                33,
+                34,
+                35,
+                37,
+                40
+            ]
+        },
+        {
+            "file": "app/Filament/App/Resources/Payments/PaymentResource.php",
+            "uncovered": 12,
+            "lines": [
+                88,
+                89,
+                90,
+                91,
+                92,
+                93,
+                109,
+                110,
+                111,
+                112,
+                113,
+                114
+            ]
+        },
+        {
+            "file": "app/Http/Middleware/EnsurePremiumAccess.php",
+            "uncovered": 12,
+            "lines": [
+                20,
+                21,
+                22,
+                25,
+                26,
+                27,
+                28,
+                29,
+                30,
+                31,
+                32,
+                35
+            ]
+        },
+        {
+            "file": "app/Models/Invoice.php",
+            "uncovered": 12,
+            "lines": [
+                172,
+                206,
+                208,
+                213,
+                214,
+                215,
+                216,
+                217,
+                219,
+                221,
+                261,
+                276
+            ]
+        },
+        {
+            "file": "app/Notifications/ExpenseApprovalNotification.php",
+            "uncovered": 12,
+            "lines": [
+                31,
+                36,
+                37,
+                38,
+                40,
+                41,
+                42,
+                43,
+                44,
+                45,
+                46,
+                47
+            ]
+        },
+        {
+            "file": "app/Filament/App/Resources/InventoryItems/InventoryItemResource.php",
+            "uncovered": 11,
+            "lines": [
+                130,
+                131,
+                133,
+                151,
+                152,
+                153,
+                155,
+                156,
+                157,
+                158,
+                159
+            ]
+        },
+        {
+            "file": "app/Filament/App/Resources/JournalEntries/Pages/EditJournalEntry.php",
+            "uncovered": 11,
+            "lines": [
+                35,
+                36,
+                39,
+                41,
+                43,
+                44,
+                51,
+                56,
+                58,
+                59,
+                60
+            ]
+        },
+        {
+            "file": "app/Models/DelayedCharge.php",
+            "uncovered": 11,
+            "lines": [
+                80,
+                81,
+                115,
+                116,
+                119,
+                120,
+                121,
+                129,
+                137,
+                145,
+                146
+            ]
+        },
+        {
+            "file": "app/Models/HmrcSubmission.php",
+            "uncovered": 11,
+            "lines": [
+                87,
+                88,
+                89,
+                90,
+                91,
+                92,
+                111,
+                112,
+                113,
+                114,
+                130
+            ]
+        },
+        {
+            "file": "app/Services/ApprovalService.php",
+            "uncovered": 11,
+            "lines": [
+                39,
+                42,
+                45,
+                95,
+                98,
+                109,
+                110,
+                133,
+                155,
+                177,
+                183
+            ]
+        },
+        {
+            "file": "app/Services/QuickBooksService.php",
+            "uncovered": 11,
+            "lines": [
+                601,
+                641,
+                642,
+                643,
+                644,
+                646,
+                647,
+                648,
+                649,
+                650,
+                652
+            ]
+        },
+        {
+            "file": "app/Actions/Jetstream/DeleteUserWithTeams.php",
+            "uncovered": 10,
+            "lines": [
+                25,
+                26,
+                27,
+                28,
+                29,
+                30,
+                38,
+                40,
+                41,
+                42
+            ]
+        },
+        {
+            "file": "app/Filament/App/Resources/Bills/BillResource.php",
+            "uncovered": 10,
+            "lines": [
+                130,
+                131,
+                132,
+                133,
+                276,
+                277,
+                287,
+                288,
+                318,
+                319
+            ]
+        },
+        {
+            "file": "app/Filament/App/Resources/Invoices/RelationManagers/DocumentsRelationManager.php",
+            "uncovered": 10,
+            "lines": [
+                67,
+                69,
+                71,
+                72,
+                74,
+                75,
+                76,
+                77,
+                78,
+                104
+            ]
+        },
+        {
+            "file": "app/Filament/App/Resources/Transactions/TransactionResource.php",
+            "uncovered": 10,
+            "lines": [
+                70,
+                71,
+                72,
+                73,
+                74,
+                75,
+                76,
+                77,
+                78,
+                80
+            ]
+        },
+        {
+            "file": "app/Filament/Vendor/Widgets/PortalBalanceWidget.php",
+            "uncovered": 10,
+            "lines": [
+                20,
+                22,
+                23,
+                24,
+                25,
+                27,
+                29,
+                30,
+                31,
+                32
+            ]
+        },
+        {
+            "file": "app/Notifications/PortalAccessNotification.php",
+            "uncovered": 10,
+            "lines": [
+                34,
+                35,
+                36,
+                39,
+                40,
+                42,
+                43,
+                44,
+                45,
+                46
+            ]
+        },
+        {
+            "file": "app/Services/AccountCsvService.php",
+            "uncovered": 10,
+            "lines": [
+                72,
+                74,
+                85,
+                87,
+                90,
+                105,
+                122,
+                123,
+                144,
+                154
+            ]
+        },
+        {
+            "file": "app/Services/WiseService.php",
+            "uncovered": 10,
+            "lines": [
+                249,
+                250,
+                251,
+                252,
+                253,
+                254,
+                255,
+                256,
+                291,
+                293
+            ]
+        },
+        {
+            "file": "app/Filament/App/Pages/CreateTeam.php",
+            "uncovered": 9,
+            "lines": [
+                27,
+                28,
+                29,
+                30,
+                31,
+                32,
+                38,
+                43,
+                48
+            ]
+        },
+        {
+            "file": "app/Http/Controllers/Api/WiseWebhookController.php",
+            "uncovered": 8,
+            "lines": [
+                58,
+                59,
+                60,
+                61,
+                64,
+                65,
+                66,
+                67
+            ]
+        },
+        {
+            "file": "app/Jobs/SyncPlaidTransactionsJob.php",
+            "uncovered": 8,
+            "lines": [
+                93,
+                111,
+                132,
+                173,
+                174,
+                175,
+                176,
+                177
+            ]
+        },
+        {
+            "file": "app/Notifications/PaymentReminderNotification.php",
+            "uncovered": 8,
+            "lines": [
+                35,
+                36,
+                37,
+                38,
+                39,
+                40,
+                41,
+                42
+            ]
+        },
+        {
+            "file": "app/Actions/Fortify/UpdateUserProfileInformation.php",
+            "uncovered": 7,
+            "lines": [
+                36,
+                52,
+                53,
+                54,
+                55,
+                56,
+                58
+            ]
+        },
+        {
+            "file": "app/Filament/App/Resources/Assets/Pages/DepreciationSchedulePage.php",
+            "uncovered": 7,
+            "lines": [
+                24,
+                30,
+                31,
+                32,
+                33,
+                34,
+                35
+            ]
+        },
+        {
+            "file": "app/Filament/App/Resources/Bills/RelationManagers/PaymentsRelationManager.php",
+            "uncovered": 7,
+            "lines": [
+                45,
+                47,
+                48,
+                49,
+                50,
+                61,
+                62
+            ]
+        },
+        {
+            "file": "app/Models/Expense.php",
+            "uncovered": 7,
+            "lines": [
+                82,
+                84,
+                89,
+                91,
+                96,
+                105,
+                111
+            ]
+        },
+        {
+            "file": "app/Models/VendorCredit.php",
+            "uncovered": 7,
+            "lines": [
+                88,
+                107,
+                108,
+                110,
+                111,
+                124,
+                200
+            ]
+        },
+        {
+            "file": "app/Modules/FixedAssets/FixedAssetsModule.php",
+            "uncovered": 7,
+            "lines": [
+                31,
+                40,
+                45,
+                50,
+                51,
+                52,
+                53
+            ]
+        },
+        {
+            "file": "app/Modules/Inventory/InventoryModule.php",
+            "uncovered": 7,
+            "lines": [
+                33,
+                42,
+                47,
+                52,
+                53,
+                54,
+                55
+            ]
+        },
+        {
+            "file": "app/Modules/Reconciliation/ReconciliationModule.php",
+            "uncovered": 7,
+            "lines": [
+                32,
+                41,
+                46,
+                51,
+                52,
+                53,
+                54
+            ]
+        },
+        {
+            "file": "app/Services/BankStatementImportService.php",
+            "uncovered": 7,
+            "lines": [
+                64,
+                65,
+                102,
+                142,
+                143,
+                175,
+                176
+            ]
+        },
+        {
+            "file": "app/Services/BillPostingService.php",
+            "uncovered": 7,
+            "lines": [
+                36,
+                40,
+                45,
+                56,
+                60,
+                76,
+                98
+            ]
+        },
+        {
+            "file": "app/Actions/Fortify/ResetUserPassword.php",
+            "uncovered": 6,
+            "lines": [
+                45,
+                46,
+                47,
+                48,
+                49,
+                50
+            ]
+        },
+        {
+            "file": "app/Actions/Fortify/UpdateUserPassword.php",
+            "uncovered": 6,
+            "lines": [
+                48,
+                49,
+                50,
+                51,
+                52,
+                53
+            ]
+        },
+        {
+            "file": "app/Filament/App/Resources/Estimates/EstimateResource.php",
+            "uncovered": 6,
+            "lines": [
+                200,
+                201,
+                202,
+                203,
+                204,
+                205
+            ]
+        },
+        {
+            "file": "app/Filament/App/Resources/SalesOrders/SalesOrderResource.php",
+            "uncovered": 6,
+            "lines": [
+                153,
+                154,
+                155,
+                156,
+                157,
+                159
+            ]
+        },
+        {
+            "file": "app/Models/Customer.php",
+            "uncovered": 6,
+            "lines": [
+                69,
+                143,
+                148,
+                149,
+                150,
+                151
+            ]
+        },
+        {
+            "file": "app/Models/TaxForm.php",
+            "uncovered": 6,
+            "lines": [
+                48,
+                49,
+                50,
+                51,
+                53,
+                55
+            ]
+        },
+        {
+            "file": "app/Providers/AppServiceProvider.php",
+            "uncovered": 6,
+            "lines": [
+                63,
+                71,
+                72,
+                73,
+                74,
+                75
+            ]
+        },
+        {
+            "file": "app/Services/GeneralLedgerService.php",
+            "uncovered": 6,
+            "lines": [
+                41,
+                43,
+                44,
+                45,
+                46,
+                50
+            ]
+        },
+        {
+            "file": "app/Services/InventoryValuationService.php",
+            "uncovered": 6,
+            "lines": [
+                21,
+                78,
+                80,
+                98,
+                99,
+                100
+            ]
+        },
+        {
+            "file": "app/Services/SageService.php",
+            "uncovered": 6,
+            "lines": [
+                403,
+                450,
+                481,
+                482,
+                483,
+                565
+            ]
+        },
+        {
+            "file": "app/Concerns/Recurring.php",
+            "uncovered": 5,
+            "lines": [
+                40,
+                44,
+                89,
+                91,
+                172
+            ]
+        },
+        {
+            "file": "app/Console/Commands/PostInvoice.php",
+            "uncovered": 5,
+            "lines": [
+                30,
+                32,
+                37,
+                38,
+                40
+            ]
+        },
+        {
+            "file": "app/Console/Commands/PostPayment.php",
+            "uncovered": 5,
+            "lines": [
+                32,
+                34,
+                39,
+                40,
+                42
+            ]
+        },
+        {
+            "file": "app/Console/Commands/UnpostInvoice.php",
+            "uncovered": 5,
+            "lines": [
+                30,
+                32,
+                37,
+                38,
+                40
+            ]
+        },
+        {
+            "file": "app/Console/Commands/UnpostPayment.php",
+            "uncovered": 5,
+            "lines": [
+                32,
+                34,
+                39,
+                40,
+                42
+            ]
+        },
+        {
+            "file": "app/Filament/App/Pages/PersonalAccessTokensPage.php",
+            "uncovered": 5,
+            "lines": [
+                32,
+                37,
+                42,
+                48,
+                54
+            ]
+        },
+        {
+            "file": "app/Filament/App/Resources/BankConnections/Pages/CreateBankConnection.php",
+            "uncovered": 5,
+            "lines": [
+                19,
+                20,
+                21,
+                22,
+                24
+            ]
+        },
+        {
+            "file": "app/Filament/App/Resources/DelayedCharges/DelayedChargeResource.php",
+            "uncovered": 5,
+            "lines": [
+                76,
+                77,
+                86,
+                87,
+                191
+            ]
+        },
+        {
+            "file": "app/Filament/App/Resources/HmrcVatReturns/Pages/CreateHmrcVatReturn.php",
+            "uncovered": 5,
+            "lines": [
+                19,
+                21,
+                22,
+                25,
+                27
+            ]
+        },
+        {
+            "file": "app/Filament/App/Resources/VendorCredits/VendorCreditResource.php",
+            "uncovered": 5,
+            "lines": [
+                87,
+                88,
+                89,
+                90,
+                285
+            ]
+        },
+        {
+            "file": "app/Http/Controllers/Api/GeneralLedgerController.php",
+            "uncovered": 5,
+            "lines": [
+                32,
+                33,
+                34,
+                35,
+                37
+            ]
+        },
+        {
+            "file": "app/Http/Controllers/SaasPremiumBillingController.php",
+            "uncovered": 5,
+            "lines": [
+                20,
+                34,
+                35,
+                37,
+                42
+            ]
+        },
+        {
+            "file": "app/Models/JournalEntry.php",
+            "uncovered": 5,
+            "lines": [
+                86,
+                92,
+                203,
+                284,
+                313
+            ]
+        },
+        {
+            "file": "app/Policies/ConnectedAccountPolicy.php",
+            "uncovered": 5,
+            "lines": [
+                20,
+                28,
+                36,
+                44,
+                52
+            ]
+        },
+        {
+            "file": "app/Services/ApprovalCandidateSnapshot.php",
+            "uncovered": 5,
+            "lines": [
+                36,
+                46,
+                60,
+                77,
+                144
+            ]
+        },
+        {
+            "file": "app/Services/BillPaymentPostingService.php",
+            "uncovered": 5,
+            "lines": [
+                59,
+                63,
+                68,
+                75,
+                96
+            ]
+        },
+        {
+            "file": "app/Services/ExchangeRateService.php",
+            "uncovered": 5,
+            "lines": [
+                80,
+                81,
+                82,
+                83,
+                84
+            ]
+        },
+        {
+            "file": "app/Services/PlaidService.php",
+            "uncovered": 5,
+            "lines": [
+                113,
+                385,
+                386,
+                388,
+                418
+            ]
+        },
+        {
+            "file": "app/Actions/Jetstream/DeleteUser.php",
+            "uncovered": 4,
+            "lines": [
+                18,
+                19,
+                20,
+                21
+            ]
+        },
+        {
+            "file": "app/Concerns/HasPayableLedgerPosting.php",
+            "uncovered": 4,
+            "lines": [
+                31,
+                39,
+                45,
+                72
+            ]
+        },
+        {
+            "file": "app/Filament/Admin/Resources/AuditLogs/AuditLogResource.php",
+            "uncovered": 4,
+            "lines": [
+                52,
+                53,
+                54,
+                55
+            ]
+        },
+        {
+            "file": "app/Filament/App/Actions/SubmitGeneratedJournal.php",
+            "uncovered": 4,
+            "lines": [
+                33,
+                34,
+                37,
+                38
+            ]
+        },
+        {
+            "file": "app/Filament/App/Resources/BankConnections/Pages/EditBankConnection.php",
+            "uncovered": 4,
+            "lines": [
+                19,
+                20,
+                21,
+                22
+            ]
+        },
+        {
+            "file": "app/Filament/App/Resources/ConsolidationGroups/Pages/EditConsolidationGroup.php",
+            "uncovered": 4,
+            "lines": [
+                32,
+                37,
+                38,
+                39
+            ]
+        },
+        {
+            "file": "app/Filament/App/Resources/SalesReceipts/SalesReceiptResource.php",
+            "uncovered": 4,
+            "lines": [
+                93,
+                94,
+                95,
+                96
+            ]
+        },
+        {
+            "file": "app/Filament/Customer/Pages/Auth/CustomerLogin.php",
+            "uncovered": 4,
+            "lines": [
+                22,
+                23,
+                24,
+                25
+            ]
+        },
+        {
+            "file": "app/Http/Controllers/Api/BillController.php",
+            "uncovered": 4,
+            "lines": [
+                20,
+                21,
+                22,
+                95
+            ]
+        },
+        {
+            "file": "app/Http/Controllers/Api/JournalEntryController.php",
+            "uncovered": 4,
+            "lines": [
+                113,
+                114,
+                116,
+                118
+            ]
+        },
+        {
+            "file": "app/Models/BillPayment.php",
+            "uncovered": 4,
+            "lines": [
+                51,
+                98,
+                118,
+                143
+            ]
+        },
+        {
+            "file": "app/Models/Budget.php",
+            "uncovered": 4,
+            "lines": [
+                57,
+                62,
+                63,
+                66
+            ]
+        },
+        {
+            "file": "app/Models/Team.php",
+            "uncovered": 4,
+            "lines": [
+                110,
+                117,
+                123,
+                124
+            ]
+        },
+        {
+            "file": "app/Filament/Admin/Resources/Budgets/Pages/EditBudget.php",
+            "uncovered": 3,
+            "lines": [
+                19,
+                20,
+                21
+            ]
+        },
+        {
+            "file": "app/Filament/Admin/Resources/Expenses/ExpenseResource.php",
+            "uncovered": 3,
+            "lines": [
+                106,
+                107,
+                108
+            ]
+        },
+        {
+            "file": "app/Filament/Admin/Resources/Expenses/Pages/EditExpense.php",
+            "uncovered": 3,
+            "lines": [
+                19,
+                20,
+                21
+            ]
+        },
+        {
+            "file": "app/Filament/Admin/Resources/Payrolls/Pages/EditPayroll.php",
+            "uncovered": 3,
+            "lines": [
+                19,
+                20,
+                21
+            ]
+        },
+        {
+            "file": "app/Filament/Admin/Resources/Users/Schemas/UserForm.php",
+            "uncovered": 3,
+            "lines": [
+                80,
+                82,
+                110
+            ]
+        },
+        {
+            "file": "app/Filament/App/Pages/PendingApprovals.php",
+            "uncovered": 3,
+            "lines": [
+                50,
+                135,
+                136
+            ]
+        },
+        {
+            "file": "app/Filament/App/Resources/AssetAcquisitions/Pages/EditAssetAcquisition.php",
+            "uncovered": 3,
+            "lines": [
+                19,
+                20,
+                21
+            ]
+        },
+        {
+            "file": "app/Filament/App/Resources/Assets/Pages/EditAsset.php",
+            "uncovered": 3,
+            "lines": [
+                19,
+                20,
+                21
+            ]
+        },
+        {
+            "file": "app/Filament/App/Resources/BankStatements/Pages/EditBankStatement.php",
+            "uncovered": 3,
+            "lines": [
+                19,
+                20,
+                21
+            ]
+        },
+        {
+            "file": "app/Filament/App/Resources/Categories/Pages/EditCategory.php",
+            "uncovered": 3,
+            "lines": [
+                19,
+                20,
+                21
+            ]
+        },
+        {
+            "file": "app/Filament/App/Resources/ChartOfAccounts/Pages/EditChartOfAccounts.php",
+            "uncovered": 3,
+            "lines": [
+                19,
+                20,
+                21
+            ]
+        },
+        {
+            "file": "app/Filament/App/Resources/Companies/Pages/EditCompany.php",
+            "uncovered": 3,
+            "lines": [
+                19,
+                20,
+                21
+            ]
+        },
+        {
+            "file": "app/Filament/App/Resources/ForecastScenarios/Pages/EditForecastScenario.php",
+            "uncovered": 3,
+            "lines": [
+                19,
+                20,
+                21
+            ]
+        },
+        {
+            "file": "app/Filament/App/Resources/HmrcVatReturns/Pages/EditHmrcVatReturn.php",
+            "uncovered": 3,
+            "lines": [
+                19,
+                20,
+                21
+            ]
+        },
+        {
+            "file": "app/Filament/App/Resources/InventoryItems/Pages/EditInventoryItem.php",
+            "uncovered": 3,
+            "lines": [
+                19,
+                20,
+                21
+            ]
+        },
+        {
+            "file": "app/Filament/App/Resources/Invoices/Pages/EditInvoice.php",
+            "uncovered": 3,
+            "lines": [
+                19,
+                20,
+                21
+            ]
+        },
+        {
+            "file": "app/Filament/App/Resources/PaymentTerms/Pages/EditPaymentTerm.php",
+            "uncovered": 3,
+            "lines": [
+                19,
+                20,
+                21
+            ]
+        },
+        {
+            "file": "app/Filament/App/Resources/Payments/Pages/EditPayment.php",
+            "uncovered": 3,
+            "lines": [
+                19,
+                20,
+                21
+            ]
+        },
+        {
+            "file": "app/Filament/App/Resources/Plans/Pages/EditPlan.php",
+            "uncovered": 3,
+            "lines": [
+                19,
+                20,
+                21
+            ]
+        },
+        {
+            "file": "app/Filament/App/Resources/PurchaseOrders/Pages/EditPurchaseOrder.php",
+            "uncovered": 3,
+            "lines": [
+                19,
+                20,
+                21
+            ]
+        },
+        {
+            "file": "app/Filament/App/Resources/PurchaseRequests/Pages/EditPurchaseRequest.php",
+            "uncovered": 3,
+            "lines": [
+                19,
+                20,
+                21
+            ]
+        },
+        {
+            "file": "app/Filament/App/Resources/ReconciliationRules/Pages/EditReconciliationRule.php",
+            "uncovered": 3,
+            "lines": [
+                19,
+                20,
+                21
+            ]
+        },
+        {
+            "file": "app/Filament/App/Resources/RevenueSchedules/Pages/EditRevenueSchedule.php",
+            "uncovered": 3,
+            "lines": [
+                19,
+                20,
+                21
+            ]
+        },
+        {
+            "file": "app/Filament/App/Resources/Subscriptions/Pages/EditSubscription.php",
+            "uncovered": 3,
+            "lines": [
+                19,
+                20,
+                21
+            ]
+        },
+        {
+            "file": "app/Filament/App/Resources/Suppliers/Pages/EditSupplier.php",
+            "uncovered": 3,
+            "lines": [
+                19,
+                20,
+                21
+            ]
+        },
+        {
+            "file": "app/Filament/App/Resources/TaxForms/Pages/EditTaxForm.php",
+            "uncovered": 3,
+            "lines": [
+                19,
+                20,
+                21
+            ]
+        },
+        {
+            "file": "app/Filament/App/Resources/TaxRates/Pages/EditTaxRate.php",
+            "uncovered": 3,
+            "lines": [
+                19,
+                20,
+                21
+            ]
+        },
+        {
+            "file": "app/Filament/App/Resources/Tenants/Pages/EditTenant.php",
+            "uncovered": 3,
+            "lines": [
+                19,
+                20,
+                21
+            ]
+        },
+        {
+            "file": "app/Filament/App/Resources/TimeEntries/Pages/EditTimeEntry.php",
+            "uncovered": 3,
+            "lines": [
+                19,
+                20,
+                21
+            ]
+        },
+        {
+            "file": "app/Filament/App/Resources/Transactions/Pages/EditTransaction.php",
+            "uncovered": 3,
+            "lines": [
+                19,
+                20,
+                21
+            ]
+        },
+        {
+            "file": "app/Http/Middleware/TrustHosts.php",
+            "uncovered": 3,
+            "lines": [
+                19,
+                20,
+                21
+            ]
+        },
+        {
+            "file": "app/Models/Company.php",
+            "uncovered": 3,
+            "lines": [
+                82,
+                90,
+                98
+            ]
+        },
+        {
+            "file": "app/Models/CreditMemoApplication.php",
+            "uncovered": 3,
+            "lines": [
+                59,
+                75,
+                98
+            ]
+        },
+        {
+            "file": "app/Models/TimeEntry.php",
+            "uncovered": 3,
+            "lines": [
+                47,
+                48,
+                50
+            ]
+        },
+        {
+            "file": "app/Models/User.php",
+            "uncovered": 3,
+            "lines": [
+                81,
+                82,
+                141
+            ]
+        },
+        {
+            "file": "app/Services/DocumentService.php",
+            "uncovered": 3,
+            "lines": [
+                64,
+                65,
+                66
+            ]
+        },
+        {
+            "file": "app/Services/SubscriptionBillingService.php",
+            "uncovered": 3,
+            "lines": [
+                25,
+                71,
+                72
+            ]
+        },
+        {
+            "file": "app/Console/Commands/SendPaymentReminders.php",
+            "uncovered": 2,
+            "lines": [
+                25,
+                27
+            ]
+        },
+        {
+            "file": "app/Exceptions/Handler.php",
+            "uncovered": 2,
+            "lines": [
+                30,
+                32
+            ]
+        },
+        {
+            "file": "app/Filament/Admin/Resources/Budgets/BudgetResource.php",
+            "uncovered": 2,
+            "lines": [
+                87,
+                88
+            ]
+        },
+        {
+            "file": "app/Filament/App/Resources/Accounts/Pages/EditAccount.php",
+            "uncovered": 2,
+            "lines": [
+                31,
+                32
+            ]
+        },
+        {
+            "file": "app/Filament/App/Resources/Bills/Pages/EditBill.php",
+            "uncovered": 2,
+            "lines": [
+                25,
+                26
+            ]
+        },
+        {
+            "file": "app/Filament/App/Resources/ChartOfAccounts/ChartOfAccountsResource.php",
+            "uncovered": 2,
+            "lines": [
+                136,
+                137
+            ]
+        },
+        {
+            "file": "app/Filament/App/Resources/CreditMemos/Pages/EditCreditMemo.php",
+            "uncovered": 2,
+            "lines": [
+                26,
+                30
+            ]
+        },
+        {
+            "file": "app/Http/Controllers/PortalAccessController.php",
+            "uncovered": 2,
+            "lines": [
+                54,
+                56
+            ]
+        },
+        {
+            "file": "app/Http/Middleware/EnsureTwoFactorEnabled.php",
+            "uncovered": 2,
+            "lines": [
+                40,
+                80
+            ]
+        },
+        {
+            "file": "app/Listeners/CreatePersonalTeam.php",
+            "uncovered": 2,
+            "lines": [
+                17,
+                18
+            ]
+        },
+        {
+            "file": "app/Listeners/SendApprovedOutboundPayment.php",
+            "uncovered": 2,
+            "lines": [
+                37,
+                39
+            ]
+        },
+        {
+            "file": "app/Listeners/SwitchTeam.php",
+            "uncovered": 2,
+            "lines": [
+                15,
+                23
+            ]
+        },
+        {
+            "file": "app/Models/ConnectedAccount.php",
+            "uncovered": 2,
+            "lines": [
+                35,
+                36
+            ]
+        },
+        {
+            "file": "app/Models/CreditMemoItem.php",
+            "uncovered": 2,
+            "lines": [
+                57,
+                71
+            ]
+        },
+        {
+            "file": "app/Providers/BroadcastServiceProvider.php",
+            "uncovered": 2,
+            "lines": [
+                17,
+                19
+            ]
+        },
+        {
+            "file": "app/Providers/FortifyServiceProvider.php",
+            "uncovered": 2,
+            "lines": [
+                40,
+                42
+            ]
+        },
+        {
+            "file": "app/Services/GeneratedJournalReview.php",
+            "uncovered": 2,
+            "lines": [
+                52,
+                102
+            ]
+        },
+        {
+            "file": "app/Services/InvoicePostingService.php",
+            "uncovered": 2,
+            "lines": [
+                40,
+                44
+            ]
+        },
+        {
+            "file": "app/Services/PaymentPostingService.php",
+            "uncovered": 2,
+            "lines": [
+                40,
+                48
+            ]
+        },
+        {
+            "file": "app/Services/RevenueRecognitionService.php",
+            "uncovered": 2,
+            "lines": [
+                19,
+                64
+            ]
+        },
+        {
+            "file": "app/Support/PersistedTeamAccess.php",
+            "uncovered": 2,
+            "lines": [
+                20,
+                40
+            ]
+        },
+        {
+            "file": "app/Actions/Jetstream/AddTeamMember.php",
+            "uncovered": 1,
+            "lines": [
+                68
+            ]
+        },
+        {
+            "file": "app/Actions/Jetstream/DeleteTeam.php",
+            "uncovered": 1,
+            "lines": [
+                17
+            ]
+        },
+        {
+            "file": "app/Actions/Jetstream/InviteTeamMember.php",
+            "uncovered": 1,
+            "lines": [
+                73
+            ]
+        },
+        {
+            "file": "app/Concerns/Approvable.php",
+            "uncovered": 1,
+            "lines": [
+                35
+            ]
+        },
+        {
+            "file": "app/Console/Commands/BackfillTenancy.php",
+            "uncovered": 1,
+            "lines": [
+                63
+            ]
+        },
+        {
+            "file": "app/Console/Commands/PruneDocuments.php",
+            "uncovered": 1,
+            "lines": [
+                21
+            ]
+        },
+        {
+            "file": "app/Filament/Admin/Resources/Users/Pages/CreateUser.php",
+            "uncovered": 1,
+            "lines": [
+                36
+            ]
+        },
+        {
+            "file": "app/Filament/App/Pages/AccountSetupWizard.php",
+            "uncovered": 1,
+            "lines": [
+                140
+            ]
+        },
+        {
+            "file": "app/Filament/App/Pages/ConsolidatedReports.php",
+            "uncovered": 1,
+            "lines": [
+                133
+            ]
+        },
+        {
+            "file": "app/Filament/App/Pages/ForecastComparison.php",
+            "uncovered": 1,
+            "lines": [
+                100
+            ]
+        },
+        {
+            "file": "app/Filament/App/Resources/CreditMemos/Pages/CreateCreditMemo.php",
+            "uncovered": 1,
+            "lines": [
+                24
+            ]
+        },
+        {
+            "file": "app/Filament/App/Resources/RefundReceipts/Pages/CreateRefundReceipt.php",
+            "uncovered": 1,
+            "lines": [
+                21
+            ]
+        },
+        {
+            "file": "app/Filament/App/Resources/RefundReceipts/Pages/EditRefundReceipt.php",
+            "uncovered": 1,
+            "lines": [
+                21
+            ]
+        },
+        {
+            "file": "app/Filament/App/Resources/SalesReceipts/Pages/CreateSalesReceipt.php",
+            "uncovered": 1,
+            "lines": [
+                21
+            ]
+        },
+        {
+            "file": "app/Filament/App/Resources/SalesReceipts/Pages/EditSalesReceipt.php",
+            "uncovered": 1,
+            "lines": [
+                21
+            ]
+        },
+        {
+            "file": "app/Filament/App/Resources/VendorCredits/Pages/CreateVendorCredit.php",
+            "uncovered": 1,
+            "lines": [
+                21
+            ]
+        },
+        {
+            "file": "app/Filament/App/Resources/VendorCredits/Pages/EditVendorCredit.php",
+            "uncovered": 1,
+            "lines": [
+                21
+            ]
+        },
+        {
+            "file": "app/Http/Controllers/Api/QboWebhookController.php",
+            "uncovered": 1,
+            "lines": [
+                58
+            ]
+        },
+        {
+            "file": "app/Http/Controllers/Api/RevolutController.php",
+            "uncovered": 1,
+            "lines": [
+                112
+            ]
+        },
+        {
+            "file": "app/Http/Middleware/Authenticate.php",
+            "uncovered": 1,
+            "lines": [
+                18
+            ]
+        },
+        {
+            "file": "app/Listeners/RequireJournalApprovalForPosting.php",
+            "uncovered": 1,
+            "lines": [
+                63
+            ]
+        },
+        {
+            "file": "app/Models/ApprovalRule.php",
+            "uncovered": 1,
+            "lines": [
+                16
+            ]
+        },
+        {
+            "file": "app/Models/BillItem.php",
+            "uncovered": 1,
+            "lines": [
+                51
+            ]
+        },
+        {
+            "file": "app/Models/InvoiceItem.php",
+            "uncovered": 1,
+            "lines": [
+                85
+            ]
+        },
+        {
+            "file": "app/Models/OutboundPayment.php",
+            "uncovered": 1,
+            "lines": [
+                58
+            ]
+        },
+        {
+            "file": "app/Models/SalesOrder.php",
+            "uncovered": 1,
+            "lines": [
+                73
+            ]
+        },
+        {
+            "file": "app/Models/Vendor.php",
+            "uncovered": 1,
+            "lines": [
+                63
+            ]
+        },
+        {
+            "file": "app/Models/VendorCreditItem.php",
+            "uncovered": 1,
+            "lines": [
+                59
+            ]
+        },
+        {
+            "file": "app/Notifications/Concerns/ResolvesChannels.php",
+            "uncovered": 1,
+            "lines": [
+                36
+            ]
+        },
+        {
+            "file": "app/Services/ApprovalSourceLock.php",
+            "uncovered": 1,
+            "lines": [
+                31
+            ]
+        },
+        {
+            "file": "app/Services/BudgetService.php",
+            "uncovered": 1,
+            "lines": [
+                81
+            ]
+        },
+        {
+            "file": "app/Services/FinancialStatementService.php",
+            "uncovered": 1,
+            "lines": [
+                312
+            ]
+        },
+        {
+            "file": "app/Services/MenuService.php",
+            "uncovered": 1,
+            "lines": [
+                56
+            ]
+        },
+        {
+            "file": "app/Services/PostingReversalService.php",
+            "uncovered": 1,
+            "lines": [
+                74
+            ]
+        },
+        {
+            "file": "app/Services/ReconciliationService.php",
+            "uncovered": 1,
+            "lines": [
+                163
+            ]
+        },
+        {
+            "file": "app/Services/RevolutService.php",
+            "uncovered": 1,
+            "lines": [
+                231
+            ]
+        },
+        {
+            "file": "app/Services/SalesOrderService.php",
+            "uncovered": 1,
+            "lines": [
+                60
+            ]
+        },
+        {
+            "file": "app/Services/XeroService.php",
+            "uncovered": 1,
+            "lines": [
+                548
+            ]
+        },
+        {
+            "file": "app/View/Components/AppLayout.php",
+            "uncovered": 1,
+            "lines": [
+                14
+            ]
+        }
+    ]
+}

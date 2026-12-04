@@ -11,6 +11,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 
 class BillController extends Controller
 {
@@ -72,7 +73,11 @@ class BillController extends Controller
             'notes' => 'sometimes|nullable|string',
         ]);
 
-        $bill->update($validated);
+        try {
+            $bill->update($validated);
+        } catch (\DomainException $exception) {
+            throw ValidationException::withMessages(['bill' => $exception->getMessage()]);
+        }
 
         return response()->json($bill);
     }
@@ -81,7 +86,11 @@ class BillController extends Controller
     {
         $this->authorizeTeam($request, $bill);
 
-        $bill->delete();
+        try {
+            $bill->delete();
+        } catch (\DomainException $exception) {
+            throw ValidationException::withMessages(['bill' => $exception->getMessage()]);
+        }
 
         return response()->json(['deleted' => true]);
     }

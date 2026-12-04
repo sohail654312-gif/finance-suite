@@ -5,9 +5,14 @@ declare(strict_types=1);
 namespace App\Services;
 
 use App\Models\Account;
+use App\Models\Currency;
+use App\Models\JournalEntry;
 use App\Models\JournalEntryLine;
+use App\Support\PersistedTeamAccess;
 use Carbon\Carbon;
+use Closure;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Validator;
 
 class FinancialStatementService
 {
@@ -42,13 +47,41 @@ class FinancialStatementService
      */
     private function scopedTeamId(): int
     {
-        return $this->teamOverride ?? auth()->user()->current_team_id ?? -1;
+        return $this->teamOverride ?? PersistedTeamAccess::selectedTeamId() ?? -1;
+    }
+
+    /**
+     * @template TResult of array
+     *
+     * @param  Closure(self): TResult  $report
+     * @return TResult
+     */
+    private function readReport(Closure $report): array
+    {
+        $teamId = $this->scopedTeamId();
+
+        return app(FinancialReportSnapshot::class)->read([$teamId], fn () => $report($this->withTeam($teamId)));
+    }
+
+    private function validatePeriod(?Carbon $start, Carbon $end): void
+    {
+        if ($start !== null) {
+            Validator::make(['start_date' => $start->toDateString(), 'end_date' => $end->toDateString()],
+                ['end_date' => 'after_or_equal:start_date'])->validate();
+        }
     }
 
     /**
      * Generate Profit & Loss (Income Statement) for a given period
      */
     public function profitAndLoss(Carbon $startDate, Carbon $endDate): array
+    {
+        $this->validatePeriod($startDate, $endDate);
+
+        return $this->readReport(fn (self $snapshot): array => $snapshot->profitAndLossWithinSnapshot($startDate, $endDate));
+    }
+
+    private function profitAndLossWithinSnapshot(Carbon $startDate, Carbon $endDate): array
     {
         $teamId = $this->scopedTeamId();
 
@@ -61,6 +94,7 @@ class FinancialStatementService
         // Get expense accounts
         $expenseAccounts = Account::where('team_id', $teamId)
             ->where('account_type', 'expense')
+            ->whereRaw('LOWER(account_name) NOT LIKE ?', ['%cost of goods%'])
             ->orderBy('account_number')
             ->get();
 
@@ -69,7 +103,7 @@ class FinancialStatementService
         $cogsAccounts = Account::where('team_id', $teamId)
             ->where(function ($query): void {
                 $query->where('account_type', 'cost_of_goods_sold')
-                    ->orWhere('account_name', 'like', '%cost of goods%');
+                    ->orWhereRaw('LOWER(account_name) LIKE ?', ['%cost of goods%']);
             })
             ->orderBy('account_number')
             ->get();
@@ -80,11 +114,11 @@ class FinancialStatementService
         $expenses = $this->calculateAccountsBalance($expenseAccounts, $startDate, $endDate);
 
         // Calculate totals
-        $totalRevenue = $revenue->sum('balance');
-        $totalCogs = abs((float) $cogs->sum('balance'));
-        $grossProfit = $totalRevenue - $totalCogs;
-        $totalExpenses = abs((float) $expenses->sum('balance'));
-        $netIncome = $grossProfit - $totalExpenses;
+        $totalRevenue = $this->sumBalances($revenue);
+        $totalCogs = $this->sumBalances($cogs);
+        $grossProfit = bcsub($totalRevenue, $totalCogs, 2);
+        $totalExpenses = $this->sumBalances($expenses);
+        $netIncome = bcsub($grossProfit, $totalExpenses, 2);
 
         return [
             'period' => [
@@ -113,11 +147,16 @@ class FinancialStatementService
      */
     public function balanceSheet(Carbon $asOfDate): array
     {
+        return $this->readReport(fn (self $snapshot): array => $snapshot->balanceSheetWithinSnapshot($asOfDate));
+    }
+
+    private function balanceSheetWithinSnapshot(Carbon $asOfDate): array
+    {
         $teamId = $this->scopedTeamId();
 
         // Get asset accounts
         $assetAccounts = Account::where('team_id', $teamId)
-            ->whereIn('account_type', ['asset', 'bank', 'current_asset', 'fixed_asset', 'other_asset'])
+            ->whereIn('account_type', ['asset', 'bank', 'cash', 'current_asset', 'fixed_asset', 'other_asset'])
             ->orderBy('account_number')
             ->get();
 
@@ -142,9 +181,9 @@ class FinancialStatementService
         $retainedEarnings = $this->calculateRetainedEarnings($asOfDate);
 
         // Calculate totals
-        $totalAssets = $assets->sum('balance');
-        $totalLiabilities = abs((float) $liabilities->sum('balance'));
-        $totalEquity = $equity->sum('balance') + $retainedEarnings;
+        $totalAssets = $this->sumBalances($assets);
+        $totalLiabilities = $this->sumBalances($liabilities);
+        $totalEquity = bcadd($this->sumBalances($equity), $retainedEarnings, 2);
 
         return [
             'as_of_date' => $asOfDate->toDateString(),
@@ -161,7 +200,7 @@ class FinancialStatementService
                 'retained_earnings' => $retainedEarnings,
                 'total' => $totalEquity,
             ],
-            'total_liabilities_and_equity' => $totalLiabilities + $totalEquity,
+            'total_liabilities_and_equity' => bcadd($totalLiabilities, $totalEquity, 2),
         ];
     }
 
@@ -170,40 +209,9 @@ class FinancialStatementService
      */
     public function cashFlowStatement(Carbon $startDate, Carbon $endDate): array
     {
-        // Get net income from P&L
-        $profitLoss = $this->profitAndLoss($startDate, $endDate);
-        $netIncome = $profitLoss['net_income'];
+        $this->validatePeriod($startDate, $endDate);
 
-        // Operating Activities
-        $operatingActivities = $this->calculateOperatingCashFlow($startDate, $endDate, $netIncome);
-
-        // Investing Activities
-        $investingActivities = $this->calculateInvestingCashFlow($startDate, $endDate);
-
-        // Financing Activities
-        $financingActivities = $this->calculateFinancingCashFlow($startDate, $endDate);
-
-        // Calculate net change in cash
-        $netCashFlow = $operatingActivities['net_cash_from_operations']
-                      + $investingActivities['net_cash_from_investing']
-                      + $financingActivities['net_cash_from_financing'];
-
-        // Get beginning and ending cash balances
-        $beginningCash = $this->getCashBalance($startDate->copy()->subDay());
-        $endingCash = $this->getCashBalance($endDate);
-
-        return [
-            'period' => [
-                'start_date' => $startDate->toDateString(),
-                'end_date' => $endDate->toDateString(),
-            ],
-            'operating_activities' => $operatingActivities,
-            'investing_activities' => $investingActivities,
-            'financing_activities' => $financingActivities,
-            'net_change_in_cash' => $netCashFlow,
-            'beginning_cash' => $beginningCash,
-            'ending_cash' => $endingCash,
-        ];
+        return $this->readReport(fn (self $snapshot): array => $snapshot->cashFlowWithinSnapshot($startDate, $endDate));
     }
 
     /**
@@ -216,8 +224,10 @@ class FinancialStatementService
      */
     protected function calculateAccountsBalance($accounts, $startDate, $endDate)
     {
-        return $accounts->map(function ($account) use ($startDate, $endDate): array {
-            $balance = $this->getAccountBalance($account->id, $startDate, $endDate);
+        $balances = $this->postedBalances($accounts, $startDate, $endDate);
+
+        return $accounts->map(function ($account) use ($balances): array {
+            $balance = $balances[$account->id] ?? '0.00';
 
             return [
                 'id' => $account->id,
@@ -228,133 +238,167 @@ class FinancialStatementService
             ];
         })->filter(
             // Only show accounts with non-zero balances
-            fn ($account): bool => abs((float) $account['balance']) > 0.01);
+            fn ($account): bool => bccomp($account['balance'], '0.00', 2) !== 0);
     }
 
     /**
-     * Get account balance for a specific period
-     *
-     * @param  Carbon|null  $startDate
+     * @param  Collection<int, Account>  $accounts
+     * @return array<int, string>
      */
-    protected function getAccountBalance(int $accountId, $startDate, Carbon $endDate): float
+    public function postedBalances(Collection $accounts, ?Carbon $startDate, Carbon $endDate): array
     {
-        $account = Account::find($accountId);
-        if (! $account) {
-            return 0;
+        $this->validatePeriod($startDate, $endDate);
+
+        return $this->readReport(fn (self $snapshot): array => $snapshot->balancesWithinSnapshot($accounts, $startDate, $endDate));
+    }
+
+    /** @param Collection<int, Account> $accounts
+     * @return array<int, string>
+     */
+    private function balancesWithinSnapshot(Collection $accounts, ?Carbon $startDate, Carbon $endDate): array
+    {
+        $teamId = $this->scopedTeamId();
+        $sources = Account::query()->where('team_id', $teamId)->whereKey($accounts->pluck('id')->all())->get()->keyBy('id');
+        $balances = [];
+        foreach ($sources as $account) {
+            $balances[$account->id] = $startDate === null ? bcadd((string) ($account->getRawOriginal('opening_balance') ?? '0.00'), '0.00', 2) : '0.00';
         }
-
-        $query = JournalEntryLine::where('account_id', $accountId)
-            ->whereHas('journalEntry', function ($q) use ($startDate, $endDate): void {
-                $q->where('is_posted', true)
-                    ->where('entry_date', '<=', $endDate);
-
-                if ($startDate) {
-                    $q->where('entry_date', '>=', $startDate);
+        $lines = JournalEntryLine::query()->whereIn('account_id', $sources->modelKeys())
+            ->whereHas('journalEntry', function ($query) use ($teamId, $startDate, $endDate): void {
+                $query->where('team_id', $teamId)->where('is_posted', true)->whereDate('entry_date', '<=', $endDate->toDateString());
+                if ($startDate !== null) {
+                    $query->whereDate('entry_date', '>=', $startDate->toDateString());
                 }
-            });
-
-        $debits = $query->sum('debit_amount');
-        $credits = $query->sum('credit_amount');
-
-        // Calculate balance based on account type
-        // Assets and Expenses: Debit increases, Credit decreases
-        // Liabilities, Equity, Revenue: Credit increases, Debit decreases
-        $normalBalanceIsDebit = in_array($account->account_type, ['asset', 'expense', 'bank', 'current_asset', 'fixed_asset', 'other_asset', 'cost_of_goods_sold']);
-
-        $balance = $normalBalanceIsDebit ? ($debits - $credits) : ($credits - $debits);
-
-        // Add opening balance if no start date (balance sheet)
-        if (! $startDate && $account->opening_balance) {
-            $balance += $account->opening_balance;
+            })->cursor();
+        foreach ($lines as $line) {
+            $account = $sources[$line->account_id];
+            $movement = bcsub(ApprovalCandidateSnapshot::decimal($line->getRawOriginal('debit_amount')),
+                ApprovalCandidateSnapshot::decimal($line->getRawOriginal('credit_amount')), 2);
+            $balances[$line->account_id] = $account->normal_balance === 'debit'
+                ? bcadd($balances[$line->account_id], $movement, 2) : bcsub($balances[$line->account_id], $movement, 2);
         }
 
-        return $balance;
+        return $balances;
     }
 
-    /**
-     * Calculate retained earnings as of a specific date
-     */
-    protected function calculateRetainedEarnings(Carbon $asOfDate): float
+    /** @param Collection<int, array<string, mixed>> $accounts */
+    private function sumBalances(Collection $accounts): string
     {
-        // Get net income from the beginning of time to the as-of date
-        $startOfTime = Carbon::parse('2000-01-01'); // Or your company's start date
-        $profitLoss = $this->profitAndLoss($startOfTime, $asOfDate);
+        $total = '0.00';
+        foreach ($accounts as $account) {
+            $total = bcadd($total, $account['balance'], 2);
+        }
 
-        return $profitLoss['net_income'];
+        return $total;
     }
 
-    /**
-     * Calculate operating cash flow
-     */
-    protected function calculateOperatingCashFlow(Carbon $startDate, Carbon $endDate, float $netIncome): array
+    protected function calculateRetainedEarnings(Carbon $asOfDate): string
     {
-        // Simplified version - in a real implementation, you'd add back non-cash expenses
-        // and adjust for changes in working capital
+        $first = JournalEntry::query()->where('team_id', $this->scopedTeamId())->where('is_posted', true)
+            ->whereDate('entry_date', '<=', $asOfDate->toDateString())->min('entry_date');
 
-        $adjustments = [
-            'depreciation' => 0, // Would need to calculate from depreciation entries
-            'accounts_receivable_change' => 0,
-            'accounts_payable_change' => 0,
-            'inventory_change' => 0,
-        ];
-
-        $netCashFromOperations = $netIncome + array_sum($adjustments);
-
-        return [
-            'net_income' => $netIncome,
-            'adjustments' => $adjustments,
-            'net_cash_from_operations' => $netCashFromOperations,
-        ];
+        return $first === null ? '0.00' : $this->profitAndLossWithinSnapshot(Carbon::parse($first), $asOfDate)['net_income'];
     }
 
-    /**
-     * Calculate investing cash flow
-     */
-    protected function calculateInvestingCashFlow(Carbon $startDate, Carbon $endDate): array
+    /** @return array<string, mixed> */
+    private function cashFlowWithinSnapshot(Carbon $startDate, Carbon $endDate): array
     {
-        // Get cash flows from investing activities (purchase/sale of fixed assets, investments)
-        $fixedAssetPurchases = 0; // Would calculate from asset acquisition transactions
-        $fixedAssetSales = 0;
+        $teamId = $this->scopedTeamId();
+        $cash = Account::query()->where('team_id', $teamId)->where(function ($query): void {
+            $query->where('account_number', 1000)->orWhereIn('account_type', ['bank', 'cash']);
+        })->with('currency')->get();
+        foreach ($cash as $account) {
+            if (! in_array($account->account_type, ['asset', 'bank', 'cash'], true) || $account->normal_balance !== 'debit') {
+                throw new \DomainException('Cash-flow accounts require a debit-normal cash or bank account.');
+            }
+        }
+        $defaultCurrency = Currency::query()->where('is_default', true)->first();
+        if ($cash->map(fn (Account $account): string => (string) ($account->currency_id ?? $defaultCurrency?->getKey() ?? 'base'))->unique()->count() > 1) {
+            throw new \DomainException('Cash-flow accounts require one functional currency; convert foreign cash before combining it.');
+        }
+        $beginning = '0.00';
+        foreach ($this->balancesWithinSnapshot($cash, null, $startDate->copy()->subDay()) as $balance) {
+            $beginning = bcadd($beginning, $balance, 2);
+        }
+        $ending = '0.00';
+        foreach ($this->balancesWithinSnapshot($cash, null, $endDate) as $balance) {
+            $ending = bcadd($ending, $balance, 2);
+        }
+        $activities = array_fill_keys(['operating', 'investing', 'financing'], ['cash_receipts' => '0.00', 'cash_payments' => '0.00']);
+        $cashIds = array_fill_keys($cash->modelKeys(), true);
+        $unclassified = [];
+        $movement = '0.00';
+        $unclassifiedNet = '0.00';
+        $transfers = 0;
+        $journals = JournalEntry::query()->where('team_id', $teamId)->where('is_posted', true)
+            ->whereDate('entry_date', '>=', $startDate->toDateString())->whereDate('entry_date', '<=', $endDate->toDateString())
+            ->whereHas('lines', fn ($query) => $query->whereIn('account_id', array_keys($cashIds)))
+            ->with('lines.account')->lazyById(100);
+        foreach ($journals as $journal) {
+            $cashIn = '0.00';
+            $cashOut = '0.00';
+            $debits = '0.00';
+            $credits = '0.00';
+            $allCash = true;
+            $valid = $journal->lines->count() >= 2;
+            foreach ($journal->lines as $line) {
+                $debit = ApprovalCandidateSnapshot::decimal($line->getRawOriginal('debit_amount'));
+                $credit = ApprovalCandidateSnapshot::decimal($line->getRawOriginal('credit_amount'));
+                $debits = bcadd($debits, $debit, 2);
+                $credits = bcadd($credits, $credit, 2);
+                $valid = $valid && (int) $line->account->team_id === $teamId
+                    && ((bccomp($debit, '0.00', 2) > 0) !== (bccomp($credit, '0.00', 2) > 0));
+                if (isset($cashIds[$line->account_id])) {
+                    $cashIn = bcadd($cashIn, $debit, 2);
+                    $cashOut = bcadd($cashOut, $credit, 2);
+                } else {
+                    $allCash = false;
+                }
+            }
+            $valid = $valid && bccomp($debits, $credits, 2) === 0;
+            $net = bcsub($cashIn, $cashOut, 2);
+            $movement = bcadd($movement, $net, 2);
+            if ($valid && $allCash && bccomp($net, '0.00', 2) === 0) {
+                $transfers++;
 
-        return [
-            'fixed_asset_purchases' => $fixedAssetPurchases,
-            'fixed_asset_sales' => $fixedAssetSales,
-            'net_cash_from_investing' => $fixedAssetSales - $fixedAssetPurchases,
-        ];
-    }
+                continue;
+            }
+            $reason = match (true) {
+                ! $valid => 'invalid_posted_journal',
+                bccomp($cashIn, '0.00', 2) > 0 && bccomp($cashOut, '0.00', 2) > 0 => 'mixed_cash_directions',
+                ! array_key_exists((string) $journal->cash_flow_activity, $activities) => 'activity_not_selected',
+                default => null,
+            };
+            if ($reason !== null) {
+                $unclassified[] = ['journal_entry_id' => $journal->getKey(), 'entry_date' => $journal->entry_date->toDateString(),
+                    'reference_number' => $journal->reference_number, 'cash_receipts' => $cashIn, 'cash_payments' => $cashOut,
+                    'net_cash' => $net, 'reason' => $reason];
+                $unclassifiedNet = bcadd($unclassifiedNet, $net, 2);
 
-    /**
-     * Calculate financing cash flow
-     */
-    protected function calculateFinancingCashFlow(Carbon $startDate, Carbon $endDate): array
-    {
-        // Get cash flows from financing activities (loans, equity, dividends)
-        $loanProceeds = 0; // Would calculate from loan transactions
-        $loanRepayments = 0;
-        $ownerContributions = 0;
-        $ownerDraws = 0;
+                continue;
+            }
+            $activity = (string) $journal->cash_flow_activity;
+            $activities[$activity]['cash_receipts'] = bcadd($activities[$activity]['cash_receipts'], $cashIn, 2);
+            $activities[$activity]['cash_payments'] = bcadd($activities[$activity]['cash_payments'], $cashOut, 2);
+        }
+        $keys = ['operating' => 'net_cash_from_operations', 'investing' => 'net_cash_from_investing', 'financing' => 'net_cash_from_financing'];
+        $classified = '0.00';
+        foreach ($keys as $activity => $key) {
+            $activities[$activity][$key] = bcsub($activities[$activity]['cash_receipts'], $activities[$activity]['cash_payments'], 2);
+            $classified = bcadd($classified, $activities[$activity][$key], 2);
+        }
+        $variance = bcsub(bcsub($ending, $beginning, 2), $movement, 2);
+        $firstCash = $cash->first();
+        $currency = $firstCash !== null ? ($firstCash->currency ?? $defaultCurrency) : $defaultCurrency;
 
-        return [
-            'loan_proceeds' => $loanProceeds,
-            'loan_repayments' => $loanRepayments,
-            'owner_contributions' => $ownerContributions,
-            'owner_draws' => $ownerDraws,
-            'net_cash_from_financing' => $loanProceeds - $loanRepayments + $ownerContributions - $ownerDraws,
-        ];
-    }
-
-    /**
-     * Get cash balance as of a specific date
-     */
-    protected function getCashBalance(Carbon $asOfDate): float
-    {
-        $cashAccounts = Account::where('team_id', $this->scopedTeamId())
-            ->where(function ($query): void {
-                $query->whereIn('account_type', ['bank', 'cash'])
-                    ->orWhere('account_name', 'like', '%cash%');
-            })
-            ->get();
-
-        return $cashAccounts->sum(fn ($account): float => $this->getAccountBalance($account->id, null, $asOfDate));
+        return ['method' => 'direct', 'period' => ['start_date' => $startDate->toDateString(), 'end_date' => $endDate->toDateString()],
+            'team_id' => $teamId, 'currency' => $currency?->code,
+            'operating_activities' => $activities['operating'], 'investing_activities' => $activities['investing'],
+            'financing_activities' => $activities['financing'], 'beginning_cash' => $beginning, 'ending_cash' => $ending,
+            'net_change_in_cash' => $movement, 'classified_change_in_cash' => $classified, 'unclassified_net_change_in_cash' => $unclassifiedNet,
+            'unclassified_journals' => $unclassified, 'cash_transfers_excluded' => $transfers,
+            'cash_accounts_configured' => $cash->isNotEmpty(), 'reconciliation_variance' => $variance,
+            'reconciled' => bccomp($variance, '0.00', 2) === 0,
+            'classification_complete' => $cash->isNotEmpty() && $unclassified === [] && bccomp($variance, '0.00', 2) === 0];
     }
 }

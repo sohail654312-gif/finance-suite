@@ -8,6 +8,7 @@ use App\Exceptions\ApprovalDeniedException;
 use App\Models\ApprovalRule;
 use App\Models\BankConnection;
 use App\Models\OutboundPayment;
+use App\Models\Team;
 use App\Models\User;
 use App\Services\ApprovalService;
 use App\Services\TeamManagementService;
@@ -44,6 +45,7 @@ class OutboundPaymentApprovalTest extends TestCase
         app(TeamManagementService::class)->createPersonalTeamForUser($this->maker);
         $this->maker = $this->maker->fresh();
         $this->team = (int) $this->maker->current_team_id;
+        setPermissionsTeamId($this->team);
         Role::findOrCreate('approver', 'web');
         $this->maker->assignRole('approver');
 
@@ -121,6 +123,7 @@ class OutboundPaymentApprovalTest extends TestCase
 
         // A different approver on the same team approves.
         $checker = User::factory()->create(['current_team_id' => $this->team]);
+        Team::findOrFail($this->team)->users()->attach($checker, ['role' => 'accountant']);
         $checker->assignRole('approver');
 
         $payment = OutboundPayment::first();

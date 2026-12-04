@@ -9,28 +9,37 @@ use Illuminate\Database\Eloquent\Model;
 
 final class TenantOwnership
 {
-    public static function currentTeamId(?Authenticatable $user): ?int
+    public static function currentTeamId(?Authenticatable $user, bool $write = false): ?int
     {
         if (! $user instanceof Model || ! method_exists($user, 'belongsToTeam')) {
             return null;
         }
 
-        $rawTeamId = $user->getAttribute('current_team_id');
+        $actor = $user->newQuery()->whereKey($user->getAuthIdentifier())->first();
+        if (! $actor instanceof Model || ! method_exists($actor, 'belongsToTeam')) {
+            return null;
+        }
+        $rawTeamId = $actor->getAttribute('current_team_id');
         if (! is_numeric($rawTeamId) || (int) $rawTeamId < 1) {
             return null;
         }
 
-        $team = $user->getRelationValue('currentTeam');
-        if (! $team instanceof Model || ! $user->belongsToTeam($team)) {
+        $team = $actor->getRelationValue('currentTeam');
+        if (! $team instanceof Model || (int) $team->getKey() !== (int) $rawTeamId || ! $actor->belongsToTeam($team)) {
             return null;
+        }
+        if ($write && (string) $team->getAttribute('user_id') !== (string) $actor->getKey()) {
+            if (! method_exists($team, 'users') || ! $team->users()->whereKey($actor->getKey())->wherePivotIn('role', ['admin', 'accountant'])->exists()) {
+                return null;
+            }
         }
 
         return (int) $rawTeamId;
     }
 
-    public static function owns(?Authenticatable $user, mixed $teamId): bool
+    public static function owns(?Authenticatable $user, mixed $teamId, bool $write = false): bool
     {
-        $currentTeamId = self::currentTeamId($user);
+        $currentTeamId = self::currentTeamId($user, $write);
 
         return $currentTeamId !== null
             && is_numeric($teamId)

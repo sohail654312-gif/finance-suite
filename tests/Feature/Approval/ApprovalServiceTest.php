@@ -8,6 +8,7 @@ use App\Exceptions\ApprovalDeniedException;
 use App\Models\ApprovalRule;
 use App\Models\ApprovalStep;
 use App\Models\Bill;
+use App\Models\Team;
 use App\Models\User;
 use App\Services\ApprovalService;
 use App\Services\TeamManagementService;
@@ -30,7 +31,7 @@ class ApprovalServiceTest extends TestCase
         // Bill's real amount column is `total_amount` (the plan's draft used `total`, which
         // doesn't exist on this model — see Task 2 note).
         $bill = Bill::factory()->create(['team_id' => $team, 'total_amount' => 9000, 'approval_status' => 'draft']);
-        $bill->submitForApproval();
+        $this->submit($bill);
         $svc = app(ApprovalService::class);
 
         $svc->approve($bill->approvalRequest()->first()->steps()->where('position', 1)->first(), $manager);
@@ -47,7 +48,7 @@ class ApprovalServiceTest extends TestCase
         $intruder = $this->userWithRoleOnTeam('clerk', $team);
         ApprovalRule::create(['team_id' => $team, 'approvable_type' => 'Bill', 'min_amount' => 0, 'steps' => ['manager'], 'is_active' => true]);
         $bill = Bill::factory()->create(['team_id' => $team, 'total_amount' => 9000, 'approval_status' => 'draft']);
-        $bill->submitForApproval();
+        $this->submit($bill);
         $step = $bill->approvalRequest()->first()->steps()->first();
 
         $this->expectException(ApprovalDeniedException::class);
@@ -60,7 +61,7 @@ class ApprovalServiceTest extends TestCase
         [$team, $manager] = $this->userWithRole('manager');
         ApprovalRule::create(['team_id' => $team, 'approvable_type' => 'Bill', 'min_amount' => 0, 'steps' => ['manager'], 'is_active' => true]);
         $bill = Bill::factory()->create(['team_id' => $team, 'total_amount' => 9000, 'approval_status' => 'draft']);
-        $bill->submitForApproval();
+        $this->submit($bill);
 
         app(ApprovalService::class)->reject($bill->approvalRequest()->first()->steps()->first(), $manager, 'over budget');
         $this->assertSame('rejected', $bill->fresh()->approval_status);
@@ -74,7 +75,7 @@ class ApprovalServiceTest extends TestCase
         $fd = $this->userWithRoleOnTeam('finance_director', $team);
         ApprovalRule::create(['team_id' => $team, 'approvable_type' => 'Bill', 'min_amount' => 0, 'steps' => ['manager', 'finance_director'], 'is_active' => true]);
         $bill = Bill::factory()->create(['team_id' => $team, 'total_amount' => 9000, 'approval_status' => 'draft']);
-        $bill->submitForApproval();
+        $this->submit($bill);
 
         $svc = app(ApprovalService::class);
         $step2 = $bill->approvalRequest()->first()->steps()->where('position', 2)->first();
@@ -99,7 +100,7 @@ class ApprovalServiceTest extends TestCase
         $fd = $this->userWithRoleOnTeam('finance_director', $team);
         ApprovalRule::create(['team_id' => $team, 'approvable_type' => 'Bill', 'min_amount' => 0, 'steps' => ['manager', 'finance_director'], 'is_active' => true]);
         $bill = Bill::factory()->create(['team_id' => $team, 'total_amount' => 9000, 'approval_status' => 'draft']);
-        $bill->submitForApproval();
+        $this->submit($bill);
 
         $svc = app(ApprovalService::class);
         $req = $bill->approvalRequest()->first();
@@ -134,7 +135,7 @@ class ApprovalServiceTest extends TestCase
         [$outsiderTeam, $outsider] = $this->userWithRole('manager');
         ApprovalRule::create(['team_id' => $team, 'approvable_type' => 'Bill', 'min_amount' => 0, 'steps' => ['manager'], 'is_active' => true]);
         $bill = Bill::factory()->create(['team_id' => $team, 'total_amount' => 9000, 'approval_status' => 'draft']);
-        $bill->submitForApproval();
+        $this->submit($bill);
         $step = $bill->approvalRequest()->first()->steps()->first();
 
         $svc = app(ApprovalService::class);
@@ -158,6 +159,7 @@ class ApprovalServiceTest extends TestCase
         $user = User::factory()->create();
         app(TeamManagementService::class)->createPersonalTeamForUser($user);
         $user = $user->fresh();
+        setPermissionsTeamId($user->current_team_id);
         Role::findOrCreate($role, 'web');
         $user->assignRole($role);
 
@@ -167,9 +169,19 @@ class ApprovalServiceTest extends TestCase
     private function userWithRoleOnTeam(string $role, int $team): User
     {
         $user = User::factory()->create(['current_team_id' => $team]);
+        Team::findOrFail($team)->users()->attach($user, ['role' => 'accountant']);
+        setPermissionsTeamId($user->current_team_id);
         Role::findOrCreate($role, 'web');
         $user->assignRole($role);
 
         return $user;
+    }
+
+    private function submit(Bill $bill): void
+    {
+        $maker = User::factory()->create(['current_team_id' => $bill->team_id]);
+        Team::findOrFail($bill->team_id)->users()->attach($maker, ['role' => 'accountant']);
+        $this->actingAs($maker);
+        $bill->submitForApproval();
     }
 }

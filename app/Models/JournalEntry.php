@@ -6,6 +6,8 @@ namespace App\Models;
 
 use App\Concerns\Approvable;
 use App\Contracts\ApprovableRecord;
+use App\Services\ApprovalService;
+use App\Services\GeneratedJournalReview;
 use App\Traits\IsTenantModel;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -17,6 +19,8 @@ use Illuminate\Support\Facades\DB;
 
 /**
  * @property int|null $team_id
+ * @property string|null $cash_flow_activity
+ * @property string|null $generated_source
  * @property-read Collection<int, JournalEntryLine> $lines
  */
 class JournalEntry extends Model implements ApprovableRecord
@@ -38,6 +42,7 @@ class JournalEntry extends Model implements ApprovableRecord
         'reference_number',
         'memo',
         'entry_type',
+        'cash_flow_activity',
         'counterparty_team_id',
         'approval_status',
         'rejection_reason',
@@ -54,6 +59,61 @@ class JournalEntry extends Model implements ApprovableRecord
         'approved_at' => 'datetime',
         'posted_at' => 'datetime',
     ];
+
+    #[\Override]
+    public function save(array $options = []): bool
+    {
+        $this->assertPostingThroughLifecycle();
+
+        return parent::save($options);
+    }
+
+    #[\Override]
+    public function saveOrIgnore(array $options = [], array|string|null $uniqueBy = null): bool
+    {
+        $this->assertPostingThroughLifecycle();
+
+        return parent::saveOrIgnore($options, $uniqueBy);
+    }
+
+    /**
+     * Guard persistence methods directly because quiet writes skip model events
+     * and saveOrIgnore() inserts without calling save().
+     */
+    private function assertPostingThroughLifecycle(): void
+    {
+        if ($this->exists && $this->isDirty(['generated_source', 'generated_fingerprint', 'generated_originator', 'generated_prepared_by'])) {
+            throw new \DomainException('Generated journal provenance is immutable.');
+        }
+        if ($this->exists && $this->getRawOriginal('generated_source') !== null && $this->isDirty([
+            'user_id', 'team_id', 'entry_number', 'entry_date', 'entry_type', 'memo', 'reference_number',
+            'cash_flow_activity', 'counterparty_team_id', 'reversal_of_id',
+        ])) {
+            throw new \DomainException('The generated journal header is immutable.');
+        }
+        if ($this->postingThroughLifecycle) {
+            return;
+        }
+
+        $forgedPosting = $this->exists
+            ? ($this->isDirty('is_posted') && $this->is_posted) || $this->isDirty('posted_at')
+            : $this->is_posted || $this->posted_at !== null;
+
+        if ($forgedPosting) {
+            throw new \DomainException('Journal posting state can only change through the posting lifecycle.');
+        }
+    }
+
+    #[\Override]
+    public function delete()
+    {
+        if ($this->exists && static::query()->whereKey($this->getRawOriginal($this->getKeyName()))
+            ->whereNotNull('generated_source')->exists()) {
+            throw new \DomainException('Generated journals retain their review history.');
+        }
+
+        return parent::delete();
+    }
 
     #[\Override]
     protected static function boot()
@@ -81,15 +141,6 @@ class JournalEntry extends Model implements ApprovableRecord
         // so they skip this guard — acceptable because posted entries are already immutable. Upgrade path:
         // add a JournalEntryLine saving() guard if line-level backdating ever becomes possible.
         static::saving(function (JournalEntry $journalEntry): void {
-            // The posted state is not a user-editable field. The trusted posting
-            // method first validates persisted lines, account ownership and
-            // locked periods, then updates balances and history atomically.
-            if ($journalEntry->exists && ! $journalEntry->postingThroughLifecycle
-                && (($journalEntry->isDirty('is_posted') && $journalEntry->is_posted)
-                    || $journalEntry->isDirty('posted_at'))) {
-                throw new \DomainException('Journal posting state can only change through the posting lifecycle.');
-            }
-
             if ($journalEntry->exists && static::query()->whereKey($journalEntry->getKey())->where('is_posted', true)->exists()) {
                 throw new \DomainException('Posted journal entries are immutable; create a reversal instead.');
             }
@@ -193,10 +244,13 @@ class JournalEntry extends Model implements ApprovableRecord
             && bccomp($debits, $credits, 2) === 0;
     }
 
-    public function post(): static
+    public function post(?GeneratedJournalReview $generatedReview = null): static
     {
-        DB::transaction(function (): void {
+        DB::transaction(function () use ($generatedReview): void {
             $entry = static::query()->whereKey($this->getKey())->lockForUpdate()->firstOrFail();
+            if ($entry->generated_source !== null && ! $generatedReview?->authorizesPosting($this)) {
+                throw new \DomainException('Post the generated journal from its source document.');
+            }
             if ($entry->is_posted) {
                 throw new \DomainException('Journal entry is already posted.');
             }
@@ -210,6 +264,8 @@ class JournalEntry extends Model implements ApprovableRecord
             if (! $entry->isBalanced()) {
                 throw new \DomainException('Journal entry must be balanced before posting.');
             }
+
+            app(ApprovalService::class)->assertApproved($entry);
 
             $team = Team::query()->whereKey($entry->team_id)->lockForUpdate()->first();
             if (! $team instanceof Team) {
@@ -306,6 +362,7 @@ class JournalEntry extends Model implements ApprovableRecord
                 'team_id' => $entry->team_id,
                 'user_id' => auth()->id() ?? $entry->user_id,
                 'reversal_of_id' => $entry->getKey(),
+                'cash_flow_activity' => $entry->cash_flow_activity,
             ])->save();
 
             foreach ($entry->lines()->orderBy('id')->get() as $line) {

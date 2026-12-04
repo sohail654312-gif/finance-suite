@@ -133,7 +133,7 @@ class ConsolidationServiceTest extends TestCase
 
         $result = app(ConsolidationService::class)->consolidatedCashFlow($this->group($a, $b), $this->start, $this->end);
 
-        $this->assertSame(0.0, $result['eliminations']['operating']);
+        $this->assertSame('0.00', $result['eliminations']['operating']);
         $this->assertSame($result['combined'], $result['consolidated']);
         $this->assertCount(2, $result['members']);
     }

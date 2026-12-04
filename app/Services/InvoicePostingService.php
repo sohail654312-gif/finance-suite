@@ -23,66 +23,80 @@ class InvoicePostingService
 {
     public function post(Invoice $invoice): JournalEntry
     {
-        if ($invoice->journal_entry_id !== null) {
-            $existing = $invoice->journalEntry;
+        return $this->process($invoice, review: false);
+    }
 
-            return $existing instanceof JournalEntry ? $existing : throw new RuntimeException('Invoice linked to a missing journal entry.');
-        }
+    public function submitJournalForApproval(Invoice $invoice): JournalEntry
+    {
+        return $this->process($invoice, review: true);
+    }
 
-        $teamId = (int) $invoice->team_id;
-        $receivable = $this->resolveByNumber($teamId, 1100);
-
-        $schedule = RevenueSchedule::where('invoice_id', $invoice->getKey())->first();
-        $credit = $schedule instanceof RevenueSchedule
-            ? $this->resolveById($teamId, (int) $schedule->deferred_account_id)
-            : $this->resolveByNumber($teamId, 4000);
-
-        // ponytail: RevenueSchedule.total_amount is frozen at schedule-creation time;
-        // if line items change between scheduling and posting, this posts the invoice's
-        // current total while the schedule still recognizes the frozen amount, leaving
-        // a residual in Deferred Revenue. Accepted for this slice.
-        $amount = $invoice->total_amount;
-
-        return DB::transaction(function () use ($invoice, $receivable, $credit, $amount, $teamId, $schedule): JournalEntry {
-            $locked = Invoice::whereKey($invoice->getKey())->lockForUpdate()->first();
-            if ($locked instanceof Invoice && $locked->journal_entry_id !== null) {
-                $existing = $locked->journalEntry;
-
-                return $existing instanceof JournalEntry ? $existing : throw new RuntimeException('Invoice linked to a missing journal entry.');
+    private function process(Invoice $invoice, bool $review): JournalEntry
+    {
+        $entry = DB::transaction(function () use ($invoice, $review): JournalEntry {
+            $source = Invoice::query()->whereKey($invoice->getKey())->lockForUpdate()->firstOrFail();
+            $teamId = (int) $source->team_id;
+            if ($teamId < 1) {
+                throw new RuntimeException('Invoice must belong to a team.');
             }
+            if ($source->journal_entry_id !== null) {
+                if ($review) {
+                    throw new RuntimeException('Invoice is already posted.');
+                }
+                $existing = $source->journalEntry;
+                if (! $existing instanceof JournalEntry || (int) $existing->team_id !== $teamId || ! $existing->is_posted) {
+                    throw new RuntimeException('Invoice linked to an invalid journal entry.');
+                }
 
-            $entry = new JournalEntry();
-            // team_id + user_id are NOT fillable and there is no auth() here; set
-            // them explicitly so the entry is team-scoped (never default team 1)
-            // and satisfies the non-nullable user_id FK (team owner).
-            $entry->forceFill([
-                'entry_date' => $invoice->invoice_date,
+                return $existing;
+            }
+            $amount = (string) $source->total_amount;
+            if (bccomp($amount, '0', 2) <= 0) {
+                throw new RuntimeException('Invoice amount must be positive.');
+            }
+            $journalReview = app(GeneratedJournalReview::class);
+            $draft = $journalReview->lockLatest($source);
+            app(ApprovalService::class)->assertApproved($source);
+            $receivable = $this->resolveByNumber($teamId, 1100);
+            $schedule = RevenueSchedule::query()->where('invoice_id', $source->getKey())->lockForUpdate()->first();
+            if ($schedule instanceof RevenueSchedule
+                && ((int) $schedule->team_id !== $teamId || bccomp((string) $schedule->total_amount, $amount, 2) !== 0)) {
+                throw new RuntimeException('Revenue schedule must match the invoice team and total.');
+            }
+            $credit = $schedule instanceof RevenueSchedule
+                ? $this->resolveById($teamId, (int) $schedule->deferred_account_id)
+                : $this->resolveByNumber($teamId, 4000);
+
+            $entry = $journalReview->resolve($source, $draft, [
+                'entry_date' => $source->invoice_date->toDateString(),
                 'entry_type' => 'general',
-                'reference_number' => (string) $invoice->getKey(),
-                'memo' => 'Invoice '.$invoice->invoice_number,
+                'reference_number' => (string) $source->getKey(),
+                'memo' => 'Invoice '.$source->invoice_number,
                 'team_id' => $teamId,
-                'user_id' => $invoice->team?->user_id,
-            ])->save();
-
-            $entry->lines()->create([
+                'user_id' => $source->team?->user_id,
+            ], [[
                 'account_id' => $receivable->getKey(),
                 'debit_amount' => $amount,
                 'credit_amount' => 0,
                 'description' => 'Accounts Receivable',
-            ]);
-            $entry->lines()->create([
+            ], [
                 'account_id' => $credit->getKey(),
                 'debit_amount' => 0,
                 'credit_amount' => $amount,
                 'description' => $schedule instanceof RevenueSchedule ? 'Deferred revenue' : 'Sales revenue',
-            ]);
+            ]], $review);
 
-            $entry->post();
+            if ($review) {
+                return $entry;
+            }
 
-            $invoice->forceFill(['journal_entry_id' => $entry->getKey()])->save();
+            $source->forceFill(['journal_entry_id' => $entry->getKey()])->save();
 
             return $entry;
         });
+        $invoice->refresh();
+
+        return $entry;
     }
 
     private function resolveByNumber(int $teamId, int $number): Account

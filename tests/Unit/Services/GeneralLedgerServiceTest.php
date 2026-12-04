@@ -50,13 +50,14 @@ class GeneralLedgerServiceTest extends TestCase
         $user = User::factory()->create();
         $team = app(TeamManagementService::class)->createPersonalTeamForUser($user);
         $this->actingAs($user->fresh());
-        $account = Account::factory()->create(['team_id' => $team->id, 'balance' => -125]);
+        $account = Account::factory()->create(['team_id' => $team->id, 'account_type' => 'asset', 'normal_balance' => 'debit',
+            'opening_balance' => '-125.00', 'balance' => '999.99']);
         $rows = $this->service->getTrialBalance('2024-12-31');
         $this->assertCount(1, $rows);
         $this->assertSame($account->id, $rows[0]['account_id']);
         $this->assertSame($account->account_name, $rows[0]['account_name']);
-        $this->assertSame(0, $rows[0]['debit']);
-        $this->assertSame(125.0, $rows[0]['credit']);
+        $this->assertSame('0.00', $rows[0]['debit']);
+        $this->assertSame('125.00', $rows[0]['credit']);
     }
 
     protected function tearDown(): void

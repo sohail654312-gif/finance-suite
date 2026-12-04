@@ -62,6 +62,98 @@ it('blocks direct Eloquent draft promotion and forged posting timestamps', funct
         ->and($income->fresh()->balance)->toBe('0.30');
 });
 
+it('rejects new premarked posting states across normal quiet and insert-ignore saves', function (
+    string $method,
+    bool $withoutEvents,
+    array $postingState,
+): void {
+    [$draft, $cash, $income, $team] = legacyHistoryFixture();
+    $entry = JournalEntry::factory()->make([
+        'team_id' => $team->getKey(), 'user_id' => $draft->user_id, 'entry_date' => '2026-10-07',
+    ])->forceFill($postingState);
+    $count = JournalEntry::count();
+    $persist = fn (): bool => $entry->{$method}();
+
+    expect(fn () => $withoutEvents ? JournalEntry::withoutEvents($persist) : $persist())
+        ->toThrow(DomainException::class, 'only change through the posting lifecycle');
+
+    expect($entry->exists)->toBeFalse()
+        ->and(JournalEntry::count())->toBe($count)
+        ->and($draft->fresh()->is_posted)->toBeFalse()
+        ->and($cash->fresh()->balance)->toBe('0.00')
+        ->and($income->fresh()->balance)->toBe('0.00');
+})->with([
+    'save' => ['save', false],
+    'save quietly' => ['saveQuietly', false],
+    'save or ignore' => ['saveOrIgnore', false],
+    'save or ignore without events' => ['saveOrIgnore', true],
+])->with([
+    'posted flag' => [['is_posted' => true]],
+    'posting timestamp' => [['posted_at' => '2026-10-07 12:00:00']],
+    'both posting fields' => [['is_posted' => true, 'posted_at' => '2026-10-07 12:00:00']],
+]);
+
+it('blocks quiet promotion and forged timestamps on persisted draft journals', function (
+    string $method,
+    bool $withoutEvents,
+    array $postingState,
+): void {
+    [$entry, $cash, $income] = legacyHistoryFixture();
+    $entry->forceFill($postingState);
+    $persist = fn (): bool => $entry->{$method}();
+
+    expect(fn () => $withoutEvents ? JournalEntry::withoutEvents($persist) : $persist())
+        ->toThrow(DomainException::class, 'only change through the posting lifecycle');
+
+    expect($entry->fresh()->is_posted)->toBeFalse()
+        ->and($entry->fresh()->posted_at)->toBeNull()
+        ->and($cash->fresh()->balance)->toBe('0.00')
+        ->and($income->fresh()->balance)->toBe('0.00');
+
+    $entry->fresh()->post();
+    expect($entry->fresh()->is_posted)->toBeTrue()
+        ->and($cash->fresh()->balance)->toBe('0.30')
+        ->and($income->fresh()->balance)->toBe('0.30');
+})->with([
+    'save quietly' => ['saveQuietly', false],
+    'save without events' => ['save', true],
+])->with([
+    'posted flag' => [['is_posted' => true]],
+    'posting timestamp' => [['posted_at' => '2026-10-07 12:00:00']],
+    'both posting fields' => [['is_posted' => true, 'posted_at' => '2026-10-07 12:00:00']],
+]);
+
+it('preserves draft persistence and the real posting and reversal lifecycle', function (string $method, bool $withoutEvents): void {
+    [$draft, $cash, $income, $team] = legacyHistoryFixture();
+    $entry = JournalEntry::factory()->make([
+        'team_id' => $team->getKey(), 'user_id' => $draft->user_id, 'entry_date' => '2026-10-07',
+    ])->forceFill(['is_posted' => false, 'posted_at' => null]);
+    $persist = fn (): bool => $entry->{$method}();
+
+    expect($withoutEvents ? JournalEntry::withoutEvents($persist) : $persist())->toBeTrue()
+        ->and($entry->fresh()->is_posted)->toBeFalse()
+        ->and($entry->fresh()->posted_at)->toBeNull();
+
+    $entry->lines()->create(['account_id' => $cash->getKey(), 'debit_amount' => '0.30', 'credit_amount' => '0.00']);
+    $entry->lines()->create(['account_id' => $income->getKey(), 'debit_amount' => '0.00', 'credit_amount' => '0.30']);
+    $entry->post();
+    expect($entry->fresh()->is_posted)->toBeTrue()
+        ->and($entry->fresh()->posted_at)->not->toBeNull()
+        ->and($cash->fresh()->balance)->toBe('0.30')
+        ->and($income->fresh()->balance)->toBe('0.30');
+
+    $entry->reverse('2026-10-08');
+    expect($entry->fresh()->is_posted)->toBeTrue()
+        ->and($entry->reversal()->firstOrFail()->is_posted)->toBeTrue()
+        ->and($cash->fresh()->balance)->toBe('0.00')
+        ->and($income->fresh()->balance)->toBe('0.00');
+})->with([
+    'save' => ['save', false],
+    'save quietly' => ['saveQuietly', false],
+    'save or ignore' => ['saveOrIgnore', false],
+    'save or ignore without events' => ['saveOrIgnore', true],
+]);
+
 it('denies cross-tenant authenticated host posting even when the caller holds a journal model', function (): void {
     [$entry, $cash, $income] = legacyHistoryFixture();
     $stranger = User::factory()->create();
