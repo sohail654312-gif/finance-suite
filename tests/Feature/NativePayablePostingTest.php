@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Exceptions\ApprovalDeniedException;
 use App\Filament\Admin\Resources\Vendors\VendorResource;
 use App\Filament\App\Resources\Customers\CustomerResource;
+use App\Filament\App\Resources\JournalEntries\Pages\ListJournalEntries;
 use App\Models\Account;
 use App\Models\ApprovalRule;
 use App\Models\Bill;
@@ -13,6 +14,7 @@ use App\Models\Customer;
 use App\Models\ExchangeRate;
 use App\Models\Invoice;
 use App\Models\JournalEntry;
+use App\Models\JournalEntryLine;
 use App\Models\Payment;
 use App\Models\User;
 use App\Models\Vendor;
@@ -24,12 +26,16 @@ use App\Services\GeneralLedgerService;
 use App\Services\InvoicePostingService;
 use App\Services\NativeControlReconciliationService;
 use App\Services\PaymentPostingService;
+use App\Services\PostingReversalService;
 use App\Services\TeamManagementService;
 use App\Services\TenantProvisioningService;
 use Carbon\Carbon;
+use Filament\Facades\Filament;
+use Filament\Notifications\Notification as FilamentNotification;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Notification;
+use Livewire\Livewire;
 use Spatie\Permission\Models\Role;
 use Symfony\Component\HttpKernel\Exception\HttpException;
 
@@ -125,6 +131,70 @@ it('posts each payable once using persisted facts despite stale callers and retr
         ->and(JournalEntry::count())->toBe(2)
         ->and($first->lines()->where('credit_amount', '>', 0)->sole()->credit_amount)->toBe('60.15')
         ->and($retried->lines()->where('debit_amount', '>', 0)->sole()->debit_amount)->toBe('40.00');
+});
+
+it('blocks generic reversal of a posted native supplier payment without changing its settlement or ledger', function (string $entryPoint): void {
+    app(BillPostingService::class)->post($this->nativeBill);
+    $payment = $this->nativeBill->recordPayment(['payment_date' => '2026-06-02', 'amount' => '60.15']);
+    $journal = app(BillPaymentPostingService::class)->post($payment);
+    $legacyReceipt = null;
+    if ($entryPoint === 'legacy receipt service') {
+        $invoice = Invoice::factory()->create(['team_id' => $this->payableTeam->getKey()]);
+        $legacyReceipt = Payment::create(['team_id' => $this->payableTeam->getKey(), 'invoice_id' => $invoice->getKey(),
+            'payment_date' => '2026-06-02', 'payment_amount' => '60.15']);
+        $legacyReceipt->forceFill(['journal_entry_id' => $journal->getKey()])->save();
+    }
+
+    $asOf = today()->toDateString();
+    $control = app(NativeControlReconciliationService::class);
+    $before = fn (): array => [
+        $control->snapshot($asOf),
+        $this->nativeBill->fresh()->getRawOriginal(),
+        $payment->fresh()->getRawOriginal(),
+        $journal->fresh()->getRawOriginal(),
+        JournalEntry::count(),
+        JournalEntryLine::count(),
+    ];
+    expect($this->nativeBill->fresh()->amount_due)->toBe('0.00')
+        ->and($control->snapshot($asOf)['balances_agree'])->toBeTrue();
+    $snapshot = $before();
+    $message = 'Supplier-payment journals require a controlled accounts payable correction.';
+
+    if ($entryPoint === 'legacy receipt service') {
+        expect(fn () => app(PostingReversalService::class)->reversePayment($legacyReceipt))->toThrow(DomainException::class, $message);
+        expect($legacyReceipt->fresh()->journal_entry_id)->toBe($journal->getKey());
+    } elseif ($entryPoint === 'journal table') {
+        Filament::setCurrentPanel(Filament::getPanel('app'));
+        Filament::setTenant(null);
+        Livewire::test(ListJournalEntries::class)->callTableAction('reverse', $journal)
+            ->assertNotified(FilamentNotification::make()->title('Error reversing journal entry')->body($message)->danger());
+    } elseif ($entryPoint === 'other tenant') {
+        $outsider = User::factory()->create();
+        app(TeamManagementService::class)->createPersonalTeamForUser($outsider);
+        $this->actingAs($outsider->fresh());
+        expect(fn () => $journal->reverse())->toThrow(HttpException::class);
+        $this->actingAs($this->payableOwner);
+    } else {
+        $journal->reference_number = 'Stale caller reference';
+        expect(fn () => $journal->reverse())->toThrow(DomainException::class, $message);
+    }
+
+    expect($journal->reversal()->exists())->toBeFalse()->and($before())->toBe($snapshot);
+})->with(['direct journal', 'legacy receipt service', 'journal table', 'other tenant']);
+
+it('allows an ordinary journal reversal with a supplier-payment-like reference and no payment link', function (): void {
+    $cash = Account::where('team_id', $this->payableTeam->getKey())->where('account_number', 1000)->sole();
+    $journal = JournalEntry::factory()->create(['team_id' => $this->payableTeam->getKey(),
+        'entry_type' => 'general', 'entry_date' => today(), 'reference_number' => 'bill-payment:42']);
+    $journal->lines()->createMany([
+        ['account_id' => $this->payableExpense->getKey(), 'debit_amount' => '12.34', 'credit_amount' => '0.00'],
+        ['account_id' => $cash->getKey(), 'debit_amount' => '0.00', 'credit_amount' => '12.34'],
+    ]);
+    $journal->post();
+    $journal->reverse();
+    expect($journal->reversal()->sole()->is_posted)->toBeTrue()
+        ->and($this->payableExpense->fresh()->balance)->toBe('0.00')
+        ->and($cash->fresh()->balance)->toBe('0.00');
 });
 
 it('rejects incomplete or inconsistent source bills atomically', function (string $change): void {

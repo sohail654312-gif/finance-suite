@@ -364,6 +364,15 @@ class JournalEntry extends Model implements ApprovableRecord
             if (! $entry->is_posted) {
                 throw new \DomainException('Cannot reverse an unposted journal entry.');
             }
+
+            // A ledger-only reversal would leave the native payable allocation in place.
+            if (BillPayment::query()->where('journal_entry_id', $entry->getKey())->exists()) {
+                if (auth()->check() || request()->route() !== null) {
+                    abort_unless(PersistedTeamAccess::canWriteRecord($entry), 403);
+                }
+                throw new \DomainException('Supplier-payment journals require a controlled accounts payable correction.');
+            }
+
             $reviewSupported = $entry->supportsReversalReview();
             if ($review && ! $reviewSupported) {
                 throw new \DomainException('Reversal review is available for native adjusting journals.');
