@@ -92,6 +92,21 @@ it('does not trust manually forged approval flags', function (): void {
     expect(JournalEntry::count())->toBe(1)->and($payment->approvalRequest()->firstOrFail()->status)->toBe('pending');
 });
 
+it('blocks approved supplier cash when an approval step is missing from persisted review evidence', function (): void {
+    $payment = reviewedSupplierPayment($this);
+    $request = $payment->approvalRequest()->sole();
+    app(ApprovalService::class)->approve($request->steps()->sole(), $this->paymentReviewChecker);
+    $request->steps()->delete();
+
+    expect(fn () => app(BillPaymentPostingService::class)->post($payment))
+        ->toThrow(ApprovalDeniedException::class, 'approval chain is incomplete');
+    expect($payment->fresh()->journal_entry_id)->toBeNull()
+        ->and($this->paymentReviewBill->fresh()->amount_due)->toBe('30.01')
+        ->and(JournalEntry::count())->toBe(1)
+        ->and(Account::where('team_id', $this->paymentReviewTeam->getKey())->where('account_number', 2000)->sole()->balance)->toBe('60.02')
+        ->and(Account::where('team_id', $this->paymentReviewTeam->getKey())->where('account_number', 1000)->sole()->balance)->toBe('0.00');
+});
+
 it('requires approval summary fields to agree with the independent review evidence', function (): void {
     $payment = reviewedSupplierPayment($this);
     app(ApprovalService::class)->approve($payment->approvalRequest()->firstOrFail()->steps()->firstOrFail(), $this->paymentReviewChecker);

@@ -209,6 +209,23 @@ it('rejects incomplete or inconsistent source bills atomically', function (strin
         ->and(Account::where('team_id', $this->payableTeam->getKey())->where('balance', '!=', 0)->count())->toBe(0);
 })->with(['header', 'account', 'draft', 'tax']);
 
+it('keeps recorded supplier cash pending if the cash control is deactivated before posting', function (): void {
+    app(BillPostingService::class)->post($this->nativeBill);
+    $payment = $this->nativeBill->recordPayment(['payment_date' => '2026-06-02', 'amount' => '40.00']);
+    $cash = Account::where('team_id', $this->payableTeam->getKey())->where('account_number', 1000)->sole();
+    $cash->update(['is_active' => false]);
+
+    expect(fn () => app(BillPaymentPostingService::class)->post($payment))
+        ->toThrow(DomainException::class, 'Active cash (1000) and accounts payable (2000) controls are required.');
+    $control = app(NativeControlReconciliationService::class)->snapshot('2026-06-02');
+    expect($payment->fresh()->journal_entry_id)->toBeNull()
+        ->and($this->nativeBill->fresh()->amount_due)->toBe('20.15')
+        ->and(JournalEntry::count())->toBe(1)
+        ->and($control['pending_postings']['bill_payments'])->toBe(1)
+        ->and($control['payables'])->toMatchArray(['ledger_balance' => '60.15', 'posted_source_balance' => '60.15', 'variance' => '0.00'])
+        ->and($control['cash_ledger_balance'])->toBe('0.00');
+});
+
 it('requires posting the source bill before its cash payment', function (): void {
     $payment = $this->nativeBill->recordPayment(['payment_date' => '2026-06-02', 'amount' => '40.00']);
     expect(fn () => app(BillPaymentPostingService::class)->post($payment))->toThrow(DomainException::class, 'Post the source bill');
