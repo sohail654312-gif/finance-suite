@@ -1,0 +1,148 @@
+<?php
+
+declare(strict_types=1);
+
+use App\Models\Account;
+use App\Models\Bill;
+use App\Models\BillPayment;
+use App\Models\JournalEntry;
+use App\Models\User;
+use App\Models\Vendor;
+use App\Models\VendorCredit;
+use App\Services\BillPaymentPostingService;
+use App\Services\BillPostingService;
+use App\Services\SupplierPaymentCorrectionPreview;
+use App\Services\TeamManagementService;
+use App\Services\TenantProvisioningService;
+use Illuminate\Database\Eloquent\ModelNotFoundException;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Validation\ValidationException;
+use Symfony\Component\HttpKernel\Exception\HttpException;
+
+beforeEach(function (): void {
+    Http::preventStrayRequests();
+    $owner = User::factory()->create();
+    $this->previewTeam = app(TeamManagementService::class)->createPersonalTeamForUser($owner);
+    $this->actingAs($owner->fresh());
+    app(TenantProvisioningService::class)->provisionChartOfAccounts($this->previewTeam);
+    $vendor = Vendor::factory()->create(['team_id' => $this->previewTeam->getKey()]);
+    $expense = Account::where('team_id', $this->previewTeam->getKey())->where('account_number', 5100)->sole();
+    $this->previewBill = Bill::factory()->create(['team_id' => $this->previewTeam->getKey(), 'vendor_id' => $vendor->getKey(),
+        'bill_date' => '2026-06-01', 'due_date' => '2026-07-01', 'total_amount' => '0.00', 'status' => 'open']);
+    $this->previewBill->items()->create([
+        'account_id' => $expense->getKey(), 'description' => 'Synthetic supplier service', 'quantity' => 1, 'unit_price' => '60.02',
+    ]);
+    app(BillPostingService::class)->post($this->previewBill->refresh());
+    $this->previewTeam->forceFill(['books_locked_before' => '2026-06-01'])->save();
+});
+
+function correctionPreviewPayment(Bill $bill, string $amount, bool $post = true): BillPayment
+{
+    $payment = $bill->recordPayment(['payment_date' => '2026-06-02', 'amount' => $amount]);
+    if ($post) {
+        app(BillPaymentPostingService::class)->post($payment);
+    }
+
+    return $payment;
+}
+
+it('returns deterministic tenant-scoped payment and allocation evidence without writes', function (string $amount, string $status, string $due): void {
+    $payment = correctionPreviewPayment($this->previewBill, $amount);
+    $snapshot = fn (): array => collect([
+        'bill_payments', 'bills', 'vendor_credit_applications', 'journal_entries', 'journal_entry_lines',
+        'accounts', 'audit_logs', 'approval_requests', 'approval_steps',
+    ])->mapWithKeys(fn (string $table): array => [$table => DB::table($table)->get()->toJson()])->all();
+    $before = $snapshot();
+    $service = app(SupplierPaymentCorrectionPreview::class);
+    $first = $service->inspect($payment->getKey(), '2026-06-03');
+    expect($first)->toMatchArray([
+        'kind' => 'preview', 'effective_date' => '2026-06-03', 'period_status' => 'within_native_cutoff',
+        'amount' => $amount, 'currency' => null, 'recorder_evidence_present' => true,
+        'payment_journal' => 'verified', 'bill_journal' => 'verified',
+        'bill' => ['status' => $this->previewBill->fresh()->status, 'payment_status' => $status, 'cash_payments' => 1, 'credit_applications' => 0,
+            'cash_allocated' => $amount, 'outstanding' => $due],
+        'reason_codes' => ['transaction_currency_unrecorded', 'open_period_unverified'],
+    ])->and($service->inspect($payment->getKey(), '2026-06-03'))->toBe($first)
+        ->and($snapshot())->toBe($before);
+})->with([['60.02', 'paid', '0.00'], ['30.01', 'partial', '30.01']]);
+
+it('reports several cash payments on one bill and identifies an unposted allocation', function (): void {
+    $payment = correctionPreviewPayment($this->previewBill, '20.01');
+    correctionPreviewPayment($this->previewBill, '10.00', post: false);
+
+    $preview = app(SupplierPaymentCorrectionPreview::class)->inspect($payment->getKey(), '2026-06-03');
+    expect($preview['amount'])->toBe('20.01')
+        ->and($preview['bill'])->toMatchArray(['cash_payments' => 2, 'cash_allocated' => '30.01', 'outstanding' => '30.01'])
+        ->and($preview['reason_codes'])->toContain('multiple_cash_payments_require_review', 'unposted_cash_allocations');
+});
+
+it('reports credit allocations and an inconsistent persisted cash summary', function (): void {
+    $payment = correctionPreviewPayment($this->previewBill, '20.02');
+    $credit = VendorCredit::create(['vendor_id' => $this->previewBill->vendor_id, 'credit_date' => '2026-06-02', 'total_amount' => '10.00']);
+    $credit->applyToBill($this->previewBill->getKey(), '10.00');
+    $service = app(SupplierPaymentCorrectionPreview::class);
+    $preview = $service->inspect($payment->getKey(), '2026-06-03');
+    expect($preview['bill'])->toMatchArray(['credit_applications' => 1, 'cash_allocated' => '20.02', 'outstanding' => '30.00'])
+        ->and($preview['reason_codes'])->toContain('credit_allocations_require_review');
+
+    DB::table('bills')->where('bill_id', $this->previewBill->getKey())->update(['amount_paid' => '20.03']);
+    $preview = $service->inspect($payment->getKey(), '2026-06-03');
+    expect($preview['bill'])->toMatchArray(['cash_allocated' => null, 'outstanding' => null])
+        ->and($preview['reason_codes'])->toContain('settlement_totals_inconsistent');
+});
+
+it('reports missing recorder evidence and a missing or inconsistent payment journal', function (string $link): void {
+    $payment = correctionPreviewPayment($this->previewBill, '30.01', post: false);
+    $foreignJournal = null;
+    if ($link === 'foreign') {
+        $foreignTeam = app(TeamManagementService::class)->createPersonalTeamForUser(User::factory()->create());
+        $foreignJournal = JournalEntry::factory()->create(['team_id' => $foreignTeam->getKey()]);
+    }
+    DB::table('bill_payments')->where('payment_id', $payment->getKey())->update([
+        'requested_by' => null,
+        'journal_entry_id' => match ($link) {
+            'bill' => $this->previewBill->journal_entry_id,
+            'foreign' => $foreignJournal->getKey(),
+            default => null,
+        },
+    ]);
+
+    $result = app(SupplierPaymentCorrectionPreview::class)->inspect($payment->getKey(), '2026-06-03');
+    $status = $link === 'missing' ? 'missing' : 'inconsistent';
+    expect($result['recorder_evidence_present'])->toBeFalse()
+        ->and($result['payment_journal'])->toBe($status)
+        ->and($result['reason_codes'])->toContain('recorder_evidence_missing', 'payment_journal_'.$status);
+})->with(['missing', 'bill', 'foreign']);
+
+it('requires an explicit date and reports the current native close cutoff', function (): void {
+    $payment = correctionPreviewPayment($this->previewBill, '30.01');
+    $service = app(SupplierPaymentCorrectionPreview::class);
+    expect(fn () => $service->inspect($payment->getKey(), '2026-02-30'))->toThrow(ValidationException::class);
+    $this->previewTeam->forceFill(['books_locked_before' => null])->save();
+    expect($service->inspect($payment->getKey(), '2026-06-03')['reason_codes'])->toContain('period_cutoff_unconfigured');
+
+    $this->previewTeam->forceFill(['books_locked_before' => '2026-06-04'])->save();
+    $preview = $service->inspect($payment->getKey(), '2026-06-01');
+    expect($preview['period_status'])->toBe('closed_by_native_cutoff')
+        ->and($preview['reason_codes'])->toContain('period_closed_by_native_cutoff', 'payment_or_effective_date_inconsistent');
+});
+
+it('uses persisted accounting membership and hides foreign payment existence', function (): void {
+    $payment = correctionPreviewPayment($this->previewBill, '30.01');
+    $service = app(SupplierPaymentCorrectionPreview::class);
+    $accountant = User::factory()->create(['current_team_id' => $this->previewTeam->getKey()]);
+    $this->previewTeam->users()->attach($accountant, ['role' => 'accountant']);
+    $this->actingAs($accountant);
+    expect($service->inspect($payment->getKey(), '2026-06-03')['amount'])->toBe('30.01');
+
+    $this->previewTeam->users()->updateExistingPivot($accountant, ['role' => 'viewer']);
+    expect(fn () => $service->inspect($payment->getKey(), '2026-06-03'))->toThrow(HttpException::class);
+    $this->previewTeam->users()->detach($accountant);
+    expect(fn () => $service->inspect($payment->getKey(), '2026-06-03'))->toThrow(HttpException::class);
+
+    $outsider = User::factory()->create();
+    app(TeamManagementService::class)->createPersonalTeamForUser($outsider);
+    $this->actingAs($outsider->fresh());
+    expect(fn () => $service->inspect($payment->getKey(), '2026-06-03'))->toThrow(ModelNotFoundException::class);
+});
