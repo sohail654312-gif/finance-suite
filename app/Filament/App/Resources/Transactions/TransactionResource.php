@@ -27,6 +27,8 @@ use Filament\Tables\Columns\IconColumn;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Number;
 
 class TransactionResource extends Resource
 {
@@ -111,6 +113,7 @@ class TransactionResource extends Resource
     public static function table(Table $table): Table
     {
         return $table
+            ->modifyQueryUsing(fn (Builder $query): Builder => $query->with('currency'))
             ->columns([
                 TextColumn::make('transaction_date')
                     ->label('Date')
@@ -122,7 +125,16 @@ class TransactionResource extends Resource
                     ->limit(30),
                 TextColumn::make('amount')
                     ->label('Amount')
-                    ->money('usd')
+                    ->formatStateUsing(function (TextColumn $column, string $state, Transaction $record): string {
+                        $locale = $column->getTable()->getDefaultNumberLocale() ?? config('app.locale');
+                        $currency = strtoupper((string) $record->currency?->code);
+
+                        if (preg_match('/^[A-Z]{3}$/D', $currency) === 1) {
+                            return Number::currency((float) $state, in: $currency, locale: $locale, precision: 2);
+                        }
+
+                        return Number::format((float) $state, precision: 2, locale: $locale).' ('.__('currency unknown').')';
+                    })
                     ->sortable(),
                 TextColumn::make('debitAccount.account_name')
                     ->label('Debit Account')
