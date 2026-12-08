@@ -46,3 +46,30 @@ it('versions and downloads invoice evidence within the selected team', function 
         ->and($foreignAttachment->fresh()->currentVersion->version_number)->toBe(1);
     $disk->assertExists($attachment->fresh()->currentVersion->path);
 });
+
+it('stores the original invoice attachment with its selected retention date through the invoice page', function (): void {
+    $owner = User::factory()->create();
+    $team = app(TeamManagementService::class)->createPersonalTeamForUser($owner);
+    $invoice = Invoice::factory()->create(['team_id' => $team->getKey()]);
+    $this->actingAs($owner->fresh());
+    Filament::setCurrentPanel(Filament::getPanel('app'));
+    Filament::setTenant($team);
+    $disk = Storage::fake(config('documents.disk'));
+    $before = $invoice->fresh()->getRawOriginal();
+
+    Livewire::test(DocumentsRelationManager::class, ['ownerRecord' => $invoice, 'pageClass' => EditInvoice::class])
+        ->callAction(TestAction::make('attach')->table(), data: [
+            'file' => UploadedFile::fake()->createWithContent('synthetic-checklist.txt', 'Synthetic receipt review evidence'),
+            'retention_until' => '2027-12-31',
+        ])->assertHasNoActionErrors();
+
+    $document = $invoice->documents()->sole();
+    $version = $document->versions()->sole();
+    expect($document->name)->toBe('synthetic-checklist.txt')
+        ->and($document->team_id)->toBe($team->getKey())
+        ->and($document->retention_until->toDateString())->toBe('2027-12-31')
+        ->and($version->uploaded_by)->toBe($owner->getKey())
+        ->and($version->version_number)->toBe(1)
+        ->and($disk->get($version->path))->toBe('Synthetic receipt review evidence')
+        ->and($invoice->fresh()->getRawOriginal())->toBe($before);
+});

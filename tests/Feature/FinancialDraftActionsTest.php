@@ -15,6 +15,7 @@ use App\Models\Payment;
 use App\Models\User;
 use App\Models\Vendor;
 use App\Services\ApprovalService;
+use App\Services\InvoicePostingService;
 use App\Services\PaymentPostingService;
 use App\Services\TeamManagementService;
 use App\Services\TenantProvisioningService;
@@ -75,7 +76,7 @@ it('explains why an invoice with a posted receipt cannot be reversed from its ta
     $customer = Customer::factory()->create(['team_id' => $this->team->getKey()]);
     $invoice = Invoice::factory()->create(['team_id' => $this->team->getKey(), 'customer_id' => $customer->getKey(),
         'total_amount' => '63.19', 'invoice_date' => '2026-12-04']);
-    app(App\Services\InvoicePostingService::class)->post($invoice);
+    app(InvoicePostingService::class)->post($invoice);
     $payment = Payment::create(['team_id' => $this->team->getKey(), 'invoice_id' => $invoice->getKey(),
         'payment_amount' => '13.10', 'payment_date' => '2026-12-06']);
     app(PaymentPostingService::class)->post($payment);
