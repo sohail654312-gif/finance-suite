@@ -29,17 +29,19 @@ class JournalEntry extends Model
     protected static function booted(): void
     {
         static::creating(function (self $journal): void {
-            $book = Book::query()->find($journal->book_id);
+            $autoNumber = blank($journal->entry_number);
+            // CreateJournal holds a transaction. Lock the parent so the first
+            // allocation is serialized even before the book has journal rows.
+            $book = Book::query()->when($autoNumber, fn ($query) => $query->lockForUpdate())->find($journal->book_id);
             if ($book === null) {
                 throw new \LogicException('A journal requires an existing book.');
             }
             $journal->setAttribute('team_id', $book->getAttribute('team_id'));
-        });
-        static::creating(function (self $journal): void {
-            if (blank($journal->entry_number)) {
+
+            if ($autoNumber) {
                 $year = $journal->entry_date?->format('Y') ?? now()->format('Y');
                 $prefix = 'JE-'.$year.'-';
-                $last = self::query()->where('book_id', $journal->book_id)->where('entry_number', 'like', $prefix.'%')->lockForUpdate()->max('entry_number');
+                $last = self::query()->where('book_id', $journal->book_id)->where('entry_number', 'like', $prefix.'%')->max('entry_number');
                 $journal->entry_number = $prefix.str_pad((string) (((int) substr((string) $last, -6)) + 1), 6, '0', STR_PAD_LEFT);
             }
         });

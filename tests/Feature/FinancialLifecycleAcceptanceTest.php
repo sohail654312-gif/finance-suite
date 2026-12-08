@@ -11,6 +11,7 @@ use Liberu\Accounting\Core\Models\Book;
 use Liberu\Accounting\Core\Models\LegalEntity;
 use Liberu\Accounting\FinancialStatementsFilament\Pages\FinancialStatements;
 use Liberu\Accounting\FinancialStatementsLivewire\FinancialStatementsLivewireServiceProvider;
+use Liberu\Accounting\GeneralLedger\Actions\CreateJournal;
 use Liberu\Accounting\GeneralLedger\Actions\PostJournal;
 use Liberu\Accounting\GeneralLedger\Actions\ReverseJournal;
 use Liberu\Accounting\GeneralLedger\Enums\JournalStatus;
@@ -121,7 +122,8 @@ it('reconciles an owned synthetic ledger from onboarding through statements peri
     $accrual = $posted[5];
     $originalPostedAt = $accrual->posted_at->toDateTimeString();
     $reversal = app(ReverseJournal::class)->handle($accrual, ['entry_date' => '2026-02-01'], (string) $owner->id);
-    expect((int) $reversal->reversal_of_id)->toBe((int) $accrual->id)
+    expect($reversal->entry_number)->toBe('JE-2026-000001')
+        ->and((int) $reversal->reversal_of_id)->toBe((int) $accrual->id)
         ->and($reversal->totalDebits())->toBe('25.05')->and($reversal->totalCredits())->toBe('25.05')
         ->and($accrual->fresh()->posted_at->toDateTimeString())->toBe($originalPostedAt);
     expect(fn () => app(ReverseJournal::class)->handle($accrual))->toThrow(InvalidJournal::class);
@@ -133,6 +135,12 @@ it('reconciles an owned synthetic ledger from onboarding through statements peri
     $this->getJson('/api/v1/accounting/financial-statements/drill-through?'.$periodQuery.'&account_id='.$accounts['expense'])
         ->assertOk()->assertJsonCount(2, 'data');
     expect(JournalEntry::query()->where('book_id', $bookId)->whereIn('status', ['posted', 'reversed'])->count())->toBe(7);
+    $next = app(CreateJournal::class)->handle(
+        ['book_id' => $bookId, 'entry_date' => '2026-02-01'],
+        [['account_id' => $accounts['cash'], 'debit' => '0.01'], ['account_id' => $accounts['capital'], 'credit' => '0.01']],
+    );
+    expect($next->entry_number)->toBe('JE-2026-000002')->and($next->status)->toBe(JournalStatus::Draft);
+
 });
 
 it('denies every financial statement endpoint for another tenant book', function (string $report): void {
