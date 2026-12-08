@@ -330,3 +330,101 @@ it('lets a current viewer read payment history while hiding mutation actions', f
     expect(fn () => app(BillPaymentPostingService::class)->recordForReview($this->paymentReviewBill, $this->paymentReviewData))->toThrow(HttpException::class);
     expect(BillPayment::count())->toBe(1);
 });
+
+it('keeps the rejected chain and unacted downstream step when a two-step payment is resubmitted through its history', function (): void {
+    $this->paymentReviewRule->update(['steps' => ['manager', 'manager'], 'deadline_days' => 2]);
+    $payment = reviewedSupplierPayment($this);
+    $firstRequest = $payment->approvalRequest()->sole();
+    [$first, $downstream] = $firstRequest->steps()->orderBy('position')->get()->all();
+    $book = closureForPaymentDebtLedger($this->paymentReviewTeam->getKey());
+    $before = $book();
+
+    $this->actingAs($this->paymentReviewChecker);
+    Livewire::test(PendingApprovals::class)->assertCanSeeTableRecords([$first])
+        ->assertCanNotSeeTableRecords([$downstream])
+        ->callTableAction('reject', $first, data: ['reason' => 'Synthetic settlement reference needs confirmation'])
+        ->assertNotified('Step rejected');
+
+    expect($firstRequest->fresh()->status)->toBe('rejected')
+        ->and($first->fresh()->decided_by)->toBe($this->paymentReviewChecker->getKey())
+        ->and($first->fresh()->reason)->toBe('Synthetic settlement reference needs confirmation')
+        ->and($downstream->fresh()->status)->toBe('rejected')
+        ->and($downstream->fresh()->decided_by)->toBeNull()
+        ->and($book())->toBe($before);
+
+    $this->actingAs($this->paymentReviewMaker);
+    Livewire::test(PaymentsRelationManager::class, ['ownerRecord' => $this->paymentReviewBill->fresh(), 'pageClass' => EditBill::class])
+        ->callTableAction('submitForApproval', $payment->fresh())->assertNotified('Payment review submission processed');
+    $current = $payment->approvalRequest()->sole();
+    [$currentFirst, $currentSecond] = $current->steps()->orderBy('position')->get()->all();
+    expect($current->getKey())->not->toBe($firstRequest->getKey())
+        ->and($firstRequest->fresh()->status)->toBe('rejected')->and($currentSecond->deadline_at)->toBeNull()
+        ->and($payment->fresh()->journal_entry_id)->toBeNull()->and($book())->toBe($before);
+    $this->travel(1)->day();
+    app(ApprovalService::class)->approve($currentFirst, $this->paymentReviewChecker, 'Reviewed posting facts');
+    expect($current->fresh()->current_step)->toBe(2)
+        ->and($currentSecond->fresh()->deadline_at->toDateString())->toBe(now()->addDays(2)->toDateString())
+        ->and($payment->fresh()->approval_status)->toBe('pending')
+        ->and(fn () => app(BillPaymentPostingService::class)->post($payment))->toThrow(ApprovalDeniedException::class)
+        ->and($book())->toBe($before);
+});
+
+it('requires an accounting role to submit recorded payments and keeps the chain untouched after a membership downgrade', function (): void {
+    $payment = reviewedSupplierPayment($this);
+    $request = $payment->approvalRequest()->sole();
+    $this->paymentReviewTeam->users()->updateExistingPivot($this->paymentReviewChecker->getKey(), ['role' => 'viewer']);
+    $this->actingAs($this->paymentReviewChecker);
+    $book = closureForPaymentDebtLedger($this->paymentReviewTeam->getKey());
+    $before = $book();
+    $reviewBefore = $request->getRawOriginal();
+
+    expect(fn () => $payment->submitForApproval())->toThrow(ApprovalDeniedException::class, 'current accounting team role')
+        ->and($payment->approvalRequest()->sole()->getRawOriginal())->toBe($reviewBefore)
+        ->and($payment->fresh()->journal_entry_id)->toBeNull()
+        ->and($book())->toBe($before);
+});
+
+it('rolls back the record-and-post table action under review policy and records one settlement below policy threshold', function (): void {
+    $book = closureForPaymentDebtLedger($this->paymentReviewTeam->getKey());
+    $before = $book();
+    Livewire::test(ListBills::class)->callTableAction('recordPaymentAndPost', $this->paymentReviewBill, data: $this->paymentReviewData)
+        ->assertNotified('Cannot record payment');
+    expect(BillPayment::count())->toBe(0)
+        ->and($this->paymentReviewBill->fresh()->amount_due)->toBe('60.02')
+        ->and($book())->toBe($before);
+
+    $this->paymentReviewRule->update(['min_amount' => '40.00']);
+    Livewire::test(ListBills::class)->callTableAction('recordPaymentAndPost', $this->paymentReviewBill->fresh(), data: $this->paymentReviewData)
+        ->assertNotified('Supplier payment recorded and posted');
+    $payment = BillPayment::sole();
+    expect($payment->journalEntry->is_posted)->toBeTrue()
+        ->and($payment->journalEntry->isBalanced())->toBeTrue()
+        ->and($payment->approvalRequest()->count())->toBe(0)
+        ->and($this->paymentReviewBill->fresh()->amount_due)->toBe('30.01');
+
+    $postedBook = $book();
+    expect(fn () => app(BillPaymentPostingService::class)->submitJournalForApproval($payment))
+        ->toThrow(DomainException::class, 'Bill payment is already posted')
+        ->and(fn () => app(BillPostingService::class)->submitJournalForApproval($this->paymentReviewBill))
+        ->toThrow(DomainException::class, 'Bill is already posted')
+        ->and($book())->toBe($postedBook);
+});
+
+it('shows an excessive payment rejection through Bills without opening a review or creating settlement evidence', function (): void {
+    $book = closureForPaymentDebtLedger($this->paymentReviewTeam->getKey());
+    $before = $book();
+    Livewire::test(ListBills::class)->callTableAction('recordPaymentForReview', $this->paymentReviewBill, data: [
+        ...$this->paymentReviewData, 'amount' => '60.03',
+    ])->assertNotified('Cannot record payment');
+    expect(BillPayment::count())->toBe(0)
+        ->and($this->paymentReviewBill->fresh()->amount_due)->toBe('60.02')
+        ->and($book())->toBe($before);
+});
+
+function closureForPaymentDebtLedger(int $teamId): Closure
+{
+    return fn (): array => [
+        Account::query()->where('team_id', $teamId)->orderBy('id')->pluck('balance', 'id')->all(),
+        JournalEntry::query()->where('team_id', $teamId)->with('lines')->orderBy('id')->get()->toArray(),
+    ];
+}
