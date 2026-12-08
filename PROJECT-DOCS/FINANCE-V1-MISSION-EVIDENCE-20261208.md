@@ -1,5 +1,7 @@
 # Finance Suite V1 mission evidence
 
+The [checkpoint 9 two-year close acceptance](FINANCE-YEAR-END-ACCEPTANCE-20261208.md) updates the affected gate and lifecycle rows. The original mission results below remain the comparison baseline.
+
 The comparison base is `c807b83089aeacf4610037bd365c2b0f1e60bc49` on `demo/supplier-payables-e2e-20261208`. Release evidence is collected on `codex/finance-v1-release-mission-20261208`. The [18 accounting gates](FINANCE-SUITE-V1-ACCEPTANCE.md) and [32 lifecycle stages](FINANCIAL-LIFECYCLE-EVIDENCE.md) govern acceptance. A PASS here applies to the requirement and fixture named in that row. Whole-product acceptance requires the remaining checks and the independent 100% host gate.
 
 All records were synthetic. SQLite checks used the host test configuration or the disposable demo launcher. PostgreSQL checks used the local test cluster and only its test and restore databases. PHP 8.5.13, Composer 2.11.3, Xdebug 3.5.3 and PostgreSQL 17.12 were used. Raw evidence stays in the private Cloud workspace.
