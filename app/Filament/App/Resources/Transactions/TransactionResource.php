@@ -124,10 +124,10 @@ class TransactionResource extends Resource
                     ->label('Amount')
                     ->money('usd')
                     ->sortable(),
-                TextColumn::make('debitAccount.name')
+                TextColumn::make('debitAccount.account_name')
                     ->label('Debit Account')
                     ->searchable(),
-                TextColumn::make('creditAccount.name')
+                TextColumn::make('creditAccount.account_name')
                     ->label('Credit Account')
                     ->searchable(),
                 IconColumn::make('reconciled')
