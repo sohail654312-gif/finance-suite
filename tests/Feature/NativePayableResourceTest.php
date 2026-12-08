@@ -5,9 +5,11 @@ declare(strict_types=1);
 use App\Filament\App\Resources\Bills\Pages\CreateBill;
 use App\Filament\App\Resources\Bills\Pages\EditBill;
 use App\Filament\App\Resources\Bills\Pages\ListBills;
+use App\Filament\App\Resources\Bills\RelationManagers\PaymentsRelationManager;
 use App\Models\Account;
 use App\Models\Bill;
 use App\Models\BillPayment;
+use App\Models\Currency;
 use App\Models\JournalEntry;
 use App\Models\User;
 use App\Models\Vendor;
@@ -105,4 +107,52 @@ it('returns independently derived control balances through the scoped reporting 
     DB::table('users')->where('id', $this->billUiOwner->getKey())->update(['current_team_id' => null]);
     $this->getJson('/api/v1/general-ledger/controls')->assertForbidden();
     expect(JournalEntry::count())->toBe(1);
+});
+
+it('labels bill and payment amounts from scoped currency evidence without changing cents', function (string $code, ?string $controlCode): void {
+    $currency = Currency::factory()->create(['code' => $code, 'is_default' => false]);
+    $reporting = Currency::factory()->create(['code' => 'USD', 'is_default' => true]);
+    $this->billUiTeam->update(['accounting_setup' => ['currency' => $code]]);
+    Account::query()->where('team_id', $this->billUiTeam->getKey())->update(['currency_id' => $currency->getKey()]);
+    if ($controlCode !== $code) {
+        Account::query()->where('team_id', $this->billUiTeam->getKey())->where('account_number', 2000)
+            ->update(['currency_id' => $controlCode === null ? null : $reporting->getKey()]);
+    }
+
+    Livewire::test(CreateBill::class)->fillForm(nativeBillFormData($this->billUiVendor, $this->billUiExpense))
+        ->call('create')->assertHasNoFormErrors();
+    $bill = Bill::sole();
+    Livewire::test(ListBills::class)->assertSee($code.' 60.15')->assertDontSee('USD 60.15')
+        ->callTableAction('submitForApproval', $bill)->callTableAction('postToLedger', $bill)->assertHasNoActionErrors();
+    expect($bill->refresh()->journal_entry_id)->not->toBeNull();
+
+    $this->billUiTeam->update(['accounting_setup' => ['currency' => 'USD']]);
+    Livewire::test(ListBills::class)->callTableAction('recordPaymentAndPost', $bill, data: [
+        'payment_date' => '2026-06-02', 'amount' => '40.01', 'payment_method' => 'cash', 'reference_number' => 'SYNTHETIC-CENTS',
+    ])->assertHasNoActionErrors();
+    $expectedTotal = $controlCode === $code ? $code.' 60.15' : '60.15 (currency unknown)';
+    $expectedPaid = $controlCode === $code ? $code.' 40.01' : '40.01 (currency unknown)';
+    $bill->refresh();
+    Livewire::test(ListBills::class)->assertSee($expectedTotal)->assertSee($expectedPaid)->assertDontSee('USD 40.01');
+    Livewire::test(PaymentsRelationManager::class, ['ownerRecord' => $bill, 'pageClass' => EditBill::class])
+        ->assertSee($expectedPaid);
+    expect($bill->total_amount)->toBe('60.15')->and($bill->amount_paid)->toBe('40.01')->and($bill->amount_due)->toBe('20.14');
+
+    $other = User::factory()->create();
+    app(TeamManagementService::class)->createPersonalTeamForUser($other);
+    $this->actingAs($other->fresh());
+    Livewire::test(ListBills::class)->assertCanNotSeeTableRecords([$bill])->assertDontSee($expectedTotal)->assertDontSee($expectedPaid);
+    expect($bill->fresh()->amount_due)->toBe('20.14')->and(JournalEntry::query()->where('is_posted', true)->count())->toBe(2);
+})->with([
+    'PKR accounts' => ['PKR', 'PKR'],
+    'euro accounts' => ['EUR', 'EUR'],
+    'missing control-account currency' => ['PKR', null],
+    'conflicting control-account currency' => ['EUR', 'USD'],
+]);
+
+it('shows unknown currency for unposted bills without a configured currency', function (): void {
+    Currency::factory()->create(['code' => 'USD', 'is_default' => true]);
+    Livewire::test(CreateBill::class)->fillForm(nativeBillFormData($this->billUiVendor, $this->billUiExpense))
+        ->call('create')->assertHasNoFormErrors();
+    Livewire::test(ListBills::class)->assertSee('60.15 (currency unknown)')->assertDontSee('USD 60.15');
 });

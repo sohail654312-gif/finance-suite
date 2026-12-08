@@ -15,6 +15,7 @@ use App\Models\TaxRate;
 use App\Models\VendorCreditApplication;
 use App\Services\BillPaymentPostingService;
 use App\Services\BillPostingService;
+use App\Support\BillDisplayCurrency;
 use App\Support\PersistedTeamAccess;
 use Filament\Actions\Action;
 use Filament\Actions\BulkActionGroup;
@@ -200,6 +201,7 @@ class BillResource extends Resource
     public static function table(Table $table): Table
     {
         return $table
+            ->modifyQueryUsing(fn (Builder $query): Builder => $query->with(['team', 'journalEntry.lines.account.currency']))
             ->columns([
                 TextColumn::make('bill_number')
                     ->searchable()
@@ -219,11 +221,11 @@ class BillResource extends Resource
                     ->sortable(),
 
                 TextColumn::make('total_amount')
-                    ->money('USD')
+                    ->formatStateUsing(fn (string $state, Bill $record): string => BillDisplayCurrency::label($state, BillDisplayCurrency::forBill($record)))
                     ->sortable(),
 
                 TextColumn::make('amount_paid')
-                    ->money('USD')
+                    ->formatStateUsing(fn (string $state, Bill $record): string => BillDisplayCurrency::label($state, BillDisplayCurrency::forBill($record)))
                     ->sortable(),
 
                 TextColumn::make('payment_status')

@@ -37,7 +37,7 @@ $app->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap();
 Tests\Support\SupplierPayablesDemo::seed(getenv('SUPPLIER_DEMO_PASSWORD'));
 PHP
 
-printf '\n%s\n' "Synthetic demo at http://127.0.0.1:$port/app/bills"
+printf '\n%s\n' "Synthetic demo at http://127.0.0.1:$port/app"
 printf '%s\n' 'Use ap-preparer@example.test, ap-reviewer@example.test or ap-foreign@example.test.'
 printf '%s\n\n' "One-run synthetic password: $demo_password"
 "${sandbox_env[@]}" php -S "127.0.0.1:$port" -t public

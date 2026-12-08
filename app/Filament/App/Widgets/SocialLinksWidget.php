@@ -17,23 +17,14 @@ class SocialLinksWidget extends Widget
     {
         $settings = app(GeneralSettings::class);
 
-        $links = [];
-
-        if ($settings->github_url) {
-            $links['GitHub'] = $settings->github_url;
-        }
-
-        if ($settings->facebook_url) {
-            $links['Facebook'] = $settings->facebook_url;
-        }
-
-        if ($settings->twitter_url) {
-            $links['Twitter'] = $settings->twitter_url;
-        }
-
-        if ($settings->youtube_url) {
-            $links['YouTube'] = $settings->youtube_url;
-        }
+        $links = array_filter([
+            'GitHub' => $settings->github_url,
+            'Facebook' => $settings->facebook_url,
+            'Twitter' => $settings->twitter_url,
+            'YouTube' => $settings->youtube_url,
+        ], static fn (?string $url): bool => $url !== null
+            && filter_var($url, FILTER_VALIDATE_URL) !== false
+            && in_array(strtolower((string) parse_url($url, PHP_URL_SCHEME)), ['http', 'https'], true));
 
         return app(Factory::class)->make('filament.app.widgets.social-links-widget', [
             'links' => $links,

@@ -8,6 +8,7 @@ use App\Filament\App\Actions\SubmitGeneratedJournal;
 use App\Models\Bill;
 use App\Models\BillPayment;
 use App\Services\BillPaymentPostingService;
+use App\Support\BillDisplayCurrency;
 use App\Support\PersistedTeamAccess;
 use Filament\Actions\Action;
 use Filament\Notifications\Notification;
@@ -31,9 +32,16 @@ class PaymentsRelationManager extends RelationManager
     public function table(Table $table): Table
     {
         return $table->modifyQueryUsing(fn (Builder $query): Builder => $query->whereHas('bill',
-            fn (Builder $bills): Builder => $bills->where('team_id', PersistedTeamAccess::selectedTeamId() ?? -1)))->columns([
+            fn (Builder $bills): Builder => $bills->where('team_id', PersistedTeamAccess::selectedTeamId() ?? -1))
+            ->with('journalEntry.lines.account.currency'))->columns([
             TextColumn::make('payment_date')->date(),
-            TextColumn::make('amount')->label('Recorded amount'),
+            TextColumn::make('amount')->label('Recorded amount')
+                ->formatStateUsing(function (string $state, BillPayment $record): string {
+                    /** @var Bill $bill */
+                    $bill = $this->getOwnerRecord();
+
+                    return BillDisplayCurrency::label($state, BillDisplayCurrency::forPayment($record, $bill));
+                }),
             TextColumn::make('payment_method'),
             TextColumn::make('reference_number'),
             TextColumn::make('approval_status')->badge(),
