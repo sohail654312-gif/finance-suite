@@ -85,7 +85,7 @@ class PaymentResource extends Resource
                                 ->title("Posted to ledger (entry {$entry->id}).")
                                 ->success()
                                 ->send();
-                        } catch (\RuntimeException $e) {
+                        } catch (\DomainException|\RuntimeException $e) {
                             Notification::make()
                                 ->title('Cannot post payment')
                                 ->body($e->getMessage())
