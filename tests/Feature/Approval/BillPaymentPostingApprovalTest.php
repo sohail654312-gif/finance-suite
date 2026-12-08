@@ -13,12 +13,15 @@ use App\Models\ApprovalRule;
 use App\Models\BankConnection;
 use App\Models\Bill;
 use App\Models\BillPayment;
+use App\Models\Currency;
 use App\Models\JournalEntry;
 use App\Models\User;
 use App\Models\Vendor;
 use App\Services\ApprovalService;
 use App\Services\BillPaymentPostingService;
 use App\Services\BillPostingService;
+use App\Services\GeneralLedgerService;
+use App\Services\NativeControlReconciliationService;
 use App\Services\TeamManagementService;
 use App\Services\TenantProvisioningService;
 use Filament\Facades\Filament;
@@ -419,6 +422,114 @@ it('shows an excessive payment rejection through Bills without opening a review 
     expect(BillPayment::count())->toBe(0)
         ->and($this->paymentReviewBill->fresh()->amount_due)->toBe('60.02')
         ->and($book())->toBe($before);
+});
+
+it('retains approved payment and journal evidence through a cutoff refusal and posts the same settlement once', function (): void {
+    $this->travelTo(new DateTimeImmutable('2026-06-02T09:00:00Z'));
+    $team = $this->paymentReviewTeam;
+    $bill = $this->paymentReviewBill;
+    $pk = Currency::query()->firstOrCreate(['code' => 'PKR'], ['name' => 'Pakistani rupee', 'symbol' => 'Rs']);
+    $team->forceFill(['accounting_setup' => ['currency' => 'PKR']])->save();
+    $accounts = Account::query()->where('team_id', $team->getKey());
+    (clone $accounts)->update(['currency_id' => $pk->getKey()]);
+    $cash = (clone $accounts)->where('account_number', 1000)->sole();
+    $payable = (clone $accounts)->where('account_number', 2000)->sole();
+    $equity = (clone $accounts)->where('account_number', 3000)->sole();
+    $opening = JournalEntry::factory()->create([
+        'team_id' => $team->getKey(), 'user_id' => $this->paymentReviewMaker->getKey(),
+        'entry_date' => '2026-05-31', 'entry_type' => 'general', 'memo' => 'Synthetic settlement cash opening',
+    ]);
+    $opening->lines()->createMany([
+        ['account_id' => $cash->getKey(), 'debit_amount' => '101.07', 'credit_amount' => '0.00'],
+        ['account_id' => $equity->getKey(), 'debit_amount' => '0.00', 'credit_amount' => '101.07'],
+    ]);
+    $opening->post();
+    $sourceJournal = $bill->journalEntry->load('lines')->toArray();
+    $openingJournal = $opening->fresh()->load('lines')->toArray();
+    expect($bill->fresh()->amount_due)->toBe('60.02');
+
+    Livewire::test(ListBills::class)->callTableAction('recordPaymentForReview', $bill->fresh(), data: [
+        ...$this->paymentReviewData, 'amount' => '23.47', 'reference_number' => 'SYNTHETIC-CUTOFF-AP',
+    ])->assertNotified('Supplier payment recorded for review');
+    $payment = $bill->payments()->sole();
+    $request = $payment->approvalRequest()->sole();
+    $step = $request->steps()->sole();
+    Livewire::test(PendingApprovals::class)->assertCanNotSeeTableRecords([$step]);
+    $this->actingAs($this->paymentReviewChecker);
+    Livewire::test(PendingApprovals::class)->assertCanSeeTableRecords([$step])
+        ->callTableAction('approve', $step)->assertNotified('Step approved');
+    expect($request->fresh()->requested_by)->toBe($this->paymentReviewMaker->getKey())
+        ->and($request->fresh()->approved_amount)->toBe('23.47')
+        ->and($step->fresh()->decided_by)->toBe($this->paymentReviewChecker->getKey())
+        ->and($step->fresh()->decided_at->equalTo(now()))->toBeTrue();
+
+    $this->actingAs($this->paymentReviewMaker);
+    ApprovalRule::create(['team_id' => $team->getKey(), 'approvable_type' => 'JournalEntry',
+        'min_amount' => '0.00', 'steps' => ['manager'], 'is_active' => true]);
+    $history = fn () => Livewire::test(PaymentsRelationManager::class, ['ownerRecord' => $bill->fresh(), 'pageClass' => EditBill::class]);
+    $history()->callTableAction('submitGeneratedJournal', $payment->fresh())->assertHasNoActionErrors();
+    $draft = JournalEntry::query()->where('generated_source', 'BillPayment:'.$payment->getKey())->sole();
+    $journalRequest = $draft->approvalRequest()->sole();
+    $journalStep = $journalRequest->steps()->sole();
+    $this->actingAs($this->paymentReviewChecker);
+    Livewire::test(PendingApprovals::class)->callTableAction('approve', $journalStep)->assertNotified('Step approved');
+    $this->actingAs($this->paymentReviewMaker);
+
+    $book = closureForPaymentDebtLedger($team->getKey());
+    $approvals = fn (): array => collect([$request, $journalRequest])->map(fn ($review): array => [
+        $review->fresh()->getRawOriginal(), $review->steps()->orderBy('id')->get()->map->getRawOriginal()->all(),
+    ])->all();
+    $controls = fn (string $asOf): array => app(NativeControlReconciliationService::class)->snapshot($asOf);
+    $trial = fn (): array => app(GeneralLedgerService::class)->getTrialBalance('2026-06-02')->all();
+    $approvalBefore = $approvals();
+    $snapshot = fn (): array => [
+        $bill->fresh()->getRawOriginal(), $bill->fresh()->amount_due, $payment->fresh()->getRawOriginal(),
+        $bill->payments()->count(), $bill->fresh()->amount_paid, $approvals(), $book(), $controls('2026-06-02'), $trial(),
+    ];
+    $before = $snapshot();
+    expect($payment->fresh()->journal_entry_id)->toBeNull()->and($draft->fresh()->is_posted)->toBeFalse()
+        ->and($draft->fresh()->isBalanced())->toBeTrue()->and($journalStep->fresh()->decided_by)->toBe($this->paymentReviewChecker->getKey())
+        ->and($bill->fresh()->amount_due)->toBe('36.55')->and($bill->fresh()->amount_paid)->toBe('23.47')
+        ->and($controls('2026-06-02')['payables']['posted_source_balance'])->toBe('60.02')
+        ->and($controls('2026-06-02')['pending_postings']['bill_payments'])->toBe(1);
+
+    $team->forceFill(['books_locked_before' => '2026-06-03'])->save();
+    $history()->callTableAction('postToLedger', $payment->fresh())->assertNotified(
+        \Filament\Notifications\Notification::make()->title('Cannot post payment')
+            ->body('Cannot save journal entry dated 2026-06-02: the books are closed before 2026-06-03.')->danger()
+    );
+    expect($snapshot())->toBe($before);
+
+    $team->forceFill(['books_locked_before' => null])->save();
+    $this->travelTo(new DateTimeImmutable('2026-06-03T16:00:00Z'));
+    $history()->assertTableActionVisible('postToLedger', $payment->fresh())
+        ->callTableAction('postToLedger', $payment->fresh())->assertNotified('Supplier payment posted');
+    $entry = $payment->fresh()->journalEntry;
+    expect($entry->getKey())->toBe($draft->getKey())->and($entry->is_posted)->toBeTrue()
+        ->and($entry->isBalanced())->toBeTrue()->and($entry->posted_at->equalTo(now()))->toBeTrue()
+        ->and($entry->entry_date->toDateString())->toBe('2026-06-02')
+        ->and($entry->lines()->where('account_id', $payable->getKey())->sole()->debit_amount)->toBe('23.47')
+        ->and($entry->lines()->where('account_id', $cash->getKey())->sole()->credit_amount)->toBe('23.47')
+        ->and($approvalBefore)->toBe($approvals())
+        ->and($bill->fresh()->amount_due)->toBe('36.55')->and($bill->fresh()->amount_paid)->toBe('23.47')
+        ->and($bill->payments()->count())->toBe(1)->and(JournalEntry::count())->toBe(3)
+        ->and($bill->journalEntry()->first()->load('lines')->toArray())->toBe($sourceJournal)
+        ->and($opening->fresh()->load('lines')->toArray())->toBe($openingJournal);
+
+    $prior = $controls('2026-06-01');
+    $current = $controls('2026-06-02');
+    $expectedCash = bcsub('101.07', '23.47', 2);
+    expect($prior['cash_ledger_balance'])->toBe('101.07')->and($prior['payables']['ledger_balance'])->toBe('60.02')
+        ->and($current['cash_ledger_balance'])->toBe($expectedCash)->and($cash->fresh()->balance)->toBe($expectedCash)
+        ->and($current['payables']['ledger_balance'])->toBe('36.55')->and($payable->fresh()->balance)->toBe('36.55')
+        ->and($current['payables']['posted_source_balance'])->toBe('36.55')->and($current['payables']['variance'])->toBe('0.00')
+        ->and($current['pending_postings']['bill_payments'])->toBe(0)->and($current['balances_agree'])->toBeTrue();
+
+    $after = $snapshot();
+    $history()->assertTableActionHidden('postToLedger', $payment->fresh());
+    expect(app(BillPaymentPostingService::class)->post($payment->fresh())->getKey())->toBe($entry->getKey())
+        ->and($snapshot())->toBe($after);
+    Http::assertNothingSent();
 });
 
 function closureForPaymentDebtLedger(int $teamId): Closure
