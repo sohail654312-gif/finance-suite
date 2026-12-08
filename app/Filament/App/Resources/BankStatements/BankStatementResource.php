@@ -37,7 +37,9 @@ use Illuminate\Contracts\View\Factory;
 use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
+use Livewire\Features\SupportFileUploads\TemporaryUploadedFile;
 
 class BankStatementResource extends Resource
 {
@@ -200,6 +202,11 @@ class BankStatementResource extends Resource
                             ->directory('statement-imports')
                             ->preventFilePathTampering()
                             ->acceptedFileTypes(['text/csv', 'application/x-ofx'])
+                            ->getUploadedFileNameForStorageUsing(
+                                fn (TemporaryUploadedFile $file): string => $file->getMimeType() === 'application/x-ofx'
+                                    ? Str::ulid().'.ofx'
+                                    : $file->hashName()
+                            )
                             ->maxSize(5120)
                             ->required()
                             ->helperText('Upload a CSV or OFX file'),

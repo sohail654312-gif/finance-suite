@@ -4,11 +4,13 @@ declare(strict_types=1);
 
 use App\Filament\App\Resources\BankStatements\Pages\ListBankStatements;
 use App\Models\Account;
+use App\Models\AuditLog;
 use App\Models\BankStatement;
 use App\Models\Currency;
 use App\Models\JournalEntry;
 use App\Models\Transaction;
 use App\Models\User;
+use App\Notifications\ImportFailedNotification;
 use App\Services\BankStatementImportService;
 use App\Services\TeamManagementService;
 use Filament\Actions\Testing\TestAction;
@@ -55,6 +57,52 @@ it('uploads synthetic CSV through the bank statement action and warns about unre
     expect($this->statement->fresh()->reconciled)->toBeFalse()
         ->and($this->account->fresh()->balance)->toBe($this->account->balance)
         ->and(JournalEntry::count())->toBe(0);
+});
+
+it('records an in-app failure and removes a rejected upload without altering the statement or imported transactions', function (): void {
+    $disk = Storage::fake('local');
+    $this->owner->notificationPreference()->create([
+        'mail_enabled' => false, 'database_enabled' => true, 'sms_enabled' => false,
+    ]);
+    $this->actingAs($this->owner->fresh());
+    Filament::setCurrentPanel(Filament::getPanel('app'));
+    Filament::setTenant($this->workspace);
+    $row = Transaction::factory()->create([
+        'team_id' => $this->workspace->getKey(), 'bank_statement_id' => $this->statement->getKey(),
+        'account_id' => $this->account->getKey(), 'amount' => '17.12', 'reconciled' => false,
+    ]);
+    $statement = $this->statement->fresh()->getRawOriginal();
+    $original = $row->fresh()->getRawOriginal();
+    $audit = AuditLog::query()->orderBy('id')->get()->map->getRawOriginal()->all();
+    $upload = UploadedFile::fake()->createWithContent('incomplete.ofx', '<OFX><BANKMSGSRSV1>')
+        ->mimeType('application/x-ofx');
+    Livewire::test(ListBankStatements::class)
+        ->callAction(TestAction::make('import')->table($this->statement), data: ['statement_file' => $upload])
+        ->assertHasNoActionErrors()->assertNotified('Import Failed');
+
+    $notice = $this->owner->notifications()->where('type', ImportFailedNotification::class)->sole();
+    expect($notice->data['statement_id'])->toBe($this->statement->getKey())
+        ->and($notice->data['error'])->toBe('Unable to read the OFX statement.')
+        ->and($disk->allFiles('statement-imports'))->toBe([])
+        ->and($this->statement->fresh()->getRawOriginal())->toBe($statement)
+        ->and($this->statement->transactions()->sole()->getRawOriginal())->toBe($original)
+        ->and(AuditLog::query()->orderBy('id')->get()->map->getRawOriginal()->all())->toBe($audit)
+        ->and($this->account->fresh()->balance)->toBe($this->account->balance)->and(JournalEntry::count())->toBe(0);
+
+    $retry = UploadedFile::fake()->createWithContent('corrected.ofx', '<OFX><BANKMSGSRSV1><STMTTRNRS><STMTRS><BANKTRANLIST>
+        <STMTTRN><DTPOSTED>20261119</DTPOSTED><MEMO>Corrected receipt</MEMO><TRNAMT>5.32</TRNAMT></STMTTRN>
+        </BANKTRANLIST></STMTRS></STMTTRNRS></BANKMSGSRSV1></OFX>')->mimeType('application/x-ofx');
+    Livewire::test(ListBankStatements::class)
+        ->callAction(TestAction::make('import')->table($this->statement), data: ['statement_file' => $retry])
+        ->assertHasNoActionErrors()->assertNotified('Import Complete');
+    $imported = $this->statement->transactions()->where('description', 'Corrected receipt')->sole();
+    expect($imported->amount)->toBe('5.32')->and($imported->transaction_date->toDateString())->toBe('2026-11-19')
+        ->and($imported->reconciled)->toBeFalse()
+        ->and($imported->auditLogs()->sole()->user_id)->toBe($this->owner->getKey())
+        ->and($this->statement->transactions()->count())->toBe(2)
+        ->and($this->statement->fresh()->getRawOriginal())->toBe($statement)
+        ->and($disk->allFiles('statement-imports'))->toBe([])
+        ->and($this->account->fresh()->balance)->toBe($this->account->balance)->and(JournalEntry::count())->toBe(0);
 });
 
 it('retains valid legacy statement rows after isolated date errors', function (string $format, string $file): void {

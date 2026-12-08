@@ -62,7 +62,16 @@ class BankStatementImportService
     public function importFromOfx(string $filePath, BankStatement $bankStatement): Collection
     {
         $transactions = collect();
-        $ofx = simplexml_load_file($filePath);
+        $previous = libxml_use_internal_errors(true);
+        try {
+            $ofx = simplexml_load_file($filePath, options: LIBXML_NONET);
+            if ($ofx === false) {
+                throw new RuntimeException('Unable to read the OFX statement.');
+            }
+        } finally {
+            libxml_clear_errors();
+            libxml_use_internal_errors($previous);
+        }
 
         foreach ($ofx->BANKMSGSRSV1->STMTTRNRS->STMTRS->BANKTRANLIST->STMTTRN as $txn) {
             try {
