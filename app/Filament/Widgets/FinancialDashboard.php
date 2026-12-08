@@ -19,16 +19,16 @@ class FinancialDashboard extends BaseWidget
     {
         // Resolve via the container: GeneralLedgerService needs ExchangeRateService
         // injected, so `new` would fatal at runtime.
-        /** @var array{revenue: float, expenses: float, netIncome: float, revenueChart: array<float>, expensesChart: array<float>, netIncomeChart: array<float>} $metrics */
+        /** @var array{revenue: float|numeric-string, expenses: float|numeric-string, netIncome: float, revenueChart: array<float>, expensesChart: array<float>, netIncomeChart: array<float>} $metrics */
         $metrics = app(GeneralLedgerService::class)->getKeyMetrics();
 
         return [
-            Stat::make('Total Revenue', '$'.number_format($metrics['revenue'], 2))
+            Stat::make('Total Revenue', '$'.number_format((float) $metrics['revenue'], 2))
                 ->description('Total revenue this month')
                 ->chart($metrics['revenueChart'])
                 ->color('success'),
 
-            Stat::make('Total Expenses', '$'.number_format($metrics['expenses'], 2))
+            Stat::make('Total Expenses', '$'.number_format((float) $metrics['expenses'], 2))
                 ->description('Total expenses this month')
                 ->chart($metrics['expensesChart'])
                 ->color('danger'),

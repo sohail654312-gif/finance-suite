@@ -74,7 +74,8 @@ it('keeps purchasing review evidence when an independently approved request beco
     $order = $purchase->purchaseOrder()->sole();
     expect($order->team_id)->toBe($team->getKey())->and($order->supplier_id)->toBe($supplier->getKey())
         ->and($order->status)->toBe('draft')->and($order->total_amount)->toBe('119.09')
-        ->and($order->items()->orderBy('id')->pluck('total_price')->all())->toBe(['34.52', '84.57'])
+        ->and($order->items()->pluck('total_price', 'description')->sortKeys()->all())
+        ->toBe(['Synthetic brackets' => '84.57', 'Synthetic fasteners' => '34.52'])
         ->and($evidence())->toBe($before)->and(JournalEntry::count())->toBe(0);
     $table()->assertTableActionHidden('convertToPurchaseOrder', $purchase->fresh());
     expect(PurchaseOrder::count())->toBe(1)->and($freshRequest->fresh()->approved_amount)->toBe('119.09');
