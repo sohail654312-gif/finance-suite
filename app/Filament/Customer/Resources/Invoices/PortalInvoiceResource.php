@@ -7,6 +7,7 @@ namespace App\Filament\Customer\Resources\Invoices;
 use App\Filament\Customer\Resources\Invoices\Pages\ListPortalInvoices;
 use App\Models\Invoice;
 use Filament\Actions\Action;
+use Filament\Infolists\Components\TextEntry;
 use Filament\Resources\Resource;
 use Filament\Schemas\Schema;
 use Filament\Support\Enums\FontWeight;
@@ -61,6 +62,14 @@ class PortalInvoiceResource extends Resource
     }
 
     #[\Override]
+    public static function canView(Model $record): bool
+    {
+        $customerId = Auth::guard('customer')->id();
+
+        return $record instanceof Invoice && $customerId !== null && (string) $record->customer_id === (string) $customerId;
+    }
+
+    #[\Override]
     public static function table(Table $table): Table
     {
         return $table
@@ -72,7 +81,16 @@ class PortalInvoiceResource extends Resource
                 TextColumn::make('payment_status')->badge(),
             ])
             ->defaultSort('invoice_date', 'desc')
+            ->emptyStateHeading('No invoices yet')
             ->recordActions([
+                Action::make('details')
+                    ->label('Details')
+                    ->authorize(fn (Invoice $record): bool => static::canView($record))
+                    ->modal()
+                    ->modalHeading('Invoice details')
+                    ->modalSubmitAction(false)
+                    ->modalCancelActionLabel('Close')
+                    ->schema(fn (Schema $schema): Schema => static::infolist($schema)),
                 Action::make('download')
                     ->label('PDF')
                     ->icon('heroicon-o-arrow-down-tray')
@@ -80,7 +98,7 @@ class PortalInvoiceResource extends Resource
                         // Defence in depth: the record already comes from the
                         // customer-scoped query, but generatePDF() is shared with
                         // staff resources, so re-verify ownership here too.
-                        abort_unless($record->customer_id === Auth::guard('customer')->id(), 403);
+                        abort_unless(static::canView($record), 403);
 
                         return $record->generatePDF();
                     }),
@@ -91,7 +109,13 @@ class PortalInvoiceResource extends Resource
     #[\Override]
     public static function infolist(Schema $schema): Schema
     {
-        return $schema->components([]);
+        return $schema->components([
+            TextEntry::make('invoice_number'),
+            TextEntry::make('invoice_date')->date(),
+            TextEntry::make('due_date')->date()->placeholder('—'),
+            TextEntry::make('total_amount')->money(),
+            TextEntry::make('payment_status')->badge(),
+        ])->columns(2);
     }
 
     #[\Override]

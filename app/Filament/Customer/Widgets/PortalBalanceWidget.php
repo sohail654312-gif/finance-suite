@@ -19,7 +19,7 @@ class PortalBalanceWidget extends BaseWidget
     {
         $customerId = Auth::guard('customer')->id();
 
-        $outstanding = (float) Invoice::query()
+        $openTotal = (float) Invoice::query()
             ->where('customer_id', $customerId)
             ->where('payment_status', '!=', 'paid')
             ->sum('total_amount');
@@ -27,7 +27,7 @@ class PortalBalanceWidget extends BaseWidget
         $count = Invoice::query()->where('customer_id', $customerId)->count();
 
         return [
-            Stat::make('Outstanding balance', number_format($outstanding, 2)),
+            Stat::make('Open invoice total', number_format($openTotal, 2)),
             Stat::make('Invoices', (string) $count),
         ];
     }

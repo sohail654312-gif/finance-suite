@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Models;
 
+use App\Traits\HasNoStaffRoles;
 use App\Traits\IsTenantModel;
 use Filament\Models\Contracts\FilamentUser;
 use Filament\Panel;
@@ -21,6 +22,7 @@ use Illuminate\Notifications\Notifiable;
 class Vendor extends Authenticatable implements FilamentUser
 {
     use HasFactory;
+    use HasNoStaffRoles;
     use IsTenantModel;
     use Notifiable;
 

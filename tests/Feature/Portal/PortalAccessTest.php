@@ -11,6 +11,7 @@ use App\Notifications\PortalAccessNotification;
 use Filament\Facades\Filament;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\URL;
 use Tests\TestCase;
@@ -18,6 +19,15 @@ use Tests\TestCase;
 class PortalAccessTest extends TestCase
 {
     use RefreshDatabase;
+
+    #[\Override]
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        Http::preventStrayRequests();
+        Http::fake(['api.pwnedpasswords.com/range/*' => Http::response('')]);
+    }
 
     public function test_panel_access_is_isolated_per_identity(): void
     {

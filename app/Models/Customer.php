@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace App\Models;
 
+use App\Traits\HasNoStaffRoles;
 use App\Traits\IsTenantModel;
 use Filament\Models\Contracts\FilamentUser;
+use Filament\Models\Contracts\HasName;
 use Filament\Panel;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -20,9 +22,10 @@ use Illuminate\Notifications\Notifiable;
  * @property int $customer_id
  * @property string|null $password
  */
-class Customer extends Authenticatable implements FilamentUser
+class Customer extends Authenticatable implements FilamentUser, HasName
 {
     use HasFactory, Notifiable;
+    use HasNoStaffRoles;
     use IsTenantModel;
 
     // protected $primaryKey = 'customer_id';
@@ -39,6 +42,11 @@ class Customer extends Authenticatable implements FilamentUser
     public function canAccessPanel(Panel $panel): bool
     {
         return $panel->getId() === 'customer';
+    }
+
+    public function getFilamentName(): string
+    {
+        return trim($this->customer_name.' '.($this->customer_last_name ?? ''));
     }
 
     #[\Override]

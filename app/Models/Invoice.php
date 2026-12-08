@@ -18,6 +18,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 /**
  * @property int|null $team_id
@@ -208,7 +209,7 @@ class Invoice extends Model implements ApprovableRecord, Documentable
         return $this->total_amount;
     }
 
-    public function generatePDF()
+    public function generatePDF(): StreamedResponse
     {
         $data = [
             'invoice' => $this,
@@ -218,7 +219,11 @@ class Invoice extends Model implements ApprovableRecord, Documentable
 
         $pdf = Pdf::loadView('invoices.template', $data);
 
-        return $pdf->download('invoice_'.$this->invoice_number.'.pdf');
+        return response()->streamDownload(
+            static fn (): int => print ($pdf->output()),
+            'invoice_'.$this->invoice_number.'.pdf',
+            ['Content-Type' => 'application/pdf'],
+        );
     }
 
     protected function recurringNumberColumn(): ?string

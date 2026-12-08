@@ -153,10 +153,7 @@ class InvoiceResource extends Resource
                     }),
                 Action::make('download')
                     ->icon('heroicon-o-document-arrow-down')
-                    ->action(fn (Invoice $record) => response()->streamDownload(
-                        fn (): int => print ($record->generatePDF()),
-                        "invoice_{$record->invoice_number}.pdf"
-                    )),
+                    ->action(fn (Invoice $record) => $record->generatePDF()),
                 SubmitGeneratedJournal::make(),
                 Action::make('postToLedger')
                     ->label('Post to ledger')

@@ -6,6 +6,8 @@ namespace App\Filament\Vendor\Resources\Bills;
 
 use App\Filament\Vendor\Resources\Bills\Pages\ListPortalBills;
 use App\Models\Bill;
+use Filament\Actions\Action;
+use Filament\Infolists\Components\TextEntry;
 use Filament\Resources\Resource;
 use Filament\Support\Enums\FontWeight;
 use Filament\Tables\Columns\TextColumn;
@@ -58,6 +60,14 @@ class PortalBillResource extends Resource
     }
 
     #[\Override]
+    public static function canView(Model $record): bool
+    {
+        $vendorId = Auth::guard('vendor')->id();
+
+        return $record instanceof Bill && $vendorId !== null && (string) $record->vendor_id === (string) $vendorId;
+    }
+
+    #[\Override]
     public static function table(Table $table): Table
     {
         return $table
@@ -70,6 +80,24 @@ class PortalBillResource extends Resource
                 TextColumn::make('payment_status')->badge(),
             ])
             ->defaultSort('bill_date', 'desc')
+            ->emptyStateHeading('No bills yet')
+            ->recordActions([
+                Action::make('details')
+                    ->label('Details')
+                    ->authorize(fn (Bill $record): bool => static::canView($record))
+                    ->modal()
+                    ->modalHeading('Bill details')
+                    ->modalSubmitAction(false)
+                    ->modalCancelActionLabel('Close')
+                    ->schema([
+                        TextEntry::make('bill_number'),
+                        TextEntry::make('bill_date')->date(),
+                        TextEntry::make('due_date')->date()->placeholder('—'),
+                        TextEntry::make('total_amount')->money(),
+                        TextEntry::make('amount_paid')->money(),
+                        TextEntry::make('payment_status')->badge(),
+                    ]),
+            ])
             ->toolbarActions([]);
     }
 

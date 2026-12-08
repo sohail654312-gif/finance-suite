@@ -28,14 +28,13 @@
     <div class="customer-info">
         <h3>Bill To:</h3>
         <p>{{ $customer->customer_name }}</p>
-        <p>{{ $customer->address ?? '' }}</p>
-        <p>{{ $customer->email }}</p>
+        <p>{{ $customer->customer_address ?? '' }}</p>
+        <p>{{ $customer->customer_email }}</p>
     </div>
 
     <div class="amounts">
         <p><strong>Subtotal:</strong> ${{ number_format($invoice->total_amount, 2) }}</p>
-        <p><strong>Tax Rate:</strong> {{ $tax_rate->rate ?? 0 }}%</p>
-        <p><strong>Tax Amount:</strong> ${{ number_format($invoice->tax_amount, 2) }}</p>
+        <p><strong>Tax Amount:</strong> ${{ number_format((float) $invoice->items()->sum('tax_amount'), 2) }}</p>
         <p class="total"><strong>Total Amount:</strong> ${{ number_format($invoice->getTotalWithTax(), 2) }}</p>
     </div>
 

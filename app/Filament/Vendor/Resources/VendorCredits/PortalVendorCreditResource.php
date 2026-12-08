@@ -67,6 +67,7 @@ class PortalVendorCreditResource extends Resource
                 TextColumn::make('status')->badge(),
             ])
             ->defaultSort('credit_date', 'desc')
+            ->emptyStateHeading('No credits yet')
             ->toolbarActions([]);
     }
 
