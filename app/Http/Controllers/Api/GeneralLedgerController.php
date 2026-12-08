@@ -5,10 +5,12 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Services\BankLedgerReconciliation;
 use App\Services\FinancialStatementService;
 use App\Services\GeneralLedgerService;
 use App\Services\NativeControlReconciliationService;
 use App\Support\PersistedTeamAccess;
+use DomainException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -42,6 +44,17 @@ class GeneralLedgerController extends Controller
         $data = $request->validate(['as_of' => 'sometimes|date_format:Y-m-d', 'team_id' => 'prohibited', 'control_balance' => 'prohibited']);
 
         return response()->json($controls->snapshot($data['as_of'] ?? today()->toDateString()));
+    }
+
+    public function bankReconciliation(Request $request, int $statement, BankLedgerReconciliation $reconciliation): JsonResponse
+    {
+        $request->validate(['team_id' => 'prohibited', 'account_id' => 'prohibited', 'currency' => 'prohibited']);
+
+        try {
+            return response()->json($reconciliation->review($statement));
+        } catch (DomainException $exception) {
+            abort(422, $exception->getMessage());
+        }
     }
 
     public function cashFlow(Request $request, FinancialStatementService $statements): JsonResponse

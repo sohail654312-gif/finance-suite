@@ -41,7 +41,7 @@ class BankStatementImportService
                     ], [
                         'transaction_date' => $this->parseDate($data[0]),
                         'description' => $data[1],
-                        'amount' => $this->parseAmount($data[2]),
+                        'amount' => $this->parseCsvAmount($data[2]),
                         'reconciled' => false,
                     ]);
 
@@ -196,6 +196,16 @@ class BankStatementImportService
     private function parseDate(string $date): Carbon
     {
         return Carbon::parse($date);
+    }
+
+    private function parseCsvAmount(string $amount): string
+    {
+        $value = str_replace(['$', ','], '', trim($amount));
+        if (preg_match('/\A-?\d{1,10}(?:\.\d{1,2})?\z/', $value) !== 1) {
+            throw new RuntimeException('CSV transaction amounts must use exact cents.');
+        }
+
+        return $value;
     }
 
     private function parseAmount(string $amount): float

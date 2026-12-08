@@ -35,13 +35,13 @@ final readonly class SupplierPayablesDemo
         public Account $expense,
     ) {}
 
-    public static function seed(?string $password = null): self
+    public static function seed(?string $password = null, string $openingDate = self::BILL_DATE): self
     {
         if (! app()->environment('testing') || User::query()->exists()) {
             throw new LogicException('The supplier-payables demo requires an empty migrated testing database.');
         }
 
-        return DB::transaction(function () use ($password): self {
+        return DB::transaction(function () use ($password, $openingDate): self {
             $attributes = $password === null ? [] : ['password' => Hash::make($password)];
             $preparer = User::factory()->create($attributes + ['name' => 'Workspace A Preparer', 'email' => 'ap-preparer@example.test']);
             $outsider = User::factory()->create($attributes + ['name' => 'Workspace B Owner', 'email' => 'ap-foreign@example.test']);
@@ -87,7 +87,7 @@ final readonly class SupplierPayablesDemo
             $accounts = Account::query()->where('team_id', $workspace->getKey())->whereIn('account_number', [1000, 3000, 5100])
                 ->get()->keyBy('account_number');
             $opening = JournalEntry::factory()->create(['team_id' => $workspace->getKey(), 'user_id' => $preparer->getKey(),
-                'entry_date' => self::BILL_DATE, 'entry_type' => 'general', 'cash_flow_activity' => 'financing',
+                'entry_date' => $openingDate, 'entry_type' => 'general', 'cash_flow_activity' => 'financing',
                 'reference_number' => 'DEMO-PKR-CAPITAL', 'memo' => 'Synthetic opening capital']);
             $opening->lines()->createMany([
                 ['account_id' => $accounts[1000]->getKey(), 'debit_amount' => '100000.00', 'credit_amount' => '0.00'],
