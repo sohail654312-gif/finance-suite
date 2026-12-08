@@ -149,8 +149,15 @@ XDEBUG_MODE=coverage php artisan test --compact --coverage --min=100 \
 php scripts/verify-host-coverage.php /workspace/work/rc-clover.xml
 ```
 
-Code candidate `35bfa9b6660ebee6a514262218af6e274cb7a82c` is published. Its fresh serial run and the independent gate are in progress. Local verification is separate from GitHub Actions. GitHub returned zero push runs for the exact code SHA when checked. The release-remediation workflow targets its protected remediation branch or manual dispatch.
+| Measurement | Tests and assertions | Failures / errors / skips | Covered / executable | Uncovered | Runner / verifier exit |
+| --- | --- | --- | --- | ---: | --- |
+| Checkpoint 10, `c41b32e4dcdffe189037b22b56837af858a155c0` | 2,548 passed, 12,258 assertions | 0 / 0 / 0 | 15,164 / 16,752 (90.5205%) | 1,588 | 1 / 1 |
+| Candidate, `35bfa9b6660ebee6a514262218af6e274cb7a82c` | 2,552 passed, 12,397 assertions | 0 / 0 / 0 | 15,262 / 16,850 (90.5757%) | 1,588 | 1 / 1 |
+
+The complete candidate run took 30m 00s including the separate verifier. The assertions passed. Both exits reflect coverage below the unchanged 100% gate. The candidate covered 98 more lines against 98 additional executable lines. The uncovered count stayed at 1,588. Clover measured 89/90 lines for the new bank review service, 20/20 in the general-ledger API controller and 97/105 in the bank import service. Coverage in the existing approval, supplier posting and financial-statement services held at 157/164, 66/68 and 214/215 respectively. This checkpoint adds verification of real outcomes across those services. For the remaining coverage work, prioritize persisted approval transitions, supplier posting failure states, invalid legacy bank amounts and the largest uncovered groups in the Filament app (444), models (286), services (200) and HTTP controllers (183). Raw JUnit and Clover are retained privately outside Git. Commits after the measured code SHA contain documentation only.
+
+GitHub returned zero push-triggered workflow runs for the exact code SHA. The release-remediation workflow targets its protected remediation branch or manual dispatch. The local suite and restore results above are independent of GitHub Actions.
 
 **Synthetic demo ready.** The Chromium pilot and independent joined PKR fixture passed.
 
-**Production V1 remains NO-GO.** The prior verified independent gate failed and the open release decisions above still apply.
+**Production V1 remains NO-GO.** The fresh independent gate failed and the open release decisions above still apply.
