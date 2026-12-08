@@ -133,6 +133,47 @@ it('posts each payable once using persisted facts despite stale callers and retr
         ->and($retried->lines()->where('debit_amount', '>', 0)->sole()->debit_amount)->toBe('40.00');
 });
 
+it('rejects an invalid persisted supplier payment journal on retry without changing AP or ledger', function (string $link): void {
+    $billJournal = app(BillPostingService::class)->post($this->nativeBill);
+    $payment = $this->nativeBill->recordPayment(['payment_date' => '2026-06-02', 'amount' => '40.00']);
+    $service = app(BillPaymentPostingService::class);
+    $original = $service->post($payment);
+    $payment->load('journalEntry');
+
+    if ($link === 'wrong reference') {
+        $invalidJournal = $billJournal;
+    } elseif ($link === 'unposted') {
+        $invalidJournal = JournalEntry::factory()->create(['team_id' => $this->payableTeam->getKey(),
+            'entry_date' => '2026-06-02', 'reference_number' => $original->reference_number]);
+    } else {
+        $foreignOwner = User::factory()->create();
+        $foreignTeam = app(TeamManagementService::class)->createPersonalTeamForUser($foreignOwner);
+        $this->actingAs($foreignOwner->fresh());
+        $debit = Account::factory()->create(['team_id' => $foreignTeam->getKey(), 'normal_balance' => 'debit']);
+        $credit = Account::factory()->create(['team_id' => $foreignTeam->getKey(), 'normal_balance' => 'credit']);
+        $invalidJournal = JournalEntry::factory()->create(['team_id' => $foreignTeam->getKey(),
+            'entry_date' => '2026-06-02', 'reference_number' => $original->reference_number]);
+        $invalidJournal->lines()->createMany([
+            ['account_id' => $debit->getKey(), 'debit_amount' => '40.00', 'credit_amount' => '0.00'],
+            ['account_id' => $credit->getKey(), 'debit_amount' => '0.00', 'credit_amount' => '40.00'],
+        ]);
+        $invalidJournal->post();
+        $this->actingAs($this->payableOwner);
+    }
+    DB::table('bill_payments')->where('payment_id', $payment->getKey())->update(['journal_entry_id' => $invalidJournal->getKey()]);
+    $readState = fn (): array => [
+        $payment->fresh()->getRawOriginal(), $this->nativeBill->fresh()->getRawOriginal(),
+        JournalEntry::count(), JournalEntryLine::count(),
+        Account::query()->orderBy('id')->pluck('balance', 'id')->all(),
+        app(NativeControlReconciliationService::class)->snapshot('2026-06-02'),
+    ];
+    $before = $readState();
+
+    expect(fn () => $service->post($payment))->toThrow(DomainException::class, 'Bill payment linked to an invalid journal entry.');
+    expect($payment->journalEntry->getKey())->toBe($original->getKey())
+        ->and($readState())->toBe($before);
+})->with(['wrong reference', 'unposted', 'foreign posted']);
+
 it('blocks generic reversal of a posted native supplier payment without changing its settlement or ledger', function (string $entryPoint): void {
     app(BillPostingService::class)->post($this->nativeBill);
     $payment = $this->nativeBill->recordPayment(['payment_date' => '2026-06-02', 'amount' => '60.15']);
@@ -224,6 +265,23 @@ it('keeps recorded supplier cash pending if the cash control is deactivated befo
         ->and($control['pending_postings']['bill_payments'])->toBe(1)
         ->and($control['payables'])->toMatchArray(['ledger_balance' => '60.15', 'posted_source_balance' => '60.15', 'variance' => '0.00'])
         ->and($control['cash_ledger_balance'])->toBe('0.00');
+});
+
+it('keeps recorded supplier cash pending when its payment date predates the posted bill', function (): void {
+    app(BillPostingService::class)->post($this->nativeBill);
+    $payment = $this->nativeBill->recordPayment(['payment_date' => '2026-05-31', 'amount' => '40.00']);
+    $control = app(NativeControlReconciliationService::class);
+    $before = $control->snapshot('2026-06-02');
+    $billState = $this->nativeBill->fresh()->getRawOriginal();
+
+    expect(fn () => app(BillPaymentPostingService::class)->post($payment))
+        ->toThrow(DomainException::class, 'Bill payment posting date cannot precede the source bill.');
+    expect($payment->fresh()->journal_entry_id)->toBeNull()
+        ->and($this->nativeBill->fresh()->getRawOriginal())->toBe($billState)
+        ->and(JournalEntry::count())->toBe(1)
+        ->and($before['pending_postings']['bill_payments'])->toBe(1)
+        ->and($before['payables'])->toMatchArray(['ledger_balance' => '60.15', 'posted_source_balance' => '60.15', 'variance' => '0.00'])
+        ->and($control->snapshot('2026-06-02'))->toBe($before);
 });
 
 it('requires posting the source bill before its cash payment', function (): void {

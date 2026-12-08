@@ -47,13 +47,17 @@ function correctionPreviewPayment(Bill $bill, string $amount, bool $post = true)
     return $payment;
 }
 
-it('returns deterministic tenant-scoped payment and allocation evidence without writes', function (string $amount, string $status, string $due): void {
-    $payment = correctionPreviewPayment($this->previewBill, $amount);
-    $snapshot = fn (): array => collect([
+function correctionPreviewState(): array
+{
+    return collect([
         'bill_payments', 'bills', 'vendor_credit_applications', 'journal_entries', 'journal_entry_lines',
         'accounts', 'audit_logs', 'approval_requests', 'approval_steps',
-    ])->mapWithKeys(fn (string $table): array => [$table => DB::table($table)->get()->toJson()])->all();
-    $before = $snapshot();
+    ])->mapWithKeys(fn (string $table): array => [$table => DB::table($table)->orderByRaw('1')->get()->toJson()])->all();
+}
+
+it('returns deterministic tenant-scoped payment and allocation evidence without writes', function (string $amount, string $status, string $due): void {
+    $payment = correctionPreviewPayment($this->previewBill, $amount);
+    $before = correctionPreviewState();
     $service = app(SupplierPaymentCorrectionPreview::class);
     $first = $service->inspect($payment->getKey(), '2026-06-03');
     expect($first)->toMatchArray([
@@ -64,7 +68,7 @@ it('returns deterministic tenant-scoped payment and allocation evidence without 
             'cash_allocated' => $amount, 'outstanding' => $due],
         'reason_codes' => ['transaction_currency_unrecorded', 'open_period_unverified'],
     ])->and($service->inspect($payment->getKey(), '2026-06-03'))->toBe($first)
-        ->and($snapshot())->toBe($before);
+        ->and(correctionPreviewState())->toBe($before);
 })->with([['60.02', 'paid', '0.00'], ['30.01', 'partial', '30.01']]);
 
 it('reports several cash payments on one bill and identifies an unposted allocation', function (): void {
@@ -114,6 +118,40 @@ it('reports missing recorder evidence and a missing or inconsistent payment jour
         ->and($result['payment_journal'])->toBe($status)
         ->and($result['reason_codes'])->toContain('recorder_evidence_missing', 'payment_journal_'.$status);
 })->with(['missing', 'bill', 'foreign']);
+
+it('reports a prior posted reversal in imported supplier payment history without changing any record', function (): void {
+    $payment = correctionPreviewPayment($this->previewBill, '30.01', post: false);
+    $accounts = Account::where('team_id', $this->previewTeam->getKey())->whereIn('account_number', [1000, 2000])->get()->keyBy('account_number');
+    $journal = JournalEntry::factory()->create(['team_id' => $this->previewTeam->getKey(), 'entry_date' => '2026-06-02',
+        'entry_type' => 'general', 'reference_number' => 'bill-payment:'.$payment->getKey()]);
+    $journal->lines()->createMany([
+        ['account_id' => $accounts[2000]->getKey(), 'debit_amount' => '30.01', 'credit_amount' => '0.00'],
+        ['account_id' => $accounts[1000]->getKey(), 'debit_amount' => '0.00', 'credit_amount' => '30.01'],
+    ]);
+    $journal->post();
+    $journal->reverse('2026-06-03');
+    DB::table('bill_payments')->where('payment_id', $payment->getKey())->update(['journal_entry_id' => $journal->getKey()]);
+    $before = correctionPreviewState();
+
+    $preview = app(SupplierPaymentCorrectionPreview::class)->inspect($payment->getKey(), '2026-06-04');
+    expect($journal->reversal()->sole()->is_posted)->toBeTrue()
+        ->and($preview['payment_journal'])->toBe('reversal_link_present')
+        ->and($preview['reason_codes'])->toContain('payment_journal_reversal_link_present')
+        ->and(correctionPreviewState())->toBe($before);
+});
+
+it('withholds amounts derived from a malformed legacy payment without changing its posted history', function (): void {
+    $payment = correctionPreviewPayment($this->previewBill, '30.01');
+    DB::table('bill_payments')->where('payment_id', $payment->getKey())->update(['amount' => '-30.01']);
+    $before = correctionPreviewState();
+
+    $preview = app(SupplierPaymentCorrectionPreview::class)->inspect($payment->getKey(), '2026-06-03');
+    expect($preview['amount'])->toBeNull()
+        ->and($preview['payment_journal'])->toBe('inconsistent')
+        ->and($preview['bill'])->toMatchArray(['cash_allocated' => null, 'outstanding' => null])
+        ->and($preview['reason_codes'])->toContain('payment_amount_unverified', 'payment_journal_inconsistent', 'settlement_amounts_unverified')
+        ->and(correctionPreviewState())->toBe($before);
+});
 
 it('requires an explicit date and reports the current native close cutoff', function (): void {
     $payment = correctionPreviewPayment($this->previewBill, '30.01');

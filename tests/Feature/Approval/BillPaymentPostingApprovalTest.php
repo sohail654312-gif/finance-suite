@@ -92,20 +92,36 @@ it('does not trust manually forged approval flags', function (): void {
     expect(JournalEntry::count())->toBe(1)->and($payment->approvalRequest()->firstOrFail()->status)->toBe('pending');
 });
 
-it('blocks approved supplier cash when an approval step is missing from persisted review evidence', function (): void {
+it('blocks supplier cash when persisted approval evidence is incomplete or contradictory', function (string $change, string $message): void {
     $payment = reviewedSupplierPayment($this);
     $request = $payment->approvalRequest()->sole();
-    app(ApprovalService::class)->approve($request->steps()->sole(), $this->paymentReviewChecker);
-    $request->steps()->delete();
+    $step = $request->steps()->sole();
+    app(ApprovalService::class)->approve($step, $this->paymentReviewChecker);
+    match ($change) {
+        'missing step' => $request->steps()->delete(),
+        'missing decision time' => $request->steps()->whereKey($step->getKey())->update(['decided_at' => null]),
+        'rejected decision' => $request->steps()->whereKey($step->getKey())->update(['status' => 'rejected']),
+        'original recorder as reviewer' => $request->steps()->whereKey($step->getKey())->update(['decided_by' => $payment->requested_by]),
+    };
 
-    expect(fn () => app(BillPaymentPostingService::class)->post($payment))
-        ->toThrow(ApprovalDeniedException::class, 'approval chain is incomplete');
+    $readState = fn (): array => [
+        $payment->fresh()->getRawOriginal(), $this->paymentReviewBill->fresh()->getRawOriginal(),
+        $request->fresh()->getRawOriginal(), $request->steps()->orderBy('id')->get()->map->getRawOriginal()->all(),
+        JournalEntry::count(), Account::query()->orderBy('id')->pluck('balance', 'id')->all(),
+    ];
+    $before = $readState();
+    expect(fn () => app(BillPaymentPostingService::class)->post($payment))->toThrow(ApprovalDeniedException::class, $message);
     expect($payment->fresh()->journal_entry_id)->toBeNull()
+        ->and($request->fresh()->status)->toBe('approved')
         ->and($this->paymentReviewBill->fresh()->amount_due)->toBe('30.01')
         ->and(JournalEntry::count())->toBe(1)
-        ->and(Account::where('team_id', $this->paymentReviewTeam->getKey())->where('account_number', 2000)->sole()->balance)->toBe('60.02')
-        ->and(Account::where('team_id', $this->paymentReviewTeam->getKey())->where('account_number', 1000)->sole()->balance)->toBe('0.00');
-});
+        ->and($readState())->toBe($before);
+})->with([
+    ['missing step', 'approval chain is incomplete'],
+    ['missing decision time', 'requires independent authorized reviewers'],
+    ['rejected decision', 'requires independent authorized reviewers'],
+    ['original recorder as reviewer', 'requires independent authorized reviewers'],
+]);
 
 it('requires approval summary fields to agree with the independent review evidence', function (): void {
     $payment = reviewedSupplierPayment($this);
@@ -288,6 +304,22 @@ it('denies foreign payment history and revoked membership before mounting the ta
     expect(fn () => app(BillPaymentPostingService::class)->recordForReview($this->paymentReviewBill, $this->paymentReviewData))->toThrow(HttpException::class);
     expect(BillPayment::count())->toBe(1);
 })->with(['foreign', 'revoked']);
+
+it('keeps a supplier payment pending when its persisted approval rule has no valid steps', function (): void {
+    $payment = reviewedSupplierPayment($this);
+    $request = $payment->approvalRequest()->sole();
+    $step = $request->steps()->sole();
+    $this->paymentReviewRule->update(['steps' => []]);
+    $service = app(ApprovalService::class);
+    $before = $step->getRawOriginal();
+
+    expect($service->canAct($step, $this->paymentReviewChecker))->toBeFalse();
+    expect(fn () => $service->approve($step, $this->paymentReviewChecker))->toThrow(ApprovalDeniedException::class);
+    expect($step->fresh()->getRawOriginal())->toBe($before)
+        ->and($request->fresh()->status)->toBe('pending')
+        ->and($payment->fresh()->journal_entry_id)->toBeNull()
+        ->and(JournalEntry::count())->toBe(1);
+});
 
 it('lets a current viewer read payment history while hiding mutation actions', function (): void {
     $payment = reviewedSupplierPayment($this);
