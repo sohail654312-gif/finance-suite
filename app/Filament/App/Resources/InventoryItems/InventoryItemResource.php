@@ -154,7 +154,7 @@ class InventoryItemResource extends Resource
 
                         Notification::make()
                             ->title('Sale recorded')
-                            ->body('COGS posted: '.number_format($result['cogs'], 2))
+                            ->body('COGS journal prepared: '.number_format($result['cogs'], 2))
                             ->success()
                             ->send();
                     }),
