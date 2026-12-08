@@ -21,7 +21,7 @@ APP_ENV=testing DB_CONNECTION=pgsql DB_DATABASE=finance_suite_test DB_URL= \
 2. Persist the intercompany service for PKR 125.03 with the existing counterparty and transaction actions. Post A's receivable and revenue and B's expense and payable through the General Ledger posting API. Link both journals to the transaction. Use the existing confirmation and reconciliation actions, record the selected transaction and the target entity, and verify confirmed PKR 125.03 and reconciliation difference PKR 0.00.
 3. Use `POST /api/v1/accounting/consolidation` and `/{group}/entities` to create a reporting group with both entities as 100% members. Prepare with `/{group}/prepare` using `period`, `start_date`, `end_date`, the two `book_ids`, `transaction_id` and `reconciliation_id`. The test denies a foreign book, unconfirmed evidence, a reconciliation variance and publication before preparation. The rejected requests preserve the draft group, journals, journal lines and chart.
 4. An authorized accountant reads the ready report through the same API and posts `/{group}/publish`. A viewer with a write-capable token cannot publish, and the separate workspace sees only its own group and cannot publish this report. The persisted version links the exact source journals and lines, intercompany transaction, confirmation, reconciliation, preparer and publisher. Preparing the same selection in either book order and publishing again retain the version, amount, evidence, original actor and timestamp. The source ledger and chart snapshots remain identical.
-5. Record a local synthetic USD/PKR rate of 280.1250000000. The PKR books use PKR throughout, so the report consumes no rate. The publish endpoint rejects a translation override.
+5. Record a local synthetic USD/PKR rate of 280.1250000000. The PKR books use PKR throughout, so the report consumes no rate. The modular `CreateRevaluation` action can calculate positions from supplied book and closing rates. It supplies neither authoritative consolidated rate selection nor the approved ledger treatment required by Gate 16. The publish endpoint rejects a translation override.
 
 ### Source-to-report reconciliation
 
@@ -85,4 +85,9 @@ XDEBUG_MODE=coverage php artisan test --compact --coverage --min=100 \
 php scripts/verify-host-coverage.php /workspace/work/consolidation-clover.xml
 ```
 
-The prior serial measurement recorded 2,546 passes and one architecture error, with 12,123 assertions and 15,010/16,587 lines covered (90.4926%, 1,577 uncovered). The prior repair passed focused checks. The fresh run for `c41b32e4dcdffe189037b22b56837af858a155c0` is in progress. Test outcomes, line counts and the independent gate are pending.
+| Measurement | Tests and assertions | Failures / errors / skips | Covered / executable | Uncovered | Runner / verifier exit |
+| --- | --- | --- | --- | ---: | --- |
+| Historical year-end serial run | 2,547 tests, 2,546 passed, 12,123 assertions | 0 / 1 / 0 | 15,010 / 16,587 (90.4926%) | 1,577 | 2 / 1 |
+| Fresh serial run on `c41b32e4dcdffe189037b22b56837af858a155c0` | 2,548 tests passed, 12,258 assertions | 0 / 0 / 0 | 15,164 / 16,752 (90.5205%) | 1,588 | 1 / 1 |
+
+The fresh run completed in 29m 22s including the independent verifier. All test assertions passed. The runner exited 1 because coverage fell below the configured 100% minimum. The independent verifier also exited 1 and confirmed the exact Clover denominator. The candidate covered 154 more lines across 165 additional executable lines and left 11 more uncovered. The new preparation service covered 154/164 executable lines. Prioritize supported negative cases for missing or reversed journal links, mismatched account mappings and intercompany balances with other activity. JUnit and Clover remain in the private Cloud workspace. The commits after the measured code SHA contain documentation only.
