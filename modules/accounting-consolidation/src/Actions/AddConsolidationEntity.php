@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Liberu\Accounting\Consolidation\Actions;
 
+use Illuminate\Support\Facades\DB;
 use Liberu\Accounting\Consolidation\Exceptions\InvalidConsolidation;
 use Liberu\Accounting\Consolidation\Models\ConsolidationGroup;
 
@@ -11,17 +12,24 @@ final class AddConsolidationEntity
 {
     public function handle(ConsolidationGroup $group, array $entity): ConsolidationGroup
     {
-        if (blank($entity['entity_ref'] ?? null) || blank($entity['ownership_percent'] ?? null)) {
-            throw new InvalidConsolidation('Entity reference and ownership percentage are required.');
-        }
+        return DB::transaction(function () use ($group, $entity): ConsolidationGroup {
+            $group = ConsolidationGroup::query()->lockForUpdate()->findOrFail($group->getKey());
+            if ($group->hasBookReport()) {
+                throw new InvalidConsolidation('The prepared book report and its evidence are frozen.');
+            }
 
-        $ownership = (float) $entity['ownership_percent'];
-        if ($ownership <= 0 || $ownership > 100) {
-            throw new InvalidConsolidation('Ownership percentage must be greater than zero and no more than 100.');
-        }
+            if (blank($entity['entity_ref'] ?? null) || blank($entity['ownership_percent'] ?? null)) {
+                throw new InvalidConsolidation('Entity reference and ownership percentage are required.');
+            }
 
-        $group->update(['entities' => [...($group->entities ?? []), $entity]]);
+            $ownership = (float) $entity['ownership_percent'];
+            if ($ownership <= 0 || $ownership > 100) {
+                throw new InvalidConsolidation('Ownership percentage must be greater than zero and no more than 100.');
+            }
 
-        return $group->refresh();
+            $group->update(['entities' => [...($group->entities ?? []), $entity]]);
+
+            return $group->refresh();
+        });
     }
 }

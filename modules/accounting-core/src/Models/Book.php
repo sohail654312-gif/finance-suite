@@ -8,6 +8,9 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
+/**
+ * @property int $legal_entity_id
+ */
 class Book extends Model
 {
     protected $table = 'accounting_books';
@@ -39,6 +42,7 @@ class Book extends Model
         });
     }
 
+    /** @return BelongsTo<LegalEntity, $this> */
     public function legalEntity(): BelongsTo
     {
         return $this->belongsTo(LegalEntity::class);

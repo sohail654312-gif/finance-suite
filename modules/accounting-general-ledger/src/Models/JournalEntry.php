@@ -7,6 +7,7 @@ namespace Liberu\Accounting\GeneralLedger\Models;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Carbon;
 use Liberu\Accounting\Core\Models\Book;
 use Liberu\Accounting\GeneralLedger\Enums\JournalStatus;
 use Liberu\Accounting\GeneralLedger\Enums\JournalType;
@@ -14,6 +15,8 @@ use Liberu\Accounting\GeneralLedger\Enums\JournalType;
 /**
  * @property int|string $book_id
  * @property string $entry_number
+ * @property Carbon $entry_date
+ * @property string|null $source_id
  * @property JournalStatus $status
  * @property JournalType $journal_type
  * @property string|null $description

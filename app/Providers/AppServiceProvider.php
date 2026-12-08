@@ -9,12 +9,14 @@ use App\Models\User;
 use App\Modules\ModuleManager;
 use App\Modules\ModuleServiceProvider;
 use App\Policies\TeamPolicy;
+use App\Services\PrepareBookConsolidation;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\URL;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Validation\Rules\Password;
 use Laravel\Horizon\Horizon;
+use Liberu\Accounting\Consolidation\Contracts\BookReportPreparer;
 
 class AppServiceProvider extends ServiceProvider
 {
@@ -24,6 +26,8 @@ class AppServiceProvider extends ServiceProvider
     #[\Override]
     public function register(): void
     {
+        $this->app->bind(BookReportPreparer::class, PrepareBookConsolidation::class);
+
         // Register the module manager as a singleton
         $this->app->singleton(ModuleManager::class, fn ($app): ModuleManager => new ModuleManager());
 

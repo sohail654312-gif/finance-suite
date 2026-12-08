@@ -8,6 +8,11 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Liberu\Accounting\Intercompany\Enums\ConfirmationStatus;
 
+/**
+ * @property ConfirmationStatus $status
+ * @property string $entity_ref
+ * @property string|null $confirmed_amount
+ */
 final class IntercompanyConfirmation extends Model
 {
     protected $table = 'accounting_intercompany_confirmations';

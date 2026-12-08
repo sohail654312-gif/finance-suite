@@ -6,6 +6,18 @@ namespace Liberu\Accounting\Intercompany\Models;
 
 use Illuminate\Database\Eloquent\Model;
 
+/**
+ * @property string $reconciliation_ref
+ * @property string $status
+ * @property int $transaction_count
+ * @property string $period_ref
+ * @property string $entity_ref
+ * @property string $counterparty_ref
+ * @property array|null $metadata
+ * @property string $source_total
+ * @property string $counterparty_total
+ * @property string $difference_total
+ */
 final class IntercompanyReconciliation extends Model
 {
     protected $table = 'accounting_intercompany_reconciliations';

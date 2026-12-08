@@ -7,12 +7,16 @@ namespace Liberu\Accounting\Intercompany\Models;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Carbon;
 use Liberu\Accounting\Intercompany\Enums\TransactionStatus;
 
 /**
  * @property TransactionStatus $status
  * @property string $amount
  * @property string $currency
+ * @property Carbon $transaction_date
+ * @property string $source_entity_ref
+ * @property string $target_entity_ref
  */
 final class IntercompanyTransaction extends Model
 {

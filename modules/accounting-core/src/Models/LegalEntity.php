@@ -7,6 +7,10 @@ namespace Liberu\Accounting\Core\Models;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
+/**
+ * @property int|null $team_id
+ * @property string $currency_code
+ */
 class LegalEntity extends Model
 {
     protected $table = 'accounting_legal_entities';
