@@ -16,6 +16,7 @@ use App\Models\Currency;
 use App\Models\Customer;
 use App\Models\Invoice;
 use App\Models\JournalEntry;
+use App\Models\Payment;
 use App\Models\User;
 use App\Services\InvoicePostingService;
 use App\Services\PaymentPostingService;
@@ -242,4 +243,100 @@ it('excludes rejected and pending receipt drafts from posted-only AR and dated c
     $this->getJson($endpoint.'cash-flow?start_date=2026-11-19&end_date=2026-11-18')
         ->assertUnprocessable()->assertJsonValidationErrors('end_date');
     expect($book())->toBe($beforeReports);
+});
+
+it('removes only eligible drafts in ordinary single and mixed Payments deletion', function (): void {
+    ApprovalRule::query()->where('team_id', $this->receiptTeam->getKey())->update(['min_amount' => '10.00']);
+    $record = function (string $amount): Payment {
+        Livewire::test(CreatePayment::class)->fillForm([...$this->receiptForm, 'payment_amount' => $amount])
+            ->call('create')->assertHasNoFormErrors();
+
+        return $this->invoice->payments()->latest('payment_id')->firstOrFail();
+    };
+    $payments = fn () => Livewire::test(ListPayments::class);
+    $submit = function (Payment $receipt) use ($payments): JournalEntry {
+        $payments()->callTableAction('submitGeneratedJournal', $receipt)->assertHasNoActionErrors();
+
+        return JournalEntry::query()->where('generated_source', 'Payment:'.$receipt->getKey())->sole();
+    };
+    $history = $submit($this->receipt);
+    $pendingLegacy = $record('9.13');
+    $payments()->callTableAction('postToLedger', $pendingLegacy)->assertHasNoActionErrors();
+    $legacy = $pendingLegacy->fresh();
+    expect($legacy->journalEntry->is_posted)->toBeTrue()->and($legacy->journalEntry->generated_source)->toBeNull();
+
+    $posted = $record('20.58');
+    $postedDraft = $submit($posted);
+    $request = $postedDraft->approvalRequest()->sole();
+    $step = $request->steps()->sole();
+    $this->actingAs($this->reviewer);
+    Livewire::test(PendingApprovals::class)->callTableAction('approve', $step)->assertNotified('Step approved');
+    $this->actingAs($this->preparer);
+    $payments()->callTableAction('postToLedger', $posted)->assertNotified('Posted to ledger (entry '.$postedDraft->getKey().').');
+    $posted = $posted->fresh();
+    $single = $record('6.12');
+    $bulk = $record('8.14');
+
+    $book = fn (): array => receiptReviewBook($this->invoice, $this->cash, $this->receivable);
+    $before = $book();
+    $expected = function (Payment ...$removed) use ($before): array {
+        $keys = array_map(fn (Payment $receipt) => $receipt->getKey(), $removed);
+        $snapshot = $before;
+        $snapshot[1] = array_values(array_filter($snapshot[1], fn (array $row): bool => ! in_array($row['payment_id'], $keys, true)));
+
+        return $snapshot;
+    };
+
+    Livewire::test(EditPayment::class, ['record' => $this->receipt->getKey()])->assertActionHidden('delete');
+    $this->get(PaymentResource::getUrl('edit', ['record' => $posted], panel: 'app'))->assertForbidden();
+    expect($pendingLegacy->delete())->toBeFalse()->and($book())->toBe($before);
+
+    Livewire::test(EditPayment::class, ['record' => $single->getKey()])->callAction('delete')->assertHasNoActionErrors();
+    expect($single->fresh())->toBeNull()->and($book())->toBe($expected($single));
+
+    $payments()->assertCanSeeTableRecords([$posted, $legacy, $this->receipt, $bulk])
+        ->callTableBulkAction('delete', [$posted, $legacy, $this->receipt, $bulk])->assertHasNoTableBulkActionErrors();
+    expect($bulk->fresh())->toBeNull()->and($book())->toBe($expected($single, $bulk));
+
+    $payments()->callTableBulkAction('delete', [$posted, $legacy])->assertHasNoTableBulkActionErrors();
+    expect($book())->toBe($expected($single, $bulk))
+        ->and($posted->fresh()->journal_entry_id)->toBe($postedDraft->getKey())
+        ->and($request->fresh()->status)->toBe('approved')->and($step->fresh()->decided_by)->toBe($this->reviewer->getKey())
+        ->and($history->approvalRequest()->sole()->status)->toBe('pending');
+
+    Sanctum::actingAs($this->preparer, ['general-ledger:read']);
+    $this->getJson('/api/v1/general-ledger/controls?as_of=2026-11-18')->assertOk()
+        ->assertJsonPath('receivables.ledger_balance', '94.18')->assertJsonPath('receivables.posted_source_balance', '94.18')
+        ->assertJsonPath('cash_ledger_balance', '29.71')->assertJsonPath('receivables.variance', '0.00');
+    expect($book())->toBe($expected($single, $bulk));
+});
+
+it('keeps review-required receipts unposted through the operator command and skips a posted retry', function (): void {
+    $receipt = $this->receipt;
+    $book = fn (): array => receiptReviewBook($this->invoice, $this->cash, $this->receivable);
+    $args = ['payment' => $receipt->getKey()];
+    $before = $book();
+    $this->artisan('payments:post', $args)->expectsOutput('Submit the current generated journal for review before posting.')->assertFailed();
+    expect($book())->toBe($before);
+
+    Livewire::test(ListPayments::class)->callTableAction('submitGeneratedJournal', $receipt)->assertHasNoActionErrors();
+    $journal = JournalEntry::query()->where('generated_source', 'Payment:'.$receipt->getKey())->sole();
+    $request = $journal->approvalRequest()->sole();
+    $step = $request->steps()->sole();
+    $pending = $book();
+    $this->artisan('payments:post', $args)->expectsOutput('The current document requires approval of its submitted financial facts.')->assertFailed();
+    expect($book())->toBe($pending)->and($receipt->fresh()->journal_entry_id)->toBeNull();
+
+    $this->actingAs($this->reviewer);
+    Livewire::test(PendingApprovals::class)->callTableAction('approve', $step)->assertNotified('Step approved');
+    $decision = [$request->fresh()->getRawOriginal(), $step->fresh()->getRawOriginal()];
+    $this->actingAs($this->preparer);
+    $this->artisan('payments:post', $args)->assertSuccessful();
+    $posted = $receipt->fresh()->journalEntry;
+    expect($posted->getKey())->toBe($journal->getKey())->and($posted->isBalanced())->toBeTrue()
+        ->and($this->cash->fresh()->balance)->toBe('31.27')->and($this->receivable->fresh()->balance)->toBe('92.62')
+        ->and([$request->fresh()->getRawOriginal(), $step->fresh()->getRawOriginal()])->toBe($decision);
+    $after = $book();
+    $this->artisan('payments:post', $args)->expectsOutput("Payment {$receipt->getKey()} already posted (entry {$posted->getKey()}); skipped.")->assertSuccessful();
+    expect($book())->toBe($after)->and(JournalEntry::query()->where('is_posted', true)->count())->toBe(2);
 });

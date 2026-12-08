@@ -32,7 +32,8 @@ class EditPayment extends EditRecord
     protected function getHeaderActions(): array
     {
         return [
-            DeleteAction::make(),
+            DeleteAction::make()
+                ->authorize(fn (Model $record): bool => PaymentResource::canDelete($record)),
         ];
     }
 }

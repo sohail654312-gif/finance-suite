@@ -11,6 +11,7 @@ use App\Filament\App\Resources\Payments\Pages\ListPayments;
 use App\Models\Payment;
 use App\Services\PaymentPostingService;
 use App\Services\PostingReversalService;
+use App\Support\PersistedTeamAccess;
 use Filament\Actions\Action;
 use Filament\Actions\BulkActionGroup;
 use Filament\Actions\DeleteBulkAction;
@@ -39,6 +40,13 @@ class PaymentResource extends Resource
     public static function canEdit(Model $record): bool
     {
         return $record instanceof Payment && $record->journal_entry_id === null && parent::canEdit($record);
+    }
+
+    #[\Override]
+    public static function canDelete(Model $record): bool
+    {
+        return $record instanceof Payment && PersistedTeamAccess::canWriteRecord($record)
+            && parent::canDelete($record) && ! $record->hasLedgerEvidence();
     }
 
     #[\Override]
@@ -124,7 +132,8 @@ class PaymentResource extends Resource
             ])
             ->toolbarActions([
                 BulkActionGroup::make([
-                    DeleteBulkAction::make(),
+                    DeleteBulkAction::make()
+                        ->authorizeIndividualRecords(fn (Payment $record): bool => static::canDelete($record)),
                 ]),
             ]);
     }

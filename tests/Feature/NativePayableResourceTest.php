@@ -156,3 +156,40 @@ it('shows unknown currency for unposted bills without a configured currency', fu
         ->call('create')->assertHasNoFormErrors();
     Livewire::test(ListBills::class)->assertSee('60.15 (currency unknown)')->assertDontSee('USD 60.15');
 });
+
+it('keeps a historical bill currency neutral while its dated posted control still reconciles', function (): void {
+    Http::preventStrayRequests();
+    $pkr = Currency::factory()->create(['code' => 'PKR', 'is_default' => false]);
+    $this->billUiTeam->update(['accounting_setup' => ['currency' => 'PKR']]);
+    Account::query()->where('team_id', $this->billUiTeam->getKey())->update(['currency_id' => $pkr->getKey()]);
+    $payable = Account::query()->where('team_id', $this->billUiTeam->getKey())->where('account_number', 2000)->sole();
+    $bill = Bill::factory()->create([
+        'team_id' => $this->billUiTeam->getKey(), 'vendor_id' => $this->billUiVendor->getKey(), 'status' => 'open',
+        'bill_date' => '2026-06-01', 'total_amount' => '27.43',
+    ]);
+    $journal = JournalEntry::factory()->create([
+        'team_id' => $this->billUiTeam->getKey(), 'user_id' => $this->billUiOwner->getKey(),
+        'entry_date' => '2026-06-02', 'reference_number' => 'LEGACY-DOCUMENT-REFERENCE',
+    ]);
+    $journal->lines()->createMany([
+        ['account_id' => $this->billUiExpense->getKey(), 'debit_amount' => '27.43', 'credit_amount' => '0.00'],
+        ['account_id' => $payable->getKey(), 'debit_amount' => '0.00', 'credit_amount' => '27.43'],
+    ]);
+    $journal->post();
+    DB::table('bills')->where('bill_id', $bill->getKey())->update(['journal_entry_id' => $journal->getKey()]);
+    $source = $bill->fresh()->getRawOriginal();
+    $posted = $journal->fresh()->load('lines')->toArray();
+    $expected = $journal->lines()->where('account_id', $payable->getKey())->sole()->credit_amount;
+
+    Livewire::test(ListBills::class)->assertCanSeeTableRecords([$bill])->assertSee('27.43 (currency unknown)')
+        ->assertDontSee('PKR 27.43')->assertDontSee('USD 27.43');
+    Sanctum::actingAs($this->billUiOwner, ['general-ledger:read']);
+    $endpoint = '/api/v1/general-ledger/controls?as_of=';
+    $this->getJson($endpoint.'2026-06-01')->assertOk()
+        ->assertJsonPath('payables.ledger_balance', '0.00')->assertJsonPath('payables.posted_source_balance', '0.00');
+    $this->getJson($endpoint.'2026-06-02')->assertOk()
+        ->assertJsonPath('payables.ledger_balance', $expected)->assertJsonPath('payables.posted_source_balance', '27.43')
+        ->assertJsonPath('payables.variance', '0.00');
+    expect($bill->fresh()->getRawOriginal())->toBe($source)
+        ->and($journal->fresh()->load('lines')->toArray())->toBe($posted)->and(BillPayment::count())->toBe(0);
+});

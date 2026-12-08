@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Models;
 
+use App\Services\GeneratedJournalReview;
 use App\Traits\IsTenantModel;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -41,6 +42,29 @@ class Payment extends Model
         'payment_amount' => 'decimal:2',
         'payment_date' => 'date',
     ];
+
+    public function hasLedgerEvidence(): bool
+    {
+        return $this->journal_entry_id !== null || JournalEntry::on($this->getConnectionName())
+            ->where('team_id', $this->team_id)->where('generated_source', GeneratedJournalReview::sourceKey($this))->exists();
+    }
+
+    #[\Override]
+    public function delete(): ?bool
+    {
+        if (! $this->exists) {
+            return parent::delete();
+        }
+
+        return $this->getConnection()->transaction(function (): ?bool {
+            $stored = $this->newQuery()->whereKey($this->getRawOriginal($this->getKeyName()))->lockForUpdate()->firstOrFail();
+            if ($stored->hasLedgerEvidence()) {
+                return false;
+            }
+
+            return parent::delete();
+        });
+    }
 
     /**
      * @return BelongsTo<Invoice, $this>
