@@ -77,22 +77,22 @@ The bank and native lifecycle evidence is at `a90bdf1b` and the modular prepayme
 
 | Gate | Baseline | Candidate | Evidence and remaining action |
 | --- | --- | --- | --- |
-| 1. Balanced journals | Verified | Verified | Native posted control and investment balance, and modular year-end and elimination balance. |
+| 1. Balanced journals | Verified | Verified | Native posted control and investment balance, and modular year-end and elimination balance. Native COGS agrees to two PKR 14.46 journal sides. [Checkpoint 15](FINANCE-PERIOD-LEDGER-CONTROLS-20261208.md#native-cogs-cutoff-and-same-draft-retry) |
 | 2. Cross-tenant journals/accounts impossible | Partial | Partial | Foreign bank statement and revoked access denied. Prior source/book controls replay. Complete supported direct and alternate entry-point evidence before V1. |
-| 3. Posted history immutable | Verified | Verified | Posted supplier journal rejects mutation. Reconciliation and repeat read preserve source and audit rows. |
+| 3. Posted history immutable | Verified | Verified | Posted supplier journal rejects mutation. Reconciliation and repeat read preserve source and audit rows. COGS retry preserves the posted journal and opening rows. [Checkpoint 15](FINANCE-PERIOD-LEDGER-CONTROLS-20261208.md#native-cogs-cutoff-and-same-draft-retry) |
 | 4. Controlled correction/reversal | Partial | Blocked | Supported accrual and modular compensation replay. Preserve native supplier containment pending correction allocation, effective date and recorder rules. |
-| 5. Closed-period protection | Verified | Verified | Native close lock denies a drafted posting. Modular lock and reopen regression replay. |
-| 6. Authorized reopening/evidence | Blocked | Blocked | Ordinary modular authorized reopen and reason replay. Approve independent reopen and close sign-off with durable identity. |
-| 7. Approval bypass prevention | Partial | Partial | Native preparer denial and early-post denial, eligible reviewer, one posted retry, and restored decision. Full source coverage and independent close/review policy remain open. |
+| 5. Closed-period protection | Verified | Verified | Native close lock denies a drafted posting. Modular lock and reopen regression replay. The draft COGS journal hits the native cutoff and rolls back all attempted balance changes. [Checkpoint 15](FINANCE-PERIOD-LEDGER-CONTROLS-20261208.md#native-cogs-cutoff-and-same-draft-retry) |
+| 6. Authorized reopening/evidence | Blocked | Blocked | Ordinary modular authorized reopen and reason replay. Approve independent reopen and close sign-off with durable identity. The modular role, reason and evidence test passed again. A native operator reopen and its required evidence still need an approved contract. [Checkpoint 15](FINANCE-PERIOD-LEDGER-CONTROLS-20261208.md#native-cogs-cutoff-and-same-draft-retry) |
+| 7. Approval bypass prevention | Partial | Partial | Native preparer denial and early-post denial, eligible reviewer, one posted retry, and restored decision. Full source coverage and independent close/review policy remain open. Closing an ordinary journal also rolls back the attempted approval request and steps. [Checkpoint 15](FINANCE-PERIOD-LEDGER-CONTROLS-20261208.md#independent-journal-and-bank-coverage) |
 | 8. Account hierarchy | Verified | Verified | Prior real PostgreSQL contention case replayed in the PostgreSQL suite. |
-| 9. GL/source reconciliation | Partial | Partial | Native cash and AR/AP now agree on the same posted ledger. Native asset register linkage, credits and other alternate sources remain open. |
-| 10. Balanced trial balance | Verified | Verified | 220,000.20 per side through December 20, and separate year-end and consolidation regressions. |
-| 11. Posted-only statements | Verified | Verified | Native P&L, BS and cash agree to ledger and cutoff. Draft and future posting excluded. |
+| 9. GL/source reconciliation | Partial | Partial | Native cash and AR/AP now agree on the same posted ledger. Native asset register linkage, credits and other alternate sources remain open. The fixture independently ties native stock value and the posted inventory account at PKR 7.23 with zero variance. [Checkpoint 15](FINANCE-PERIOD-LEDGER-CONTROLS-20261208.md#native-cogs-cutoff-and-same-draft-retry) |
+| 10. Balanced trial balance | Verified | Verified | 220,000.20 per side through December 20, and separate year-end and consolidation regressions. The COGS fixture posts exact PKR 21.69 per side. [Checkpoint 15](FINANCE-PERIOD-LEDGER-CONTROLS-20261208.md#native-cogs-cutoff-and-same-draft-retry) |
+| 11. Posted-only statements | Verified | Verified | Native P&L, BS and cash agree to ledger and cutoff. Draft and future posting excluded. The cutoff refusal preserves the posted-only trial and P&L. On valid retry the COGS expense enters the P&L once. [Checkpoint 15](FINANCE-PERIOD-LEDGER-CONTROLS-20261208.md#native-cogs-cutoff-and-same-draft-retry) |
 | 12. AR control reconciliation | Partial | Verified | 10,000.15 equals invoice less two posted cash receipts for the supported path. Credit treatment remains blocked. |
 | 13. AP control reconciliation | Partial | Partial | 69,999.83 equals bill less one approved payment. Tax and credit cases still need approved posting treatment. |
 | 14. Explainable bank variance | Blocked | Partial | Independent bank-to-GL review and zero residual verified, including retained uncleared items. Approve durable sign-off, identifiers and overlap handling. |
 | 15. Opening double entry | Verified | Verified | Native capital journal and prior year-end carry-forward replay. |
-| 16. Deterministic FX/revaluation | Blocked | Blocked | Same-currency proofs only. Approve authoritative rate choice, realized/unrealized differences, accounts, dates and rounding. |
+| 16. Deterministic FX/revaluation | Blocked | Blocked | Same-currency proofs only. Approve authoritative rate choice, realized/unrealized differences, accounts, dates and rounding. Document-currency rendering uses persisted amounts and makes no FX conversion. [Checkpoint 15](FINANCE-PERIOD-LEDGER-CONTROLS-20261208.md#transaction-document-currency) |
 | 17. Tenant-safe consolidation/intercompany | Partial | Partial | Existing same-currency two-book preparation/publish replay. Broader mapping, ownership and formal reviewer policies are open. |
 | 18. Year-end audit history | Blocked | Blocked | Existing two-year linked evidence replay. Automatic nominal close and independently signed retention remain open. |
 
@@ -102,7 +102,7 @@ The bank and native lifecycle evidence is at `a90bdf1b` and the modular prepayme
 | --- | --- | --- | --- |
 | 1. Entity | Verified | Verified | Native workspace and separate owned legal-entity/book fixtures run. |
 | 2. Fiscal year | Verified | Verified | Modular consecutive years and configured periods replay. Fiscal-calendar finalization needs policy. |
-| 3. Currency | Verified | Verified | PKR ledger and documents agree; unsupported mixed currencies fail closed in bank review. |
+| 3. Currency | Verified | Verified | PKR ledger and documents agree; unsupported mixed currencies fail closed in bank review. The native transaction view verifies stored PKR and EUR document values, with a neutral unknown-currency legacy value. [Checkpoint 15](FINANCE-PERIOD-LEDGER-CONTROLS-20261208.md#transaction-document-currency) |
 | 4. Chart | Verified | Verified | Workspace chart, explicit account currency and PostgreSQL hierarchy regression. |
 | 5. Opening balances | Verified | Verified | 100,000.00 prior-period posted capital agrees with the December opening. |
 | 6. Customer | Verified | Verified | Native customer linked to the invoice in the joined fixture. |
@@ -111,27 +111,27 @@ The bank and native lifecycle evidence is at `a90bdf1b` and the modular prepayme
 | 9. Supplier | Verified | Verified | Owned supplier linked to the native bill. |
 | 10. Bill | Verified | Verified | 100,000.00 native bill posted. Input tax still requires an approved policy. |
 | 11. Payment | Verified | Verified | One independently approved 30,000.17 payment posted with immutable evidence and safe retry. |
-| 12. Bank import | Verified | Verified | Exact replay inserts zero rows, with equal legitimate amounts preserved and malformed cents rejected. |
+| 12. Bank import | Verified | Verified | Exact replay inserts zero rows, with equal legitimate amounts preserved and malformed cents rejected. The OFX action keeps a linked failure notification and removes the invalid file. Corrected input imports an audited unreconciled row. [Checkpoint 15](FINANCE-PERIOD-LEDGER-CONTROLS-20261208.md#independent-journal-and-bank-coverage) |
 | 13. Reconciliation | Blocked | Partial | Independent dated matching and documented residual. Sign-off and overlap policy remain open. |
 | 14. Asset acquisition | Verified | Verified | Native ordinary investment GL and separate modular register/capitalization proof. A native register-to-GL link is still missing. |
 | 15. Depreciation | Partial | Partial | Modular exact depreciation linked to one posted journal and no duplicate period run. Decide automatic native linkage and register valuation propagation. |
 | 16. Accrual/prepayment | Partial | Partial | Modular accrual reversal and typed 75.09 prepaid asset posting verified. Approve the recognition schedule separately. |
 | 17. Tax | Blocked | Blocked | Existing facts unchanged. Approve rates, the native input-tax accounts and timing, and the scoped return/reconciliation requirements. |
-| 18. Trial balance | Verified | Verified | Native cutoff trial and two-book trial replay. |
-| 19. P&L | Verified | Verified | Native -49,999.63 and prepayment test zero expense, with posted source agreement. |
+| 18. Trial balance | Verified | Verified | Native cutoff trial and two-book trial replay. The native trial balance incorporates PKR 14.46 COGS once and reconciles remaining inventory at PKR 7.23. [Checkpoint 15](FINANCE-PERIOD-LEDGER-CONTROLS-20261208.md#native-cogs-cutoff-and-same-draft-retry) |
+| 19. P&L | Verified | Verified | Native -49,999.63 and prepayment test zero expense, with posted source agreement. Native COGS contributes PKR −14.46 to net income after posting. [Checkpoint 15](FINANCE-PERIOD-LEDGER-CONTROLS-20261208.md#native-cogs-cutoff-and-same-draft-retry) |
 | 20. Balance sheet | Verified | Verified | Native 120,000.20 equals liabilities plus equity, independently restored. |
 | 21. Cash flow | Partial | Verified | The joined fixture has classified operating and investing movements, prior financing opening, and zero GL variance. Historical unclassified cases retain their explicit disclosure. |
 | 22. AR/AP reconciliation | Partial | Partial | Native cash payments reconcile both controls on the same ledger; approve credit posting and allocation treatment. |
-| 23. Close | Partial | Partial | Native close cutoff and modular close transitions verified; agree which actors sign the operational close. |
-| 24. Closed-period protection | Verified | Verified | Existing native and modular posting guards rerun. |
+| 23. Close | Partial | Partial | Native close cutoff and modular close transitions verified; agree which actors sign the operational close. Native cutoff behavior is verified using fixtures. Modular authorized reopen replayed. Operator reopening of native books still needs an approved contract. [Checkpoint 15](FINANCE-PERIOD-LEDGER-CONTROLS-20261208.md#native-cogs-cutoff-and-same-draft-retry) |
+| 24. Closed-period protection | Verified | Verified | Existing native and modular posting guards rerun. A prepared native COGS journal stays draft under the cutoff, with unchanged stock, reports and ledger state. [Checkpoint 15](FINANCE-PERIOD-LEDGER-CONTROLS-20261208.md#native-cogs-cutoff-and-same-draft-retry) |
 | 25. Authorized adjustment/reversal | Partial | Blocked | Ordinary modular reversal replay and protected supplier reversal. Policy-controlled AP remains outside permitted corrections. |
 | 26. Year-end | Blocked | Blocked | Exact opening roll-forward independently proved earlier and replayed; no approved automatic nominal sweep. |
 | 27. Engagement/workpaper | Partial | Partial | The authorized draft workflow records and restores exact links to the owned statement, posted payment journal and approval step. Define a formal engagement review and signing policy. |
-| 28. Evidence | Partial | Verified | Restored bank-row audit, document-to-journal and approval links, reviewer identity and a draft workpaper pointing to the exact sources. |
+| 28. Evidence | Partial | Verified | Restored bank-row audit, document-to-journal and approval links, reviewer identity and a draft workpaper pointing to the exact sources. The OFX workflow retains a statement-linked failure notice and transaction actor evidence after successful import. [Checkpoint 15](FINANCE-PERIOD-LEDGER-CONTROLS-20261208.md#independent-journal-and-bank-coverage) |
 | 29. Review/sign-off | Blocked | Blocked | Independent payment approval proved. Formal bank, close and release sign-off requires named actors, decision/review boundaries and retention rules. |
 | 30. AI analysis | Not run | Not run | No approved AI scope was established for this candidate. |
 | 31. AI non-posting proof | Not run | Not run | Needs an approved read-only path and fake-provider acceptance before verification. |
-| 32. Complete audit trail | Partial | Partial | Native restored payment, bank and draft-workpaper evidence plus modular audit regression. Establish lifecycle-wide retention and final signatures. |
+| 32. Complete audit trail | Partial | Partial | Native restored payment, bank and draft-workpaper evidence plus modular audit regression. Establish lifecycle-wide retention and final signatures. The native posting preserves the preparer and posted timestamp. Modular reopen retains actor, time and reason. Native operator reopen evidence is still required. [Checkpoint 15](FINANCE-PERIOD-LEDGER-CONTROLS-20261208.md#native-cogs-cutoff-and-same-draft-retry) |
 
 ## Outstanding owner and accountant decisions
 
