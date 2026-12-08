@@ -11,6 +11,7 @@ use Liberu\Accounting\ChartOfAccounts\Events\AccountCreated;
 use Liberu\Accounting\ChartOfAccounts\Exceptions\InvalidAccount;
 use Liberu\Accounting\ChartOfAccounts\Exceptions\InvalidAccountHierarchy;
 use Liberu\Accounting\ChartOfAccounts\Models\Account;
+use Liberu\Accounting\Core\Models\LegalEntity;
 
 final class SaveAccount
 {
@@ -21,11 +22,23 @@ final class SaveAccount
     {
         return DB::transaction(function () use ($attributes, $account): Account {
             $account ??= new Account();
+            $targetEntityId = $attributes['legal_entity_id'] ?? $account->legal_entity_id;
+            // Own the whole tree during ancestry validation, including the
+            // first update when neither account has a parent yet.
+            $entityIds = array_filter([$account->legal_entity_id, $targetEntityId]);
+            $locked = LegalEntity::query()->whereKey($entityIds)->orderBy('id')->lockForUpdate()->pluck('id')->map(fn ($id): int => (int) $id);
+            if ($account->exists) {
+                $account->refresh();
+                if (! $locked->containsStrict((int) $account->legal_entity_id)) {
+                    throw new InvalidAccount('The account changed legal entity. Reload it before saving.');
+                }
+            }
+
             $legalEntityId = $attributes['legal_entity_id'] ?? $account->legal_entity_id;
             $code = trim((string) ($attributes['code'] ?? $account->code));
             $name = trim((string) ($attributes['name'] ?? $account->name));
             $type = $attributes['type'] ?? $account->type?->value;
-            if (empty($legalEntityId) || $code === '' || $name === '' || $type === null) {
+            if (! $locked->containsStrict((int) $legalEntityId) || $code === '' || $name === '' || $type === null) {
                 throw new InvalidAccount('An account requires a legal entity, code, name, and type.');
             }
             $accountType = AccountType::tryFrom((string) $type);
@@ -43,7 +56,7 @@ final class SaveAccount
             } elseif ($attributes['normal_balance'] !== $accountType->defaultNormalBalance()->value) {
                 throw new InvalidAccount('The normal balance must match the account type.');
             }
-            $this->guardHierarchy($account, $attributes['parent_id'] ?? $account->parent_id, $legalEntityId);
+            $this->guardHierarchy($account, array_key_exists('parent_id', $attributes) ? $attributes['parent_id'] : $account->parent_id, $legalEntityId);
             $wasRecentlyCreated = ! $account->exists;
             $account->fill($attributes);
             $account->save();
