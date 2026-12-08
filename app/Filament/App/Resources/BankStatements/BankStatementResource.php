@@ -194,6 +194,7 @@ class BankStatementResource extends Resource
                     ->color('primary')
                     ->form([
                         FileUpload::make('statement_file')
+                            ->model([]) // Scope file provenance to the transient upload.
                             ->label('Statement File')
                             ->disk('local')
                             ->directory('statement-imports')
