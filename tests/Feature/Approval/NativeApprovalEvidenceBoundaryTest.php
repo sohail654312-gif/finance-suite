@@ -183,3 +183,18 @@ it('resolves notification recipients from persisted team roles without ambient q
         Notification::assertNotSentTo($this->approvalChecker, ApprovalRequestedNotification::class);
     }
 })->with(['selection', 'membership', 'role team']);
+
+it('denies an unsaved bill edit and retains the original reviewable evidence', function (): void {
+    $service = app(ApprovalService::class);
+    $this->approvalBill->total_amount = '106.01';
+    expect(fn () => $service->submit($this->approvalBill))->toThrow(ApprovalDeniedException::class, 'Save the document');
+    expect($this->approvalBill->fresh()->total_amount)->toBe('100.01')
+        ->and($this->approvalRequest->fresh()->approved_amount)->toBe('100.01')
+        ->and($this->approvalRequest->fresh()->status)->toBe('pending')
+        ->and($this->approvalBill->approvalRequest()->count())->toBe(1);
+    $service->approve($this->approvalStep, $this->approvalChecker);
+    $service->assertApproved($this->approvalBill->fresh());
+    expect($this->approvalRequest->fresh()->status)->toBe('approved')
+        ->and($this->approvalBill->fresh()->approved_by)->toBe($this->approvalChecker->getKey())
+        ->and(JournalEntry::query()->count())->toBe(0);
+});

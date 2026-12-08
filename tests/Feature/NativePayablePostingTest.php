@@ -18,6 +18,7 @@ use App\Models\JournalEntryLine;
 use App\Models\Payment;
 use App\Models\User;
 use App\Models\Vendor;
+use App\Models\VendorCredit;
 use App\Services\ApprovalService;
 use App\Services\BillPaymentPostingService;
 use App\Services\BillPostingService;
@@ -35,6 +36,7 @@ use Filament\Notifications\Notification as FilamentNotification;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Notification;
+use Laravel\Sanctum\Sanctum;
 use Livewire\Livewire;
 use Spatie\Permission\Models\Role;
 use Symfony\Component\HttpKernel\Exception\HttpException;
@@ -434,3 +436,70 @@ it('rejects fabricated currency conversion when the source or historical quote i
         $missing === 'source' ? 'explicit source currency' : 'on or before the report date');
     Http::assertNothingSent();
 })->with(['source', 'quote']);
+
+it('reports the posted receipt through the scoped balances API without exposing another workspace', function (): void {
+    Http::preventStrayRequests();
+    $customer = Customer::factory()->create(['team_id' => $this->payableTeam->getKey()]);
+    $invoice = Invoice::factory()->create(['team_id' => $this->payableTeam->getKey(), 'customer_id' => $customer->getKey(),
+        'invoice_date' => '2026-06-01', 'total_amount' => '240.25']);
+    app(InvoicePostingService::class)->post($invoice);
+    $receipt = Payment::create(['team_id' => $this->payableTeam->getKey(), 'invoice_id' => $invoice->getKey(),
+        'payment_date' => '2026-06-02', 'payment_amount' => '100.10']);
+    $posted = app(PaymentPostingService::class)->post($receipt);
+    expect(app(PaymentPostingService::class)->post($receipt)->getKey())->toBe($posted->getKey());
+    $cash = Account::where('team_id', $this->payableTeam->getKey())->where('account_number', 1000)->sole();
+    $ar = Account::where('team_id', $this->payableTeam->getKey())->where('account_number', 1100)->sole();
+
+    $balances = '/api/v1/general-ledger/balances';
+    $period = '?start_date=2026-06-02&end_date=2026-06-02';
+    Sanctum::actingAs($this->payableOwner, ['general-ledger:read']);
+    $this->getJson($balances.$period)->assertOk()
+        ->assertJsonFragment(['account_id' => $cash->getKey(), 'balance' => '100.10'])
+        ->assertJsonFragment(['account_id' => $ar->getKey(), 'balance' => '-100.10']);
+    $this->getJson($balances.'?start_date=2026-06-02&end_date=2026-06-01')->assertUnprocessable();
+    $this->getJson($balances.$period.'&team_id='.$this->payableTeam->getKey())->assertUnprocessable();
+    $this->getJson('/api/v1/general-ledger/controls?as_of=2026-06-02')->assertOk()
+        ->assertJsonPath('receivables.ledger_balance', '140.15')
+        ->assertJsonPath('receivables.posted_source_balance', '140.15')
+        ->assertJsonPath('receivables.variance', '0.00');
+
+    $outsider = User::factory()->create();
+    $foreign = app(TeamManagementService::class)->createPersonalTeamForUser($outsider);
+    app(TenantProvisioningService::class)->provisionChartOfAccounts($foreign);
+    Sanctum::actingAs($outsider->fresh(), ['general-ledger:read']);
+    $this->getJson($balances.$period)->assertOk()
+        ->assertJsonMissing(['account_id' => $cash->getKey()])->assertJsonMissing(['account_id' => $ar->getKey()]);
+    $this->getJson('/api/v1/general-ledger/controls?as_of=2026-06-02')->assertOk()
+        ->assertJsonPath('receivables.ledger_balance', '0.00');
+    expect(JournalEntry::query()->count())->toBe(2)->and($receipt->fresh()->journal_entry_id)->toBe($posted->getKey());
+    Http::assertNothingSent();
+});
+
+it('leaves cash and the AP ledger unchanged by a supported supplier credit allocation and discloses the report limitation', function (): void {
+    $this->travelTo(Carbon::parse('2026-06-02 10:00:00'));
+    $billPosting = app(BillPostingService::class);
+    $journal = $billPosting->post($this->nativeBill);
+    expect(fn () => $billPosting->submitJournalForApproval($this->nativeBill))->toThrow(DomainException::class, 'Bill is already posted.');
+    expect($billPosting->post($this->nativeBill)->getKey())->toBe($journal->getKey());
+    $payment = $this->nativeBill->recordPayment(['payment_date' => '2026-06-02', 'amount' => '40.00']);
+    app(BillPaymentPostingService::class)->post($payment);
+
+    $credit = VendorCredit::create(['team_id' => $this->payableTeam->getKey(), 'vendor_id' => $this->nativeBill->vendor_id,
+        'credit_date' => '2026-06-02', 'total_amount' => '15.02']);
+    $credit->applyToBill($this->nativeBill->getKey(), '15.01');
+    expect($credit->applications()->sole()->amount_applied)->toBe('15.01')
+        ->and($credit->amount_remaining)->toBe('0.01')
+        ->and($this->nativeBill->fresh()->amount_due)->toBe('5.14')
+        ->and($this->nativeBill->fresh()->amount_paid)->toBe('40.00');
+
+    $read = fn (): array => app(NativeControlReconciliationService::class)->snapshot('2026-06-02');
+    $before = $read();
+    expect($before['payables'])->toMatchArray(['ledger_balance' => '20.15', 'posted_source_balance' => '20.15',
+        'variance' => '0.00', 'unsupported_credit_applications' => 1])
+        ->and($before['cash_ledger_balance'])->toBe('-40.00')
+        ->and($before['balances_agree'])->toBeFalse();
+    expect(fn () => $credit->applyToBill($this->nativeBill->getKey(), '0.02'))->toThrow(DomainException::class);
+    expect($credit->applications()->count())->toBe(1)->and($read())->toBe($before)
+        ->and($this->nativeBill->fresh()->amount_due)->toBe('5.14')
+        ->and(JournalEntry::query()->count())->toBe(2);
+});
