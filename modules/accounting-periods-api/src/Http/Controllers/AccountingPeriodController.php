@@ -10,8 +10,6 @@ use Illuminate\Http\Response;
 use Illuminate\Routing\Controller;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\ValidationException;
-use Liberu\Accounting\Core\Models\Book;
-use Liberu\Accounting\Core\Support\TenantOwnership;
 use Liberu\Accounting\Periods\Actions\CreatePeriod;
 use Liberu\Accounting\Periods\Actions\LockPeriod;
 use Liberu\Accounting\Periods\Actions\TransitionPeriod;
@@ -19,6 +17,7 @@ use Liberu\Accounting\Periods\Actions\UnlockPeriod;
 use Liberu\Accounting\Periods\Enums\PeriodState;
 use Liberu\Accounting\Periods\Exceptions\InvalidPeriodTransition;
 use Liberu\Accounting\Periods\Models\AccountingPeriod;
+use Liberu\Accounting\Periods\Support\PeriodBookAccess;
 use Liberu\Accounting\PeriodsApi\Http\Requests\StoreAccountingPeriodRequest;
 use Liberu\Accounting\PeriodsApi\Http\Resources\AccountingPeriodResource;
 
@@ -28,7 +27,7 @@ final class AccountingPeriodController extends Controller
     {
         Gate::authorize('viewAny', AccountingPeriod::class);
 
-        $teamId = TenantOwnership::currentTeamId($request->user());
+        $teamId = PeriodBookAccess::currentTeamId($request->user());
         abort_if($teamId === null, 403);
 
         return AccountingPeriodResource::collection(AccountingPeriod::query()
@@ -49,8 +48,7 @@ final class AccountingPeriodController extends Controller
     {
         Gate::authorize('create', AccountingPeriod::class);
         $data = $request->validate((new StoreAccountingPeriodRequest())->rules());
-        $book = Book::query()->findOrFail($data['book_id']);
-        abort_unless(TenantOwnership::owns($request->user(), $book->team_id, write: true), 403);
+        abort_unless(PeriodBookAccess::allows($request->user(), $data['book_id'], write: true), 403);
         try {
             return (new AccountingPeriodResource($create->handle($data)))->response()->setStatusCode(201);
         } catch (\InvalidArgumentException $e) {

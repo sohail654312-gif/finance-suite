@@ -5,29 +5,29 @@ declare(strict_types=1);
 namespace Liberu\Accounting\PeriodsApi\Policies;
 
 use Illuminate\Contracts\Auth\Authenticatable;
-use Liberu\Accounting\Core\Support\TenantOwnership;
 use Liberu\Accounting\Periods\Models\AccountingPeriod;
+use Liberu\Accounting\Periods\Support\PeriodBookAccess;
 
 final class AccountingPeriodsPolicy
 {
     public function viewAny(?Authenticatable $user): bool
     {
-        return $this->can($user, 'accounting.periods.read') && TenantOwnership::currentTeamId($user) !== null;
+        return $this->can($user, 'accounting.periods.read') && PeriodBookAccess::currentTeamId($user) !== null;
     }
 
     public function view(?Authenticatable $user, AccountingPeriod $period): bool
     {
-        return $this->can($user, 'accounting.periods.read') && TenantOwnership::owns($user, $period->book?->team_id);
+        return $this->can($user, 'accounting.periods.read') && PeriodBookAccess::allows($user, $period->book_id);
     }
 
     public function create(?Authenticatable $user): bool
     {
-        return $this->can($user, 'accounting.periods.write') && TenantOwnership::currentTeamId($user, write: true) !== null;
+        return $this->can($user, 'accounting.periods.write') && PeriodBookAccess::currentTeamId($user, write: true) !== null;
     }
 
     public function update(?Authenticatable $user, AccountingPeriod $period): bool
     {
-        return $this->can($user, 'accounting.periods.write') && TenantOwnership::owns($user, $period->book?->team_id, write: true);
+        return $this->can($user, 'accounting.periods.write') && PeriodBookAccess::allows($user, $period->book_id, write: true);
     }
 
     private function can(?Authenticatable $user, string $ability): bool
