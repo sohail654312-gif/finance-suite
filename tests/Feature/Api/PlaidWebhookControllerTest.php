@@ -38,6 +38,7 @@ class PlaidWebhookControllerTest extends TestCase
         Config::set('services.plaid.environment', 'sandbox');
         Config::set('services.plaid.client_id', 'test_client');
         Config::set('services.plaid.secret', 'test_secret');
+        Http::preventStrayRequests();
 
         // Generate a throwaway EC P-256 keypair; expose the public half as the JWK
         // Plaid's key endpoint would return, and sign webhook JWTs with the private.
@@ -49,8 +50,9 @@ class PlaidWebhookControllerTest extends TestCase
         $this->jwk = [
             'kty' => 'EC',
             'crv' => 'P-256',
-            'x' => $this->b64url($details['ec']['x']),
-            'y' => $this->b64url($details['ec']['y']),
+            // OpenSSL may omit leading zero bytes, but P-256 JWK coordinates are 32 bytes.
+            'x' => $this->b64url(str_pad($details['ec']['x'], 32, "\0", STR_PAD_LEFT)),
+            'y' => $this->b64url(str_pad($details['ec']['y'], 32, "\0", STR_PAD_LEFT)),
             'kid' => self::KID,
             'use' => 'sig',
             'alg' => 'ES256',
@@ -131,7 +133,7 @@ class PlaidWebhookControllerTest extends TestCase
             'webhook_type' => 'TRANSACTIONS',
             'webhook_code' => 'SYNC_UPDATES_AVAILABLE',
             'item_id' => $this->connection->plaid_item_id,
-        ]);
+        ])->assertOk()->assertJson(['success' => true, 'message' => 'Webhook processed']);
 
         Bus::assertDispatched(SyncPlaidTransactionsJob::class, fn (SyncPlaidTransactionsJob $job): bool => $job->connectionId === $this->connection->id);
     }
