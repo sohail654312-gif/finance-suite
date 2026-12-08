@@ -23,6 +23,7 @@ use Filament\Resources\Resource;
 use Filament\Schemas\Schema;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
+use Illuminate\Database\Eloquent\Model;
 
 class PaymentResource extends Resource
 {
@@ -33,6 +34,12 @@ class PaymentResource extends Resource
 
     #[\Override]
     protected static string|\BackedEnum|null $navigationIcon = 'heroicon-o-rectangle-stack';
+
+    #[\Override]
+    public static function canEdit(Model $record): bool
+    {
+        return $record instanceof Payment && $record->journal_entry_id === null && parent::canEdit($record);
+    }
 
     #[\Override]
     public static function form(Schema $schema): Schema
