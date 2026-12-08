@@ -1,6 +1,6 @@
 # Finance Suite V1 mission evidence
 
-The [checkpoint 9 two-year close acceptance](FINANCE-YEAR-END-ACCEPTANCE-20261208.md) updates the affected gate and lifecycle rows. The original mission results below remain the comparison baseline.
+The [checkpoint 9 two-year close acceptance](FINANCE-YEAR-END-ACCEPTANCE-20261208.md) updates the affected gate and lifecycle rows. The [checkpoint 10 PKR consolidation acceptance](FINANCE-CONSOLIDATION-ACCEPTANCE-20261208.md) updates the affected reporting, consolidation and evidence rows. The original mission results below remain the comparison baseline.
 
 The comparison base is `c807b83089aeacf4610037bd365c2b0f1e60bc49` on `demo/supplier-payables-e2e-20261208`. Release evidence is collected on `codex/finance-v1-release-mission-20261208`. The [18 accounting gates](FINANCE-SUITE-V1-ACCEPTANCE.md) and [32 lifecycle stages](FINANCIAL-LIFECYCLE-EVIDENCE.md) govern acceptance. A PASS here applies to the requirement and fixture named in that row. Whole-product acceptance requires the remaining checks and the independent 100% host gate.
 
