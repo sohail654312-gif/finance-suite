@@ -81,13 +81,17 @@ it('reconciles the dated statement screen and native controls to independently s
     $asOfCases = [
         ['2026-11-30', '2026-11-30', 22222, 10134, 5216, 7133, 32356, 20007, 2215, 37572],
         ['2026-12-01', '2026-12-01', 22808, 7627, 3295, 0, 30435, 22222, 586, 35651],
+        ['2026-11-30', '2026-12-01', 22808, 7627, 3295, 7133, 30435, 20007, 2801, 35651],
     ];
     foreach ($asOfCases as [$start, $asOf, $cash, $ar, $ap, $profit, $assets, $opening, $operation, $trialTotal]) {
         $signed = datedJournalCents($fixture->team->getKey(), $asOf);
         $movement = datedJournalCents($fixture->team->getKey(), $asOf, $start);
+        $retained = -$signed[4000] - $signed[5100];
+        $equity = -$signed[3000] + $retained;
         expect($signed[1000])->toBe($cash)->and($signed[1100])->toBe($ar)->and($signed[2000])->toBe(-$ap)
             ->and(-($movement[4000] ?? 0) - ($movement[5100] ?? 0))->toBe($profit)
             ->and($signed[1000] + $signed[1100])->toBe($assets)
+            ->and($ap + $equity)->toBe($assets)
             ->and(array_sum($signed))->toBe(0)->and($movement[1000])->toBe($operation)
             ->and($signed[1000] - $movement[1000])->toBe($opening);
 
@@ -95,8 +99,13 @@ it('reconciles the dated statement screen and native controls to independently s
             ->call('generate')->assertHasNoErrors()->assertSee('Reporting currency USD')
             ->assertSee('Profit & Loss (consolidated)')->assertSee('Balance Sheet (consolidated)')
             ->assertSee(statementAmount($assets))->assertSee(statementAmount($cash));
+        $balanceSheet = $page->get('balanceSheet')['members'][0]['statement'];
         expect($page->get('profitAndLoss')['members'][0]['statement']['net_income'])->toBe(statementAmount($profit))
-            ->and($page->get('balanceSheet')['members'][0]['statement']['assets']['total'])->toBe(statementAmount($assets))
+            ->and($balanceSheet['assets']['total'])->toBe(statementAmount($assets))
+            ->and($balanceSheet['liabilities']['total'])->toBe(statementAmount($ap))
+            ->and($balanceSheet['equity']['retained_earnings'])->toBe(statementAmount($retained))
+            ->and($balanceSheet['equity']['total'])->toBe(statementAmount($equity))
+            ->and($balanceSheet['total_liabilities_and_equity'])->toBe(statementAmount($assets))
             ->and($page->get('cashFlow')['consolidated']['beginning_cash'])->toBe(statementAmount($opening))
             ->and($page->get('cashFlow')['consolidated']['operating'])->toBe(statementAmount($operation))
             ->and($page->get('cashFlow')['consolidated']['ending_cash'])->toBe(statementAmount($cash));
@@ -152,6 +161,7 @@ it('exports the chart opening amount and the invoice document without changing p
         ->assertFileDownloaded('invoice_STATEMENT-SYNTHETIC-001.pdf', contentType: 'application/pdf');
     expect(base64_decode($pdf->effects['download']['content'], true))->toStartWith('%PDF-')
         ->and($invoice->total_amount)->toBe('123.49')->and($invoice->payments()->whereNotNull('journal_entry_id')->count())->toBe(2)
+        ->and($invoice->journalEntry->lines()->where('account_id', $fixture->account(1100)->getKey())->sole()->debit_amount)->toBe('123.49')
         ->and($ledger())->toBe($before);
 
     $other = Team::forceCreate(['user_id' => $fixture->owner->getKey(), 'name' => 'Synthetic alternate chart', 'personal_team' => false]);
