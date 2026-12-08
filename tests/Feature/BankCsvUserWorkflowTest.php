@@ -1,0 +1,99 @@
+<?php
+
+declare(strict_types=1);
+
+use App\Filament\App\Resources\BankStatements\Pages\ListBankStatements;
+use App\Models\Account;
+use App\Models\BankStatement;
+use App\Models\Currency;
+use App\Models\JournalEntry;
+use App\Models\Transaction;
+use App\Models\User;
+use App\Services\BankStatementImportService;
+use App\Services\TeamManagementService;
+use Filament\Actions\Testing\TestAction;
+use Filament\Facades\Filament;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
+use Laravel\Sanctum\Sanctum;
+use Livewire\Livewire;
+
+beforeEach(function (): void {
+    $this->owner = User::factory()->create();
+    $this->workspace = app(TeamManagementService::class)->createPersonalTeamForUser($this->owner);
+    $currency = Currency::query()->create(['name' => 'Pakistani rupee', 'code' => 'PKR', 'symbol' => 'Rs']);
+    $this->account = Account::factory()->create(['team_id' => $this->workspace->getKey(), 'account_type' => 'bank',
+        'normal_balance' => 'debit', 'currency_id' => $currency->getKey(), 'opening_balance' => '0.00']);
+    $this->statement = BankStatement::factory()->create(['team_id' => $this->workspace->getKey(), 'account_id' => $this->account->getKey(),
+        'statement_date' => '2026-11-30', 'total_credits' => '50.00', 'total_debits' => '0.00', 'ending_balance' => '50.00',
+        'reconciled' => false]);
+});
+
+it('uploads synthetic CSV through the bank statement action and warns about unresolved totals', function (): void {
+    $disk = Storage::fake('local');
+    $this->actingAs($this->owner->fresh());
+    Filament::setCurrentPanel(Filament::getPanel('app'));
+    Filament::setTenant($this->workspace);
+    $upload = fn () => UploadedFile::fake()->createWithContent('monthly.csv',
+        "Date,Description,Amount\n2026-11-16,Synthetic receipt,25.02\n2026-11-17,Invalid quantity,not-an-amount\n2026-11-18,Subcent,0.005\n");
+    $import = TestAction::make('import')->table($this->statement);
+
+    Livewire::test(ListBankStatements::class)->callAction($import, data: ['statement_file' => $upload()])
+        ->assertHasNoActionErrors()->assertNotified('Import Complete');
+    $row = $this->statement->transactions()->sole();
+    expect($row->description)->toBe('Synthetic receipt')->and($row->amount)->toBe('25.02')
+        ->and($row->team_id)->toBe($this->workspace->getKey())->and($row->reconciled)->toBeFalse()
+        ->and($disk->allFiles('statement-imports'))->toBe([]);
+
+    Livewire::test(ListBankStatements::class)->callAction($import, data: ['statement_file' => $upload()])
+        ->assertNotified('Import Complete');
+    expect($this->statement->transactions()->sole()->getKey())->toBe($row->getKey());
+
+    Livewire::test(ListBankStatements::class)->callAction(TestAction::make('reconcile')->table($this->statement))
+        ->assertNotified('Reconciliation Completed with Issues');
+    expect($this->statement->fresh()->reconciled)->toBeFalse()
+        ->and($this->account->fresh()->balance)->toBe($this->account->balance)
+        ->and(JournalEntry::count())->toBe(0);
+});
+
+it('retains valid legacy statement rows after isolated date errors', function (string $format, string $file): void {
+    $disk = Storage::fake('local');
+    $disk->put('synthetic.'.$format, $file);
+    $importer = app(BankStatementImportService::class);
+    $transactions = match ($format) {
+        'ofx' => $importer->importFromOfx($disk->path('synthetic.ofx'), $this->statement),
+        'qif' => $importer->importFromQif($disk->path('synthetic.qif'), $this->statement),
+        'camt' => $importer->importFromCamt($disk->path('synthetic.camt'), $this->statement),
+    };
+
+    expect($transactions->pluck('amount')->all())->toBe(['12.09'])
+        ->and($this->statement->transactions()->sole()->transaction_date->toDateString())->toBe('2026-11-06')
+        ->and($this->statement->transactions()->sole()->description)->toBe('Synthetic receipt')
+        ->and($this->statement->fresh()->reconciled)->toBeFalse()
+        ->and(JournalEntry::count())->toBe(0);
+})->with([
+    'OFX after invalid date' => ['ofx', '<OFX><BANKMSGSRSV1><STMTTRNRS><STMTRS><BANKTRANLIST>
+        <STMTTRN><DTPOSTED>invalid-date</DTPOSTED><TRNAMT>900.00</TRNAMT></STMTTRN>
+        <STMTTRN><DTPOSTED>20261106</DTPOSTED><MEMO>Synthetic receipt</MEMO><TRNAMT>12.09</TRNAMT></STMTTRN>
+        </BANKTRANLIST></STMTRS></STMTTRNRS></BANKMSGSRSV1></OFX>'],
+    'QIF trailing valid record' => ['qif', "!Type:Bank\nDinvalid-date\nT900.00\n^\nD11/06/2026\nT12.09\nMSynthetic receipt\n"],
+    'CAMT fallback memo after invalid date' => ['camt', '<Document><Ntry><Amt>900.00</Amt><BookgDt><Dt>invalid-date</Dt></BookgDt></Ntry>
+        <Ntry><Amt>12.09</Amt><CdtDbtInd>CRDT</CdtDbtInd><BookgDt><Dt>2026-11-06</Dt></BookgDt>
+        <AddtlNtryInf>Synthetic receipt</AddtlNtryInf></Ntry></Document>'],
+]);
+
+it('declines a persisted legacy sub-cent amount without altering bank or ledger state', function (): void {
+    $row = Transaction::factory()->create(['team_id' => $this->workspace->getKey(), 'account_id' => $this->account->getKey(),
+        'bank_statement_id' => $this->statement->getKey(), 'transaction_date' => '2026-11-16', 'amount' => '10.00',
+        'currency_id' => $this->account->currency_id, 'reconciled' => false]);
+    // SQLite NUMERIC retained values from older imports before the CSV cent check.
+    expect(DB::getDriverName())->toBe('sqlite');
+    DB::table('transactions')->where('transaction_id', $row->getKey())->update(['amount' => '10.005']);
+    $before = $row->fresh()->getRawOriginal();
+    Sanctum::actingAs($this->owner->fresh(), ['general-ledger:read']);
+    $this->getJson('/api/v1/general-ledger/bank-reconciliation/'.$this->statement->getKey())
+        ->assertUnprocessable()->assertJsonPath('message', 'Bank reconciliation requires exact amounts to the cent.');
+    expect($row->fresh()->getRawOriginal())->toBe($before)->and($this->statement->fresh()->reconciled)->toBeFalse()
+        ->and(JournalEntry::count())->toBe(0);
+});

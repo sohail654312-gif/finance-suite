@@ -188,3 +188,13 @@ it('refuses to sum cash in different functional currencies', function (): void {
     expect(fn () => app(FinancialStatementService::class)->cashFlowStatement(Carbon::parse('2026-06-01'), Carbon::parse('2026-06-30')))
         ->toThrow(DomainException::class, 'one functional currency');
 });
+
+it('refuses to report a credit-normal cash chart without changing the ledger', function (): void {
+    $this->reportCash->update(['normal_balance' => 'credit']);
+    $other = postCashFlowJournal($this->reportExpense, $this->reportEquity, '21.53', null);
+    $before = $other->fresh()->load('lines')->toArray();
+
+    expect(fn () => app(FinancialStatementService::class)->cashFlowStatement(Carbon::parse('2026-06-01'), Carbon::parse('2026-06-30')))
+        ->toThrow(DomainException::class, 'Cash-flow accounts require a debit-normal cash or bank account.')
+        ->and($other->fresh()->load('lines')->toArray())->toBe($before);
+});
