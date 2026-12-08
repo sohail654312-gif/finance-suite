@@ -13,11 +13,12 @@ final class PostDepreciationRun
 {
     public function handle(DepreciationRun $run, int $actorId, string $journalReference): DepreciationRun
     {
-        if ($run->status !== DepreciationRunStatus::Calculated || blank($journalReference)) {
-            throw new InvalidDepreciation('Only calculated runs with a journal reference can be posted.');
-        }
-
         return DB::transaction(function () use ($run, $actorId, $journalReference): DepreciationRun {
+            $run = DepreciationRun::query()->lockForUpdate()->findOrFail($run->getKey());
+            if ($run->status !== DepreciationRunStatus::Calculated || blank($journalReference)) {
+                throw new InvalidDepreciation('Only calculated runs with a journal reference can be posted.');
+            }
+
             $run->update(['status' => DepreciationRunStatus::Posted, 'posted_by' => $actorId, 'posted_at' => now(), 'journal_ref' => $journalReference]);
 
             return $run->fresh('schedule');

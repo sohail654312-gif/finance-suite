@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Models\User;
+use App\Services\TeamManagementService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Laravel\Sanctum\Sanctum;
 use Liberu\Accounting\Core\Models\Book;
@@ -18,9 +19,10 @@ it('requires the accounting periods read ability', function (): void {
 
 it('creates, transitions, locks, and checks posting dates', function (): void {
     $user = User::factory()->create();
-    Sanctum::actingAs($user, ['accounting.periods.read', 'accounting.periods.write']);
+    $team = app(TeamManagementService::class)->createPersonalTeamForUser($user);
+    Sanctum::actingAs($user->fresh(), ['accounting.periods.read', 'accounting.periods.write']);
     $entity = LegalEntity::query()->create([
-        'name' => 'Periods Entity', 'currency_code' => 'GBP', 'accounting_basis' => 'accrual',
+        'team_id' => $team->getKey(), 'name' => 'Periods Entity', 'currency_code' => 'GBP', 'accounting_basis' => 'accrual',
     ]);
     $book = Book::query()->create([
         'legal_entity_id' => $entity->id, 'name' => 'Periods Book', 'code' => 'PER',
@@ -46,9 +48,10 @@ it('creates, transitions, locks, and checks posting dates', function (): void {
 
 it('rejects overlapping periods and requires a reason to reopen', function (): void {
     $user = User::factory()->create();
-    Sanctum::actingAs($user, ['accounting.periods.write']);
+    $team = app(TeamManagementService::class)->createPersonalTeamForUser($user);
+    Sanctum::actingAs($user->fresh(), ['accounting.periods.write']);
     $entity = LegalEntity::query()->create([
-        'name' => 'Overlap Entity', 'currency_code' => 'GBP', 'accounting_basis' => 'accrual',
+        'team_id' => $team->getKey(), 'name' => 'Overlap Entity', 'currency_code' => 'GBP', 'accounting_basis' => 'accrual',
     ]);
     $book = Book::query()->create([
         'legal_entity_id' => $entity->id, 'name' => 'Overlap Book', 'code' => 'OVR',

@@ -26,6 +26,8 @@ class AccountingPeriod extends Model
     {
         $value = $date instanceof \DateTimeInterface ? $date->format('Y-m-d') : $date;
 
-        return $this->state === PeriodState::Open && $value >= $this->starts_on->toDateString() && $value <= ($this->posting_ends_on?->toDateString() ?? $this->ends_on->toDateString());
+        return $this->state === PeriodState::Open && $this->locked_at === null
+            && $value >= $this->starts_on->toDateString() && $value <= $this->ends_on->toDateString()
+            && ($this->posting_ends_on === null || $value <= $this->posting_ends_on->toDateString());
     }
 }

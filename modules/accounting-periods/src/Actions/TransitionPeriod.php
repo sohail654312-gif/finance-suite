@@ -31,7 +31,14 @@ final class TransitionPeriod
             if ($to === PeriodState::Open) {
                 $period->reopened_by = $actor;
                 $period->reopen_reason = $reason;
-            } $period->save();
+            }
+            $evidence = $period->evidence ?? [];
+            $evidence[] = [
+                'action' => 'transition', 'from' => $from->value, 'to' => $to->value,
+                'actor' => $actor, 'reason' => $reason, 'at' => now()->toIso8601String(),
+            ];
+            $period->evidence = $evidence;
+            $period->save();
             DB::afterCommit(fn () => $this->events->dispatch(new PeriodStateChanged($period, $from, $to)));
 
             return $period->refresh();
