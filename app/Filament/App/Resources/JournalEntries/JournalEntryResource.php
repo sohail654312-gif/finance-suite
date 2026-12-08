@@ -279,7 +279,7 @@ class JournalEntryResource extends Resource
                         try {
                             $record->submitForApproval();
                             Notification::make()->title('Approval submission processed')->success()->send();
-                        } catch (ApprovalDeniedException $exception) {
+                        } catch (ApprovalDeniedException|\DomainException $exception) {
                             Notification::make()->title('Cannot submit journal')->body($exception->getMessage())->danger()->send();
                         }
                     }),

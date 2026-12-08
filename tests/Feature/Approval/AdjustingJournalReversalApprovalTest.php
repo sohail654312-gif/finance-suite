@@ -6,7 +6,9 @@ use App\Exceptions\ApprovalDeniedException;
 use App\Filament\App\Pages\PendingApprovals;
 use App\Filament\App\Resources\JournalEntries\Pages\ListJournalEntries;
 use App\Models\Account;
+use App\Models\ApprovalRequest;
 use App\Models\ApprovalRule;
+use App\Models\ApprovalStep;
 use App\Models\JournalEntry;
 use App\Models\Team;
 use App\Models\User;
@@ -198,6 +200,16 @@ it('isolates reversal preparation, decisions and posting by persisted selected t
 
 it('uses the immediate native reversal when no journal policy applies', function (): void {
     expect(fn () => $this->original->submitReversalForApproval())->toThrow(ApprovalDeniedException::class, 'No journal approval policy applies');
+    $before = $this->original->fresh()->load('lines')->toArray();
+    Livewire::test(ListJournalEntries::class)
+        ->callTableAction('submitReversalForApproval', $this->original)
+        ->assertNotified('Cannot submit reversal');
+    expect(JournalEntry::count())->toBe(1)
+        ->and($this->original->fresh()->load('lines')->toArray())->toBe($before)
+        ->and($this->original->approvalRequest()->exists())->toBeFalse()
+        ->and($this->debit->fresh()->balance)->toBe('10.01')
+        ->and($this->credit->fresh()->balance)->toBe('10.01');
+
     Livewire::test(ListJournalEntries::class)->callTableAction('reverse', $this->original)->assertHasNoActionErrors();
     $reversal = $this->original->reversal()->sole();
     expect($reversal->is_posted)->toBeTrue()
@@ -230,6 +242,28 @@ it('rolls back a closed-period posting and reverses exactly once after review fo
         ->and($retry->fresh()->entry_date->toDateString())->toBe($openDate)
         ->and($this->debit->fresh()->balance)->toBe('0.00')
         ->and($this->credit->fresh()->balance)->toBe('0.00');
+});
+
+it('reports a closed journal review submission and rolls back its attempted approval chain', function (): void {
+    $draft = JournalEntry::factory()->create([
+        'team_id' => $this->team->getKey(), 'user_id' => $this->preparer->getKey(),
+        'entry_date' => today()->subDay(), 'entry_type' => 'general', 'entry_number' => 'PERIOD-REVIEW',
+    ]);
+    $draft->lines()->createMany([
+        ['account_id' => $this->debit->getKey(), 'debit_amount' => '11.25', 'credit_amount' => '0.00'],
+        ['account_id' => $this->credit->getKey(), 'debit_amount' => '0.00', 'credit_amount' => '11.25'],
+    ]);
+    adjustingReversalRule($this->team);
+    $before = $draft->fresh()->load('lines')->toArray();
+    $this->team->forceFill(['books_locked_before' => today()->toDateString()])->save();
+
+    Livewire::test(ListJournalEntries::class)
+        ->callTableAction('submitForApproval', $draft)
+        ->assertNotified('Cannot submit journal');
+    expect(ApprovalRequest::count())->toBe(0)->and(ApprovalStep::count())->toBe(0)
+        ->and($draft->fresh()->load('lines')->toArray())->toBe($before)
+        ->and($this->debit->fresh()->balance)->toBe('10.01')
+        ->and($this->credit->fresh()->balance)->toBe('10.01');
 });
 
 it('bars a pending review after a policy-free reversal has already posted', function (): void {
