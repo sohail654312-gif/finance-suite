@@ -5,9 +5,11 @@ declare(strict_types=1);
 namespace App\Filament\App\Resources\ChartOfAccounts\Pages;
 
 use App\Filament\App\Resources\ChartOfAccounts\ChartOfAccountsResource;
+use App\Models\Account;
 use App\Models\Team;
 use App\Services\AccountCsvService;
 use App\Services\TenantProvisioningService;
+use App\Support\PersistedTeamAccess;
 use Filament\Actions\Action;
 use Filament\Actions\CreateAction;
 use Filament\Facades\Filament;
@@ -61,7 +63,10 @@ class ListChartOfAccounts extends ListRecords
             ->icon('heroicon-o-arrow-down-tray')
             ->color('gray')
             ->action(function (AccountCsvService $service): StreamedResponse {
-                $csv = $service->export();
+                $teamId = PersistedTeamAccess::selectedTeamId();
+                abort_if($teamId === null, 403);
+                $accounts = Account::query()->where('team_id', $teamId)->with('parent')->orderBy('account_number')->get();
+                $csv = $service->export($accounts);
 
                 return response()->streamDownload(
                     fn () => print ($csv),

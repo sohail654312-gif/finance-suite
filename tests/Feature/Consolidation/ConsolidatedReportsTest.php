@@ -87,7 +87,7 @@ class ConsolidatedReportsTest extends TestCase
             ->fillForm(['consolidation_group_id' => $group->id, 'start_date' => '2026-12-31', 'end_date' => '2026-01-01'])
             ->call('generate')->assertHasErrors(['data.end_date'])
             ->set('data.end_date', '2026-12-31')
-            ->call('generate')->assertHasNoErrors();
+            ->call('generate')->assertHasNoErrors()->assertSee('Reporting currency unknown');
         $this->assertArrayHasKey('consolidated', $page->get('profitAndLoss'));
         $page->set('data.consolidation_group_id', 99999)
             ->call('generate')

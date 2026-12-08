@@ -27,6 +27,9 @@
             $cashAmount = static fn (string $amount): string => preg_replace('/(?<=\d)(?=(?:\d{3})+\.)/', ',', $amount) ?? $amount;
         @endphp
         <x-filament::section heading="Cash Flow (direct method)">
+            <p class="mb-4 text-sm">
+                {{ $cashFlow['currency'] === null ? 'Reporting currency unknown' : 'Reporting currency '.$cashFlow['currency'] }}
+            </p>
             @if (! $cashFlow['classification_complete'])
                 <p role="alert" class="mb-4 text-sm text-amber-700 dark:text-amber-400">
                     Review cash account setup, unclassified journals and intercompany cash before sign-off.
