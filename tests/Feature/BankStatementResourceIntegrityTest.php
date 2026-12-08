@@ -128,3 +128,43 @@ it('retains statement ownership on an import without an authenticated session', 
         ->and($transaction->bank_statement_id)->toBe($statement->getKey())
         ->and($transaction->reconciled)->toBeFalse();
 });
+
+it('preserves equal legitimate CSV rows and makes a byte-identical statement upload safe to retry', function (): void {
+    $teams = app(TeamManagementService::class);
+    $owner = User::factory()->create();
+    $team = $teams->createPersonalTeamForUser($owner);
+    $foreign = $teams->createPersonalTeamForUser(User::factory()->create());
+    $account = Account::factory()->create(['team_id' => $team->getKey()]);
+    $foreignAccount = Account::factory()->create(['team_id' => $foreign->getKey()]);
+    $statement = BankStatement::factory()->create([
+        'team_id' => $team->getKey(), 'account_id' => $account->getKey(),
+        'statement_date' => '2026-11-30', 'total_credits' => '20.02', 'total_debits' => '5.01', 'ending_balance' => '15.01',
+    ]);
+    $other = BankStatement::factory()->create(['team_id' => $foreign->getKey(), 'account_id' => $foreignAccount->getKey()]);
+    $disk = Storage::fake('local');
+    $csv = "Date,Description,Amount\n2026-11-02,Refund,10.01\n2026-11-02,Refund,10.01\n2026-11-03,Charge,-5.01\n";
+    $disk->put('first.csv', $csv);
+    $disk->put('retry.csv', $csv);
+    $importer = app(BankStatementImportService::class);
+
+    $first = $importer->importFromCsv($disk->path('first.csv'), $statement);
+    expect($first)->toHaveCount(3)->and($first->pluck('amount')->all())->toBe(['10.01', '10.01', '-5.01']);
+    expect($importer->importFromCsv($disk->path('first.csv'), $other))->toHaveCount(3);
+
+    $this->actingAs($owner->fresh());
+    Filament::setCurrentPanel(Filament::getPanel('app'));
+    Filament::setTenant($team);
+    Livewire::test(ListBankStatements::class)->assertCanSeeTableRecords([$statement])
+        ->assertCanNotSeeTableRecords([$other])
+        ->callAction(TestAction::make('reconcile')->table($statement))->assertHasNoActionErrors();
+    $before = $statement->transactions()->orderBy('transaction_id')->get()->map->getRawOriginal()->all();
+
+    expect($importer->importFromCsv($disk->path('retry.csv'), $statement))->toBeEmpty()
+        ->and($statement->transactions()->orderBy('transaction_id')->get()->map->getRawOriginal()->all())->toBe($before)
+        ->and($statement->fresh()->reconciled)->toBeTrue()
+        ->and($other->transactions()->where('reconciled', true)->count())->toBe(0)
+        ->and(app(ReconciliationService::class)->preview($statement))->toMatchArray([
+            'matched_transactions' => 3, 'unmatched_transactions' => 0,
+            'total_credits' => '20.02', 'total_debits' => '5.01', 'balance_discrepancy' => '0.00',
+        ]);
+});

@@ -9,36 +9,52 @@ use App\Models\Transaction;
 use Carbon\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Log;
+use RuntimeException;
 
 class BankStatementImportService
 {
     public function importFromCsv(string $filePath, BankStatement $bankStatement): Collection
     {
         $transactions = collect();
-        $handle = fopen($filePath, 'r');
-
-        // Skip header row
-        fgetcsv($handle, escape: '\\');
-
-        while (($data = fgetcsv($handle, escape: '\\')) !== false) {
-            try {
-                $transaction = Transaction::create([
-                    'transaction_date' => $this->parseDate($data[0]),
-                    'description' => $data[1],
-                    'amount' => $this->parseAmount($data[2]),
-                    'account_id' => $bankStatement->account_id,
-                    'bank_statement_id' => $bankStatement->id,
-                    'team_id' => $bankStatement->team_id,
-                    'reconciled' => false,
-                ]);
-
-                $transactions->push($transaction);
-            } catch (\Exception $e) {
-                Log::error('Failed to import transaction: '.$e->getMessage());
-            }
+        $handle = fopen($filePath, 'rb');
+        if ($handle === false) {
+            throw new RuntimeException('Unable to read the CSV statement.');
         }
 
-        fclose($handle);
+        try {
+            $hash = hash_init('sha256');
+            hash_update_stream($hash, $handle);
+            $fileFingerprint = hash_final($hash);
+            rewind($handle);
+            fgetcsv($handle, escape: '\\');
+
+            $rowNumber = 0;
+            while (($data = fgetcsv($handle, escape: '\\')) !== false) {
+                $rowNumber++;
+                try {
+                    // Preserve legitimate identical rows while allowing a retry of the same upload.
+                    $transaction = Transaction::firstOrCreate([
+                        'external_id' => 'statement-csv:'.$bankStatement->getKey().':'.$fileFingerprint.':'.$rowNumber,
+                        'account_id' => $bankStatement->account_id,
+                        'bank_statement_id' => $bankStatement->getKey(),
+                        'team_id' => $bankStatement->team_id,
+                    ], [
+                        'transaction_date' => $this->parseDate($data[0]),
+                        'description' => $data[1],
+                        'amount' => $this->parseAmount($data[2]),
+                        'reconciled' => false,
+                    ]);
+
+                    if ($transaction->wasRecentlyCreated) {
+                        $transactions->push($transaction);
+                    }
+                } catch (\Exception $e) {
+                    Log::error('Failed to import transaction: '.$e->getMessage());
+                }
+            }
+        } finally {
+            fclose($handle);
+        }
 
         return $transactions;
     }
