@@ -128,6 +128,8 @@ class GeneralLedgerService
     /**
      * Read the dashboard for an explicit, authorized panel workspace without
      * replacing the persisted team used by other reporting and posting flows.
+     *
+     * @return array{state: 'empty'|'unknown'|'mixed'}|array{state: 'ready', currency: string, revenue: int, expenses: int, netIncome: int, revenueChart: list<float>, expensesChart: list<float>, netIncomeChart: list<float>}|null
      */
     public function getWorkspaceKeyMetrics(int $teamId): ?array
     {
@@ -148,7 +150,68 @@ class GeneralLedgerService
             return null;
         }
 
-        return $this->keyMetricsForTeam($teamId);
+        $today = now()->toImmutable()->startOfDay();
+        $monthStart = $today->startOfMonth()->toDateString();
+        $chartStart = $today->subDays(6);
+        $start = min($monthStart, $chartStart->toDateString());
+        // Read source currency and sums together. Never assign a default currency
+        // to unlabelled amounts, convert silently, or aggregate distinct currencies.
+        $rows = DB::table('transactions')
+            ->join('accounts', 'accounts.id', '=', 'transactions.account_id')
+            ->leftJoin('currencies', 'currencies.currency_id', '=', 'transactions.currency_id')
+            ->where('transactions.team_id', $teamId)
+            ->where('accounts.team_id', $teamId)
+            ->where('transactions.status', 'posted')
+            ->whereIn('accounts.account_type', ['revenue', 'expense'])
+            ->where('transactions.transaction_date', '>=', $start)
+            ->where('transactions.transaction_date', '<', $today->addDay()->toDateString())
+            ->select('accounts.account_type', 'transactions.currency_id', 'currencies.code')
+            ->selectRaw('DATE(transactions.transaction_date) AS activity_date, CAST(SUM(ROUND(transactions.amount * 100)) AS BIGINT) AS cents')
+            ->groupByRaw('DATE(transactions.transaction_date)')
+            ->groupBy('accounts.account_type', 'transactions.currency_id', 'currencies.code')
+            ->get();
+
+        if ($rows->isEmpty()) {
+            return ['state' => 'empty'];
+        }
+
+        $currency = $rows->first()->code;
+        if ($rows->contains(fn (object $row): bool => ! is_string($row->code) || trim($row->code) === '')) {
+            return ['state' => 'unknown'];
+        }
+        if ($rows->pluck('currency_id')->unique()->count() !== 1) {
+            return ['state' => 'mixed'];
+        }
+        assert(is_string($currency));
+
+        $monthly = ['revenue' => 0, 'expense' => 0];
+        $dates = array_map(fn (int $i): string => $chartStart->addDays($i)->toDateString(), range(0, 6));
+        $daily = ['revenue' => array_fill_keys($dates, 0), 'expense' => array_fill_keys($dates, 0)];
+        foreach ($rows as $row) {
+            $date = (string) $row->activity_date;
+            $type = (string) $row->account_type;
+            $cents = (int) $row->cents;
+            if ($date >= $monthStart) {
+                $monthly[$type] += $cents;
+            }
+            if (isset($daily[$type][$date])) {
+                $daily[$type][$date] += $cents;
+            }
+        }
+
+        $revenue = array_values($daily['revenue']);
+        $expense = array_values($daily['expense']);
+
+        return [
+            'state' => 'ready',
+            'currency' => $currency,
+            'revenue' => $monthly['revenue'],
+            'expenses' => $monthly['expense'],
+            'netIncome' => $monthly['revenue'] - $monthly['expense'],
+            'revenueChart' => array_map(fn (int $cents): float => $cents / 100, $revenue),
+            'expensesChart' => array_map(fn (int $cents): float => $cents / 100, $expense),
+            'netIncomeChart' => array_map(fn (int $in, int $out): float => ($in - $out) / 100, $revenue, $expense),
+        ];
     }
 
     private function keyMetricsForTeam(int $teamId): array
