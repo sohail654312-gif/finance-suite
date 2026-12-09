@@ -8,9 +8,11 @@ use App\Models\Account;
 use App\Models\Currency;
 use App\Models\ExchangeRate;
 use App\Models\Transaction;
+use App\Models\User;
 use App\Support\PersistedTeamAccess;
 use Carbon\Carbon;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 
 class GeneralLedgerService
 {
@@ -120,43 +122,74 @@ class GeneralLedgerService
 
     public function getKeyMetrics(): array
     {
+        return $this->keyMetricsForTeam($this->scopedTeamId());
+    }
+
+    /**
+     * Read the dashboard for an explicit, authorized panel workspace without
+     * replacing the persisted team used by other reporting and posting flows.
+     */
+    public function getWorkspaceKeyMetrics(int $teamId): ?array
+    {
+        $actor = auth()->user();
+        if (! $actor instanceof User) {
+            return null;
+        }
+
+        // Panel resource scopes can hide the actor itself for a non-default
+        // workspace. Authorize this one workspace from its current ownership or
+        // membership record, without altering scopes on the accounting queries.
+        $member = DB::table('team_user')->select('team_id')->where('user_id', $actor->getKey());
+        $canRead = DB::table('teams')->where('id', $teamId)
+            ->where(fn ($query) => $query->where('user_id', $actor->getKey())->orWhereIn('id', $member))
+            ->exists();
+
+        if (! $canRead) {
+            return null;
+        }
+
+        return $this->keyMetricsForTeam($teamId);
+    }
+
+    private function keyMetricsForTeam(int $teamId): array
+    {
         $startDate = now()->startOfMonth();
         $endDate = now();
         $previousStartDate = now()->subMonth()->startOfMonth();
         $previousEndDate = now()->subMonth()->endOfMonth();
 
         // Get current month revenue
-        $revenue = Transaction::where('team_id', $this->scopedTeamId())
+        $revenue = Transaction::where('team_id', $teamId)
             ->where('status', 'posted')
-            ->whereHas('account', function ($query): void {
-                $query->where('account_type', 'revenue')->where('team_id', $this->scopedTeamId());
+            ->whereHas('account', function ($query) use ($teamId): void {
+                $query->where('account_type', 'revenue')->where('team_id', $teamId);
             })
             ->whereBetween('transaction_date', [$startDate, $endDate])
             ->sum('amount');
 
         // Get previous month revenue for comparison
-        $previousRevenue = Transaction::where('team_id', $this->scopedTeamId())
+        $previousRevenue = Transaction::where('team_id', $teamId)
             ->where('status', 'posted')
-            ->whereHas('account', function ($query): void {
-                $query->where('account_type', 'revenue')->where('team_id', $this->scopedTeamId());
+            ->whereHas('account', function ($query) use ($teamId): void {
+                $query->where('account_type', 'revenue')->where('team_id', $teamId);
             })
             ->whereBetween('transaction_date', [$previousStartDate, $previousEndDate])
             ->sum('amount');
 
         // Get current month expenses
-        $expenses = Transaction::where('team_id', $this->scopedTeamId())
+        $expenses = Transaction::where('team_id', $teamId)
             ->where('status', 'posted')
-            ->whereHas('account', function ($query): void {
-                $query->where('account_type', 'expense')->where('team_id', $this->scopedTeamId());
+            ->whereHas('account', function ($query) use ($teamId): void {
+                $query->where('account_type', 'expense')->where('team_id', $teamId);
             })
             ->whereBetween('transaction_date', [$startDate, $endDate])
             ->sum('amount');
 
         // Get previous month expenses for comparison
-        $previousExpenses = Transaction::where('team_id', $this->scopedTeamId())
+        $previousExpenses = Transaction::where('team_id', $teamId)
             ->where('status', 'posted')
-            ->whereHas('account', function ($query): void {
-                $query->where('account_type', 'expense')->where('team_id', $this->scopedTeamId());
+            ->whereHas('account', function ($query) use ($teamId): void {
+                $query->where('account_type', 'expense')->where('team_id', $teamId);
             })
             ->whereBetween('transaction_date', [$previousStartDate, $previousEndDate])
             ->sum('amount');
@@ -166,8 +199,8 @@ class GeneralLedgerService
         $previousNetIncome = $previousRevenue - $previousExpenses;
 
         // Generate chart data (last 7 days)
-        $revenueChart = $this->generateChartData('revenue', 7);
-        $expensesChart = $this->generateChartData('expense', 7);
+        $revenueChart = $this->generateChartData($teamId, 'revenue', 7);
+        $expensesChart = $this->generateChartData($teamId, 'expense', 7);
         $netIncomeChart = array_map(fn (int $i): int|float => $revenueChart[$i] - $expensesChart[$i], range(0, 6));
 
         return [
@@ -189,7 +222,7 @@ class GeneralLedgerService
     /**
      * @return mixed[]
      */
-    private function generateChartData(string $accountType, int $days): array
+    private function generateChartData(int $teamId, string $accountType, int $days): array
     {
         $data = [];
         $startDate = now()->subDays($days - 1);
@@ -197,10 +230,10 @@ class GeneralLedgerService
         for ($i = 0; $i < $days; $i++) {
             $currentDate = (clone $startDate)->addDays($i);
 
-            $amount = Transaction::where('team_id', $this->scopedTeamId())
+            $amount = Transaction::where('team_id', $teamId)
                 ->where('status', 'posted')
-                ->whereHas('account', function ($query) use ($accountType): void {
-                    $query->where('account_type', $accountType)->where('team_id', $this->scopedTeamId());
+                ->whereHas('account', function ($query) use ($accountType, $teamId): void {
+                    $query->where('account_type', $accountType)->where('team_id', $teamId);
                 })
                 ->whereDate('transaction_date', $currentDate)
                 ->sum('amount');

@@ -59,6 +59,54 @@ it('renders the admin dashboard totals from existing posted transaction activity
     expect($snapshot())->toBe($before)->and(JournalEntry::count())->toBe(0);
 });
 
+it('reads the panel workspace across component refresh without changing the saved workspace', function (): void {
+    $alternate = Team::forceCreate(['user_id' => $this->administrator->getKey(), 'name' => 'Other synthetic workspace', 'personal_team' => false]);
+    foreach ([[$this->workspace, '129.63'], [$alternate, '54.21']] as [$team, $amount]) {
+        $revenue = Account::factory()->create(['team_id' => $team->getKey(), 'account_type' => 'revenue']);
+        Transaction::factory()->create(['account_id' => $revenue->getKey(), 'team_id' => $team->getKey(),
+            'transaction_date' => '2026-01-18', 'amount' => $amount, 'status' => 'posted']);
+    }
+    $saved = (int) $this->administrator->fresh()->current_team_id;
+    expect($saved)->toBe((int) $this->workspace->getKey());
+
+    Filament::setTenant($alternate);
+    Livewire::withoutLazyLoading()->test(FinancialDashboard::class)->assertOk()
+        ->assertSee('$54.21')->assertDontSee('$129.63')->call('$refresh')
+        ->assertOk()->assertSee('$54.21')->assertDontSee('$129.63');
+
+    Filament::setTenant($this->workspace);
+    Livewire::withoutLazyLoading()->test(FinancialDashboard::class)->assertOk()
+        ->assertSee('$129.63')->assertDontSee('$54.21');
+    expect((int) $this->administrator->fresh()->current_team_id)->toBe($saved);
+});
+
+it('renders the addressed admin workspace on an ordinary dashboard reload', function (): void {
+    $alternate = Team::forceCreate(['user_id' => $this->administrator->getKey(), 'name' => 'Other synthetic workspace', 'personal_team' => false]);
+    $revenue = Account::factory()->create(['team_id' => $alternate->getKey(), 'account_type' => 'revenue']);
+    Transaction::factory()->create(['account_id' => $revenue->getKey(), 'team_id' => $alternate->getKey(),
+        'transaction_date' => '2026-01-18', 'amount' => '54.21', 'status' => 'posted']);
+    Livewire::withoutLazyLoading();
+
+    $alternateDashboard = route('filament.admin.pages.dashboard', ['tenant' => $alternate]);
+    Filament::setTenant(null);
+    $this->get($alternateDashboard)->assertOk()->assertSee('$54.21');
+    Filament::setTenant(null);
+    $this->get($alternateDashboard)->assertOk()->assertSee('$54.21');
+
+    $this->get(route('filament.admin.pages.dashboard', ['tenant' => $this->workspace]))
+        ->assertOk()->assertSee('$0.00')->assertDontSee('$54.21');
+    expect((int) $this->administrator->fresh()->current_team_id)->toBe((int) $this->workspace->getKey());
+});
+
+it('distinguishes an empty selected workspace from a missing workspace', function (): void {
+    Livewire::withoutLazyLoading()->test(FinancialDashboard::class)->assertOk()
+        ->assertSee('Total Revenue')->assertSee('$0.00')->assertDontSee('Workspace totals unavailable');
+
+    Filament::setTenant(null);
+    Livewire::withoutLazyLoading()->test(FinancialDashboard::class)->assertOk()
+        ->assertSee('Workspace totals unavailable')->assertDontSee('$0.00');
+});
+
 it('shows persisted actor and dated create change and delete evidence in the admin audit report', function (): void {
     $account = Account::factory()->create(['team_id' => $this->workspace->getKey()]);
     $draft = Transaction::factory()->create(['team_id' => $this->workspace->getKey(), 'account_id' => $account->getKey(),
