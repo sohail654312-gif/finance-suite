@@ -7,6 +7,7 @@ namespace Tests\Feature\PostingReversal;
 use App\Models\Account;
 use App\Models\Customer;
 use App\Models\Invoice;
+use App\Models\JournalEntry;
 use App\Models\Payment;
 use App\Models\Team;
 use App\Models\User;
@@ -17,6 +18,7 @@ use App\Services\RevenueRecognitionService;
 use App\Services\TenantProvisioningService;
 use Carbon\Carbon;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Event;
 use RuntimeException;
 use Tests\TestCase;
 
@@ -119,5 +121,24 @@ class ReverseInvoiceTest extends TestCase
 
         $this->assertNull($invoice->fresh()->journal_entry_id);
         $this->assertSame('0.00', number_format((float) $deferred->fresh()->balance, 2, '.', ''));
+    }
+
+    public function test_invoice_reversal_rolls_back_if_detaching_the_source_is_refused(): void
+    {
+        [$team, $invoice] = $this->postedInvoice(500);
+        $link = $invoice->journal_entry_id;
+        $before = Account::where('team_id', $team->id)->orderBy('id')->pluck('balance', 'id')->all();
+        $entryCount = JournalEntry::count();
+        Event::listen('eloquent.saving: '.Invoice::class, static fn (Invoice $source): ?bool => $source->isDirty('journal_entry_id') && $source->journal_entry_id === null ? false : null);
+
+        try {
+            app(PostingReversalService::class)->reverseInvoice($invoice);
+            $this->fail('The reversal should fail when its source link cannot be persisted.');
+        } catch (RuntimeException $error) {
+            $this->assertSame('The invoice reversal link could not be saved.', $error->getMessage());
+        }
+        $this->assertSame($link, $invoice->fresh()->journal_entry_id);
+        $this->assertSame($before, Account::where('team_id', $team->id)->orderBy('id')->pluck('balance', 'id')->all());
+        $this->assertSame($entryCount, JournalEntry::count());
     }
 }

@@ -140,7 +140,9 @@ class Invoice extends Model implements ApprovableRecord, Documentable
                 $invoice->payment_status = 'pending';
             }
 
-            $invoice->save();
+            if (! $invoice->save()) {
+                throw new \DomainException('The invoice settlement status could not be saved.');
+            }
         });
         $this->refresh();
     }

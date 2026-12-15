@@ -38,7 +38,9 @@ class PostingReversalService
             $entry = $this->ownedJournal($source->journal_entry_id, $source->team_id);
             $entry->reverse();
             $source->journal_entry_id = null;
-            $source->save();
+            if (! $source->save()) {
+                throw new RuntimeException('The invoice reversal link could not be saved.');
+            }
         });
 
         $invoice->refresh();
@@ -60,7 +62,9 @@ class PostingReversalService
             $entry = $this->ownedJournal($source->journal_entry_id, $source->team_id);
             $entry->reverse();
             $source->journal_entry_id = null;
-            $source->save();
+            if (! $source->save()) {
+                throw new RuntimeException('The payment reversal link could not be saved.');
+            }
             $linkedInvoice?->recomputePaymentStatus();
         });
 
