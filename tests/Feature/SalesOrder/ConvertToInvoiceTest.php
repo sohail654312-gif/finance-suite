@@ -54,6 +54,27 @@ class ConvertToInvoiceTest extends TestCase
         app(SalesOrderService::class)->convertToInvoice($order->fresh());
     }
 
+    public function test_preexisting_draft_invoice_blocks_a_second_conversion_after_a_status_mismatch(): void
+    {
+        $order = $this->confirmedOrder();
+        $existing = Invoice::factory()->create([
+            'sales_order_id' => $order->getKey(), 'customer_id' => $order->customer_id,
+            'total_amount' => '100.00', 'payment_status' => 'pending',
+        ])->refresh();
+        $before = $existing->getRawOriginal();
+
+        try {
+            app(SalesOrderService::class)->convertToInvoice($order);
+            $this->fail('The service created a duplicate for an already linked order.');
+        } catch (\DomainException $error) {
+            $this->assertSame('This sales order already has an invoice.', $error->getMessage());
+        }
+
+        $this->assertSame(1, Invoice::where('sales_order_id', $order->getKey())->count());
+        $this->assertSame($before, $existing->fresh()->getRawOriginal());
+        $this->assertSame('confirmed', $order->fresh()->status);
+    }
+
     public function test_cannot_invoice_a_cancelled_order(): void
     {
         $order = $this->confirmedOrder();

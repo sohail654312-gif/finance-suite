@@ -7,6 +7,7 @@ use App\Filament\App\Resources\DelayedCharges\Pages\ListDelayedCharges;
 use App\Models\Customer;
 use App\Models\DelayedCharge;
 use App\Models\Invoice;
+use App\Models\InvoiceItem;
 use App\Models\JournalEntry;
 use App\Models\User;
 use App\Services\TeamManagementService;
@@ -121,6 +122,57 @@ it('does not claim a delayed charge was voided when the database does not accept
         ->callAction(TestAction::make('void')->table($charge))->assertNotified('Charge not voided');
     expect($charge->fresh()->getRawOriginal())->toBe($before)
         ->and($this->draftInvoice->items()->count())->toBe(0)
+        ->and(JournalEntry::count())->toBe(0);
+    Http::assertNothingSent();
+});
+
+it('does not retain a draft-line change when the line cannot be saved or its stored amount cannot be verified', function (string $readback): void {
+    $charge = DelayedCharge::forceCreate([
+        'team_id' => $this->chargeTeam->id, 'customer_id' => $this->independentCustomer->id,
+        'charge_date' => '2026-12-01', 'description' => 'Synthetic separately tracked visit',
+        'quantity' => 2, 'unit_price' => '7.33',
+    ]);
+    $invoiceBefore = $this->draftInvoice->fresh()->getRawOriginal();
+    $chargeBefore = $charge->fresh()->getRawOriginal();
+    $dispatcher = InvoiceItem::getEventDispatcher();
+    InvoiceItem::setEventDispatcher(clone $dispatcher);
+    try {
+        if ($readback === 'declined write') {
+            InvoiceItem::creating(static fn (): bool => false);
+        } else {
+            InvoiceItem::created(static function (InvoiceItem $item): void {
+                $item->getConnection()->table($item->getTable())->where($item->getKeyName(), $item->getKey())
+                    ->update(['amount' => '8.77']);
+            });
+        }
+        expect(fn () => $charge->addToInvoice($this->draftInvoice->id))
+            ->toThrow(DomainException::class, 'revised subtotal could not be verified')
+            ->and($this->draftInvoice->items()->count())->toBe(0)
+            ->and($this->draftInvoice->fresh()->getRawOriginal())->toBe($invoiceBefore)
+            ->and($charge->fresh()->getRawOriginal())->toBe($chargeBefore)
+            ->and(JournalEntry::count())->toBe(0);
+    } finally {
+        InvoiceItem::setEventDispatcher($dispatcher);
+    }
+    Http::assertNothingSent();
+})->with(['declined write', 'inconsistent readback']);
+
+it('preserves a delayed charge with inconsistent stored amount for review and leaves the invoice untouched', function (): void {
+    $charge = DelayedCharge::forceCreate([
+        'team_id' => $this->chargeTeam->id, 'customer_id' => $this->independentCustomer->id,
+        'charge_date' => '2026-12-01', 'description' => 'Synthetic historic service',
+        'quantity' => 2, 'unit_price' => '7.33',
+    ]);
+    $charge->getConnection()->table($charge->getTable())->where($charge->getKeyName(), $charge->getKey())
+        ->update(['amount' => '13.11']);
+    $invoiceBefore = $this->draftInvoice->fresh()->getRawOriginal();
+
+    expect(fn () => $charge->addToInvoice($this->draftInvoice->id))
+        ->toThrow(DomainException::class, 'does not match its quantity and unit price')
+        ->and($this->draftInvoice->items()->count())->toBe(0)
+        ->and($this->draftInvoice->fresh()->getRawOriginal())->toBe($invoiceBefore)
+        ->and($charge->fresh()->status)->toBe('pending')
+        ->and($charge->fresh()->amount)->toBe('13.11')
         ->and(JournalEntry::count())->toBe(0);
     Http::assertNothingSent();
 });

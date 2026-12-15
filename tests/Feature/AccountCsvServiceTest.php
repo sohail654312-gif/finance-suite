@@ -51,6 +51,19 @@ class AccountCsvServiceTest extends TestCase
         ]);
     }
 
+    public function test_import_defaults_an_unspecified_active_flag_without_changing_an_explicit_inactive_one(): void
+    {
+        $csv = "account_number,account_name,account_type,normal_balance,opening_balance,parent_number,description,is_active\n"
+            ."6201,Synthetic Clearing,asset,debit,32.18,,Current bank,\n"
+            ."6202,Synthetic Old Clearing,asset,debit,0,,Closed bank,0\n";
+
+        $result = $this->service()->import($csv);
+        $this->assertSame(2, $result['created']);
+        $this->assertSame([], $result['errors']);
+        $this->assertTrue(Account::where('account_number', 6201)->sole()->is_active);
+        $this->assertFalse(Account::where('account_number', 6202)->sole()->is_active);
+    }
+
     public function test_import_resolves_parent_hierarchy(): void
     {
         $csv = "account_number,account_name,account_type,normal_balance,opening_balance,parent_number,description,is_active\n"

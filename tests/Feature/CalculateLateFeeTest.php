@@ -41,4 +41,21 @@ class CalculateLateFeeTest extends TestCase
         $this->assertEquals(0.0, $invoice->calculateLateFee());
         $this->assertEquals(0.00, $invoice->fresh()->late_fee_amount);
     }
+
+    public function test_paid_and_undated_synthetic_invoices_never_generate_a_new_fee(): void
+    {
+        foreach ([
+            ['payment_status' => 'paid', 'due_date' => '2026-01-01'],
+            ['payment_status' => 'pending', 'due_date' => null],
+        ] as $attributes) {
+            $invoice = Invoice::factory()->create($attributes + [
+                'total_amount' => '120.00', 'late_fee_amount' => '0.00',
+                'late_fee_percentage' => '4.00', 'grace_period_days' => 0,
+            ]);
+            $before = $invoice->fresh()->getRawOriginal();
+
+            $this->assertSame(0.0, $invoice->calculateLateFee());
+            $this->assertSame($before, $invoice->fresh()->getRawOriginal());
+        }
+    }
 }

@@ -246,3 +246,20 @@ it('opens an approved draft payable without posting or sending a payment', funct
         ->and(JournalEntry::count())->toBe(0);
     Http::assertNothingSent();
 });
+
+it('keeps synthetic bill details intact and shows a native form error if a normal save receives an accounting refusal', function (): void {
+    $vendor = Vendor::factory()->create(['team_id' => $this->billUiTeam->getKey()]);
+    $bill = Bill::factory()->create(['team_id' => $this->billUiTeam->getKey(), 'vendor_id' => $vendor->getKey(),
+        'status' => 'draft', 'total_amount' => '0.00', 'reference_number' => 'SYNTHETIC-ORIGINAL']);
+    $before = $bill->fresh()->getRawOriginal();
+    Bill::updating(static function (Bill $row): void {
+        if ($row->reference_number === 'SYNTHETIC-PENDING') {
+            throw new DomainException('The draft supporting record changed during this synthetic save.');
+        }
+    });
+
+    Livewire::test(EditBill::class, ['record' => $bill->getRouteKey()])
+        ->set('data.reference_number', 'SYNTHETIC-PENDING')->call('save')->assertHasFormErrors(['items']);
+    expect($bill->fresh()->getRawOriginal())->toBe($before)
+        ->and(JournalEntry::count())->toBe(0);
+});

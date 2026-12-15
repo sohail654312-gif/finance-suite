@@ -8,6 +8,7 @@ use App\Filament\App\Resources\Invoices\Pages\ListInvoices;
 use App\Filament\App\Resources\JournalEntries\Pages\ListJournalEntries;
 use App\Models\Account;
 use App\Models\ApprovalRule;
+use App\Models\Currency;
 use App\Models\Invoice;
 use App\Models\JournalEntry;
 use App\Models\Payment;
@@ -20,6 +21,7 @@ use App\Services\TeamManagementService;
 use App\Services\TenantProvisioningService;
 use Filament\Facades\Filament;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Notification;
 use Livewire\Livewire;
 use Spatie\Permission\Models\Role;
@@ -179,4 +181,29 @@ it('requires a new generated review to be submitted from its source, not an earl
         ->and(fn () => $previous->submitForApproval())->toThrow(ApprovalDeniedException::class, 'Submit a new review from the source document')
         ->and($previous->approvalRequest()->sole()->getRawOriginal())->toBe($before)
         ->and(JournalEntry::where('is_posted', true)->count())->toBe(0);
+});
+
+it('shows verified synthetic EUR currency after an independently reviewed source journal posts', function (): void {
+    Http::preventStrayRequests();
+    $team = $this->nativePostingTeam;
+    $eur = Currency::firstOrCreate(['code' => 'EUR'], ['name' => 'Euro synthetic verification', 'symbol' => 'EUR']);
+    Account::where('team_id', $team->getKey())->whereIn('account_number', [1100, 4000])->update(['currency_id' => $eur->getKey()]);
+    $invoice = nativeApprovalPostingSource('Invoice', $team);
+    $invoice->submitForApproval();
+    app(ApprovalService::class)->approve($invoice->approvalRequest()->sole()->steps()->sole(), $this->nativePostingChecker);
+    ApprovalRule::create(['team_id' => $team->getKey(), 'approvable_type' => 'JournalEntry',
+        'min_amount' => '0.00', 'steps' => ['manager'], 'is_active' => true]);
+    $service = app(InvoicePostingService::class);
+    $draft = $service->submitJournalForApproval($invoice);
+    app(ApprovalService::class)->approve($draft->approvalRequest()->sole()->steps()->sole(), $this->nativePostingChecker);
+    $posted = $service->post($invoice);
+    $team->forceFill(['accounting_setup' => ['currency' => 'USD']])->save();
+    $before = [$invoice->fresh()->getRawOriginal(), $posted->fresh()->getRawOriginal()];
+
+    Livewire::test(ListInvoices::class)->assertCanSeeTableRecords([$invoice])
+        ->assertSee('EUR 100.01')->assertDontSee('USD 100.01');
+    expect($posted->getKey())->toBe($draft->getKey())
+        ->and([$invoice->fresh()->getRawOriginal(), $posted->fresh()->getRawOriginal()])->toBe($before)
+        ->and(JournalEntry::where('is_posted', true)->count())->toBe(1);
+    Http::assertNothingSent();
 });

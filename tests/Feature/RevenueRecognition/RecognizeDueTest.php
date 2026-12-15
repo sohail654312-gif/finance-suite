@@ -7,6 +7,7 @@ namespace Tests\Feature\RevenueRecognition;
 use App\Models\Account;
 use App\Models\Invoice;
 use App\Models\JournalEntry;
+use App\Models\JournalEntryLine;
 use App\Models\RevenueSchedule;
 use App\Models\RevenueScheduleEntry;
 use App\Models\Team;
@@ -15,6 +16,7 @@ use App\Services\InvoicePostingService;
 use App\Services\RevenueRecognitionService;
 use Carbon\Carbon;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
 class RecognizeDueTest extends TestCase
@@ -113,5 +115,64 @@ class RecognizeDueTest extends TestCase
         $this->assertSame($before, $schedule->entries()->orderBy('period_number')->get()->map->getRawOriginal()->all());
         $this->assertSame('1200.00', (string) $deferred->fresh()->balance);
         $this->assertSame('0.00', (string) $revenue->fresh()->balance);
+    }
+
+    #[DataProvider('declinedRecognitionWrites')]
+    public function test_a_refused_synthetic_journal_header_or_credit_line_keeps_every_balance(string $stage, string $notice): void
+    {
+        [$schedule, $deferred, $revenue] = $this->schedule();
+        $prior = $schedule->entries()->orderBy('period_number')->get()->map->getRawOriginal()->all();
+        if ($stage === 'header') {
+            JournalEntry::creating(static fn (JournalEntry $entry): ?bool => str_starts_with((string) $entry->memo, 'Revenue recognition') ? false : null);
+        } else {
+            JournalEntryLine::creating(static fn (JournalEntryLine $line): ?bool => $line->description === 'Revenue recognised' ? false : null);
+        }
+        try {
+            app(RevenueRecognitionService::class)->recognizeDue($schedule);
+            $this->fail('An uncommitted synthetic journal cannot be acknowledged.');
+        } catch (\RuntimeException $error) {
+            $this->assertSame($notice, $error->getMessage());
+        }
+
+        $this->assertSame($prior, $schedule->entries()->orderBy('period_number')->get()->map->getRawOriginal()->all());
+        $this->assertSame('1200.00', (string) $deferred->fresh()->balance);
+        $this->assertSame('0.00', (string) $revenue->fresh()->balance);
+        $this->assertDatabaseCount('journal_entries', 1);
+        $this->assertDatabaseCount('journal_entry_lines', 2);
+    }
+
+    public static function declinedRecognitionWrites(): array
+    {
+        return [
+            ['header', 'The recognition journal could not be recorded.'],
+            ['line', 'The recognition journal lines could not be recorded.'],
+        ];
+    }
+
+    public function test_failed_completion_status_is_retried_without_reposting_any_synthetic_period(): void
+    {
+        [$schedule, $deferred, $revenue] = $this->schedule();
+        Carbon::setTestNow('2027-06-01');
+        $refuse = true;
+        RevenueSchedule::updating(static function (RevenueSchedule $row) use (&$refuse): ?bool {
+            return $refuse && $row->isDirty('status') ? false : null;
+        });
+        $service = app(RevenueRecognitionService::class);
+        try {
+            $service->recognizeDue($schedule);
+            $this->fail('Refusal to mark completion cannot be acknowledged as a complete schedule.');
+        } catch (\RuntimeException $error) {
+            $this->assertSame('The completed schedule could not be recorded.', $error->getMessage());
+        }
+
+        $this->assertSame('active', $schedule->fresh()->status);
+        $this->assertSame(12, $schedule->entries()->where('recognized', true)->count());
+        $this->assertDatabaseCount('journal_entries', 13);
+        $refuse = false;
+        $this->assertSame(0, $service->recognizeDue($schedule));
+        $this->assertSame('completed', $schedule->fresh()->status);
+        $this->assertSame('0.00', (string) $deferred->fresh()->balance);
+        $this->assertSame('1200.00', (string) $revenue->fresh()->balance);
+        $this->assertDatabaseCount('journal_entries', 13);
     }
 }

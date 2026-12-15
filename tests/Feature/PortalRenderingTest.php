@@ -143,6 +143,12 @@ it('renders both vendors owned bills and existing credit history without permitt
     $this->get('/vendor-portal')->assertOk()->assertSee('Dashboard');
     $url = PortalBillResource::getUrl(panel: 'vendor');
     $credits = PortalVendorCreditResource::getUrl(panel: 'vendor');
+    expect(PortalBillResource::canCreate())->toBeFalse()
+        ->and(PortalBillResource::canEdit($bill))->toBeFalse()
+        ->and(PortalBillResource::canDelete($bill))->toBeFalse()
+        ->and(PortalVendorCreditResource::canCreate())->toBeFalse()
+        ->and(PortalVendorCreditResource::canEdit($credit))->toBeFalse()
+        ->and(PortalVendorCreditResource::canDelete($credit))->toBeFalse();
     $this->get($url)->assertOk()->assertSee($bill->bill_number)->assertSee($paid->bill_number)->assertDontSee($foreign->bill_number);
     $this->get($credits)->assertOk()->assertSee('13.49')->assertDontSee('899.31');
     Filament::setCurrentPanel(Filament::getPanel('vendor'));

@@ -27,6 +27,25 @@ class InvoiceLineItemsTest extends TestCase
         $this->assertEquals(220.00, $invoice->fresh()->total_amount);
     }
 
+    public function test_removing_a_draft_line_recalculates_subtotal_and_remaining_tax_without_a_posting(): void
+    {
+        $invoice = Invoice::factory()->create(['total_amount' => '0.00']);
+        $remove = $invoice->items()->create([
+            'description' => 'Removed draft service', 'quantity' => 2, 'unit_price' => '20.50', 'tax_amount' => '2.15',
+        ]);
+        $keep = $invoice->items()->create([
+            'description' => 'Retained draft service', 'quantity' => 3, 'unit_price' => '12.37', 'tax_amount' => '3.02',
+        ]);
+
+        $this->assertTrue($remove->delete());
+
+        $revised = $invoice->fresh();
+        $this->assertSame('37.11', $revised->total_amount);
+        $this->assertEqualsWithDelta(40.13, $revised->getTotalWithTax(), 0.00001);
+        $this->assertSame($keep->getKey(), $revised->items()->sole()->getKey());
+        $this->assertNull($revised->journal_entry_id);
+    }
+
     public function test_line_item_amount_auto_calculates(): void
     {
         $invoice = Invoice::factory()->create(['total_amount' => 0]);

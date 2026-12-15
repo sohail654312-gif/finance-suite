@@ -621,3 +621,20 @@ it('does not report an unrelated draft journal as a successful previous syntheti
         ->and(JournalEntry::count())->toBe(2);
     Http::assertNothingSent();
 });
+
+it('preserves a draft bill with inconsistent line evidence instead of creating a posted journal', function (string $change): void {
+    Http::preventStrayRequests();
+    match ($change) {
+        'historical line amount' => DB::table('bill_items')->where('item_id', $this->nativeBillLine->getKey())->update(['amount' => '70.14']),
+        'unreviewed line tax' => DB::table('bill_items')->where('item_id', $this->nativeBillLine->getKey())->update(['tax_amount' => '5.12']),
+    };
+    $billBefore = $this->nativeBill->fresh()->getRawOriginal();
+    $lineBefore = $this->nativeBillLine->fresh()->getRawOriginal();
+    expect(fn () => app(BillPostingService::class)->post($this->nativeBill))
+        ->toThrow(DomainException::class, 'Bill lines must have exact consistent amounts and an explicit tax treatment')
+        ->and($this->nativeBill->fresh()->getRawOriginal())->toBe($billBefore)
+        ->and($this->nativeBillLine->fresh()->getRawOriginal())->toBe($lineBefore)
+        ->and(JournalEntry::count())->toBe(0)
+        ->and($this->payableExpense->fresh()->balance)->toBe('0.00');
+    Http::assertNothingSent();
+})->with(['historical line amount', 'unreviewed line tax']);

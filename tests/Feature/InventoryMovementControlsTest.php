@@ -10,6 +10,7 @@ use App\Models\JournalEntry;
 use App\Models\User;
 use App\Services\InventoryMovementService;
 use App\Services\InventoryPostingService;
+use App\Services\InventoryValuationService;
 use App\Services\TeamManagementService;
 use Filament\Facades\Filament;
 use Illuminate\Support\Facades\DB;
@@ -119,4 +120,16 @@ it('refuses invalid quantities, invalid price, and inactive items without creati
         ->toThrow(DomainException::class, 'Inventory movements require an active item.');
     expect($this->item->fresh()->current_quantity)->toBe(5)->and($this->layer->fresh()->quantity)->toBe(5)
         ->and(InventoryCostLayer::count())->toBe(1)->and(JournalEntry::count())->toBe(0);
+});
+
+it('keeps the stock ledger intact when valuation cannot derive a cost for the available quantity', function (): void {
+    $this->mock(InventoryValuationService::class)->shouldReceive('calculateCostOfGoodsSold')->once()->andReturnNull();
+    $this->mock(InventoryPostingService::class)->shouldNotReceive('postCogs');
+    expect(fn () => app(InventoryMovementService::class)->recordSale($this->item, 2, $this->expense))
+        ->toThrow(DomainException::class, 'inventory valuation method is not supported')
+        ->and($this->item->fresh()->current_quantity)->toBe(5)
+        ->and($this->layer->fresh()->quantity)->toBe(5)
+        ->and($this->asset->fresh()->balance)->toBe('0.00')
+        ->and($this->expense->fresh()->balance)->toBe('0.00')
+        ->and(JournalEntry::count())->toBe(0);
 });
