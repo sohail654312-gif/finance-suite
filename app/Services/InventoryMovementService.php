@@ -61,13 +61,14 @@ class InventoryMovementService
                 throw new DomainException('The requested quantity is not available.');
             }
             if (in_array($stock->valuation_method, ['fifo', 'lifo'], true)
-                && InventoryCostLayer::where('inventory_item_id', $stock->getKey())->where('quantity', '>', 0)->sum('quantity') < $quantity) {
+                && InventoryCostLayer::where('inventory_item_id', $stock->getKey())->where('quantity', '>', 0)
+                    ->whereDate('purchase_date', '<=', $date)->sum('quantity') < $quantity) {
                 throw new DomainException('Recorded cost layers do not cover the requested quantity.');
             }
 
             $sale = new InventoryTransaction(['inventory_item_id' => $stock->getKey(), 'quantity' => $quantity]);
             $sale->setRelation('inventoryItem', $stock);
-            $cost = $this->valuation->calculateCostOfGoodsSold($sale);
+            $cost = $this->valuation->calculateCostOfGoodsSold($sale, $date);
             if ($cost === null) {
                 throw new DomainException('The inventory valuation method is not supported.');
             }

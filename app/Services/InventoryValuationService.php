@@ -11,26 +11,27 @@ use Illuminate\Support\Facades\DB;
 
 class InventoryValuationService
 {
-    public function calculateCostOfGoodsSold(InventoryTransaction $transaction): float|int|null
+    public function calculateCostOfGoodsSold(InventoryTransaction $transaction, ?string $asOf = null): float|int|null
     {
         $item = $transaction->inventoryItem;
 
         return match ($item->valuation_method) {
-            'fifo' => $this->calculateFIFOCost($transaction),
-            'lifo' => $this->calculateLIFOCost($transaction),
+            'fifo' => $this->calculateFIFOCost($transaction, $asOf),
+            'lifo' => $this->calculateLIFOCost($transaction, $asOf),
             'average' => $this->calculateAverageCost($transaction),
             default => null,
         };
     }
 
-    private function calculateFIFOCost(InventoryTransaction $transaction): float|int
+    private function calculateFIFOCost(InventoryTransaction $transaction, ?string $asOf): float|int
     {
         $remainingQty = $transaction->quantity;
         $totalCost = 0;
 
         $costLayers = InventoryCostLayer::where('inventory_item_id', $transaction->inventory_item_id)
             ->where('quantity', '>', 0)
-            ->orderBy('purchase_date')
+            ->when($asOf !== null, fn ($query) => $query->whereDate('purchase_date', '<=', $asOf))
+            ->orderBy('purchase_date')->orderBy('id')
             ->get();
 
         foreach ($costLayers as $layer) {
@@ -48,14 +49,15 @@ class InventoryValuationService
         return $totalCost;
     }
 
-    private function calculateLIFOCost(InventoryTransaction $transaction): float|int
+    private function calculateLIFOCost(InventoryTransaction $transaction, ?string $asOf): float|int
     {
         $remainingQty = $transaction->quantity;
         $totalCost = 0;
 
         $costLayers = InventoryCostLayer::where('inventory_item_id', $transaction->inventory_item_id)
             ->where('quantity', '>', 0)
-            ->orderBy('purchase_date', 'desc')
+            ->when($asOf !== null, fn ($query) => $query->whereDate('purchase_date', '<=', $asOf))
+            ->orderByDesc('purchase_date')->orderByDesc('id')
             ->get();
 
         foreach ($costLayers as $layer) {

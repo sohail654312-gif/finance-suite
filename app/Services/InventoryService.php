@@ -8,6 +8,7 @@ use App\Models\InventoryCostLayer;
 use App\Models\InventoryItem;
 use App\Models\InventoryTransaction;
 use App\Models\Transaction;
+use App\Support\PersistedTeamAccess;
 
 class InventoryService
 {
@@ -20,7 +21,7 @@ class InventoryService
      */
     private function scopedTeamId(): int
     {
-        return auth()->user()->current_team_id ?? -1;
+        return PersistedTeamAccess::selectedTeamId() ?? -1;
     }
 
     public function createInventoryTransaction(
