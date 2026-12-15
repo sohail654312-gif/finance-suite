@@ -14,9 +14,7 @@ use App\Services\InventoryMovementService;
 use App\Support\PersistedTeamAccess;
 use DomainException;
 use Filament\Actions\Action;
-use Filament\Actions\BulkActionGroup;
 use Filament\Actions\DeleteAction;
-use Filament\Actions\DeleteBulkAction;
 use Filament\Actions\EditAction;
 use Filament\Facades\Filament;
 use Filament\Forms\Components\Select;
@@ -30,6 +28,7 @@ use Filament\Tables\Columns\IconColumn;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Model;
 
 class InventoryItemResource extends Resource
 {
@@ -44,6 +43,49 @@ class InventoryItemResource extends Resource
     public static function canAccess(): bool
     {
         return InventoryModule::isActive();
+    }
+
+    #[\Override]
+    public static function getEloquentQuery(): Builder
+    {
+        $workspaceId = PersistedTeamAccess::selectedTeamId();
+        $visibleId = $workspaceId !== null && (int) Filament::getTenant()?->getKey() === $workspaceId
+            ? $workspaceId
+            : -1;
+
+        return parent::getEloquentQuery()->where('inventory_items.team_id', $visibleId);
+    }
+
+    #[\Override]
+    public static function canCreate(): bool
+    {
+        return self::hasWritablePanelWorkspace() && parent::canCreate();
+    }
+
+    #[\Override]
+    public static function canEdit(Model $record): bool
+    {
+        return $record instanceof InventoryItem && self::canRecordMovement($record) && parent::canEdit($record);
+    }
+
+    #[\Override]
+    public static function canDelete(Model $record): bool
+    {
+        return $record instanceof InventoryItem && self::canRecordMovement($record) && parent::canDelete($record);
+    }
+
+    #[\Override]
+    public static function canDeleteAny(): bool
+    {
+        // Authorize every item instead of relying on a bulk workspace check.
+        return false;
+    }
+
+    private static function hasWritablePanelWorkspace(): bool
+    {
+        $workspaceId = PersistedTeamAccess::selectedTeamId(write: true);
+
+        return $workspaceId !== null && (int) Filament::getTenant()?->getKey() === $workspaceId;
     }
 
     #[\Override]
@@ -182,12 +224,9 @@ class InventoryItemResource extends Resource
                             ->success()
                             ->send();
                     }),
-                DeleteAction::make(),
-            ])
-            ->toolbarActions([
-                BulkActionGroup::make([
-                    DeleteBulkAction::make(),
-                ]),
+                DeleteAction::make()
+                    ->visible(fn (InventoryItem $record): bool => self::canDelete($record))
+                    ->authorize(fn (InventoryItem $record): bool => self::canDelete($record)),
             ]);
     }
 

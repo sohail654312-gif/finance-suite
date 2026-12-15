@@ -7,6 +7,7 @@ namespace App\Filament\App\Resources\InventoryItems\Pages;
 use App\Filament\App\Resources\InventoryItems\InventoryItemResource;
 use Filament\Actions\DeleteAction;
 use Filament\Resources\Pages\EditRecord;
+use Illuminate\Database\Eloquent\Model;
 
 class EditInventoryItem extends EditRecord
 {
@@ -17,7 +18,9 @@ class EditInventoryItem extends EditRecord
     protected function getHeaderActions(): array
     {
         return [
-            DeleteAction::make(),
+            DeleteAction::make()
+                ->visible(fn (Model $record): bool => InventoryItemResource::canDelete($record))
+                ->authorize(fn (Model $record): bool => InventoryItemResource::canDelete($record)),
         ];
     }
 }

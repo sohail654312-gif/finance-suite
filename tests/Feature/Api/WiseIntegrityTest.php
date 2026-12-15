@@ -225,3 +225,17 @@ it('records signed Wise notifications without pretending to update the ledger', 
     ['transfers#state-change', 'Wise transfer state changed'], ['transfers#active-cases', 'Wise transfer has active case'],
     ['balances#credit', 'Wise balance credited'], ['balances#update', 'Wise balance updated'], ['future-event', 'Unhandled Wise webhook event'],
 ]);
+
+it('reports a Wise authorization outage without returning or logging the provider exception message', function (): void {
+    $this->wiseService->shouldReceive('getAuthorizationUrl')->once()->andThrow(new RuntimeException('synthetic-provider-internal-detail'));
+    Log::spy();
+    $response = $this->getJson('/api/wise/authorize')
+        ->assertStatus(500)->assertJsonPath('success', false)->assertJsonPath('message', 'Failed to generate authorization URL');
+    expect($response->getContent())->not->toContain('synthetic-provider-internal-detail');
+    Log::shouldHaveReceived('error')->once()->with('Failed to generate Wise authorization URL', [
+        'user_id' => $this->wiseOwner->id,
+        'exception_class' => RuntimeException::class,
+    ]);
+    expect(BankConnection::count())->toBe(0)->and(Transaction::count())->toBe(0);
+    Http::assertNothingSent();
+});

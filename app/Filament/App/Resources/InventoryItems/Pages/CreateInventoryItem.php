@@ -17,8 +17,8 @@ class CreateInventoryItem extends CreateRecord
     #[\Override]
     protected function handleRecordCreation(array $data): InventoryItem
     {
-        $teamId = PersistedTeamAccess::selectedTeamId();
-        abort_if($teamId === null, 403);
+        $teamId = PersistedTeamAccess::selectedTeamId(write: true);
+        abort_unless($teamId !== null && InventoryItemResource::canCreate(), 403);
 
         $item = new InventoryItem($data);
         $item->team()->associate($teamId);
