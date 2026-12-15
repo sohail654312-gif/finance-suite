@@ -11,11 +11,11 @@ use App\Filament\App\Resources\Bills\Pages\ListBills;
 use App\Filament\App\Resources\Bills\RelationManagers\PaymentsRelationManager;
 use App\Filament\App\Resources\Invoices\RelationManagers\DocumentsRelationManager;
 use App\Models\Bill;
-use App\Models\TaxRate;
 use App\Models\VendorCreditApplication;
 use App\Services\BillPaymentPostingService;
 use App\Services\BillPostingService;
 use App\Support\BillDisplayCurrency;
+use App\Support\NativeDraftTaxPreview;
 use App\Support\PersistedTeamAccess;
 use Filament\Actions\Action;
 use Filament\Actions\BulkActionGroup;
@@ -127,13 +127,7 @@ class BillResource extends Resource
                     ->rules(['nullable', 'integer', Rule::exists('tax_rates', 'tax_rate_id')->where('team_id', PersistedTeamAccess::selectedTeamId() ?? -1)])
                     ->disabled(fn (?Bill $record): bool => $record?->journal_entry_id !== null)
                     ->live()
-                    ->afterStateUpdated(function ($state, callable $set, $get): void {
-                        if ($state && $get('subtotal_amount')) {
-                            $taxRate = TaxRate::find($state);
-                            $taxAmount = $get('subtotal_amount') * ($taxRate->rate / 100);
-                            $set('tax_amount', $taxAmount);
-                        }
-                    }),
+                    ->afterStateUpdated(fn ($state, callable $set, $get) => $set('tax_amount', NativeDraftTaxPreview::amount($state, $get('subtotal_amount')))),
 
                 Repeater::make('items')
                     ->relationship()

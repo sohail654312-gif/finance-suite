@@ -52,7 +52,9 @@ class ApprovalService
                 if ($snapshot !== null && $this->matches($request, $snapshot)) {
                     return;
                 }
-                $request->forceFill(['status' => ApprovalRequest::STATUS_REJECTED])->save();
+                if (! $request->forceFill(['status' => ApprovalRequest::STATUS_REJECTED])->save()) {
+                    throw new ApprovalDeniedException('The prior review could not be closed.');
+                }
                 $request->steps()->whereIn('status', [ApprovalStep::STATUS_PENDING, ApprovalStep::STATUS_ESCALATED])
                     ->update(['status' => ApprovalStep::STATUS_REJECTED, 'reason' => 'Superseded by a new submission.']);
             }
@@ -67,14 +69,22 @@ class ApprovalService
                 'rule_id' => $rule->getKey(), 'status' => ApprovalRequest::STATUS_PENDING, 'current_step' => 1,
                 'requested_by' => $actor->getKey(), 'approved_amount' => $snapshot['amount'], 'currency' => $snapshot['currency'],
                 'candidate_snapshot' => $snapshot, 'candidate_fingerprint' => $this->snapshots->fingerprint($snapshot),
-            ])->save();
+            ]);
+            if (! $request->save()) {
+                throw new ApprovalDeniedException('The review request could not be recorded.');
+            }
             foreach ($this->snapshots->roles($rule) as $i => $role) {
-                $request->steps()->create([
+                $step = $request->steps()->create([
                     'position' => $i + 1, 'role' => $role, 'status' => ApprovalStep::STATUS_PENDING,
                     'deadline_at' => $i === 0 && $rule->deadline_days ? now()->addDays($rule->deadline_days) : null,
                 ]);
+                if (! $step->exists) {
+                    throw new ApprovalDeniedException('The review step could not be recorded.');
+                }
             }
-            $source->forceFill(['approval_status' => 'pending', 'approved_by' => null, 'approved_at' => null, 'rejection_reason' => null])->save();
+            if (! $source->forceFill(['approval_status' => 'pending', 'approved_by' => null, 'approved_at' => null, 'rejection_reason' => null])->save()) {
+                throw new ApprovalDeniedException('The document review status could not be recorded.');
+            }
             ApprovalRequestedNotification::dispatchToRole($request->steps()->firstOrFail(), $teamId);
         });
         $candidate->refresh();

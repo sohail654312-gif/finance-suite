@@ -8,7 +8,7 @@ use App\Filament\App\Resources\SalesReceipts\Pages\CreateSalesReceipt;
 use App\Filament\App\Resources\SalesReceipts\Pages\EditSalesReceipt;
 use App\Filament\App\Resources\SalesReceipts\Pages\ListSalesReceipts;
 use App\Models\SalesReceipt;
-use App\Models\TaxRate;
+use App\Support\NativeDraftTaxPreview;
 use Filament\Actions\Action;
 use Filament\Actions\BulkActionGroup;
 use Filament\Actions\DeleteBulkAction;
@@ -89,13 +89,7 @@ class SalesReceiptResource extends Resource
                         Select::make('tax_rate_id')
                             ->relationship('taxRate', 'name')
                             ->live()
-                            ->afterStateUpdated(function ($state, callable $set, $get): void {
-                                if ($state && $get('subtotal_amount')) {
-                                    $taxRate = TaxRate::find($state);
-                                    $taxAmount = $get('subtotal_amount') * ($taxRate->rate / 100);
-                                    $set('tax_amount', $taxAmount);
-                                }
-                            }),
+                            ->afterStateUpdated(fn ($state, callable $set, $get) => $set('tax_amount', NativeDraftTaxPreview::amount($state, $get('subtotal_amount')))),
                     ])
                     ->columns(2),
 

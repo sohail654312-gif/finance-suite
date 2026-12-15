@@ -7,8 +7,8 @@ namespace App\Filament\App\Resources\VendorCredits;
 use App\Filament\App\Resources\VendorCredits\Pages\CreateVendorCredit;
 use App\Filament\App\Resources\VendorCredits\Pages\EditVendorCredit;
 use App\Filament\App\Resources\VendorCredits\Pages\ListVendorCredits;
-use App\Models\TaxRate;
 use App\Models\VendorCredit;
+use App\Support\NativeDraftTaxPreview;
 use Filament\Actions\Action;
 use Filament\Actions\BulkActionGroup;
 use Filament\Actions\DeleteBulkAction;
@@ -83,13 +83,7 @@ class VendorCreditResource extends Resource
                         Select::make('tax_rate_id')
                             ->relationship('taxRate', 'name')
                             ->live()
-                            ->afterStateUpdated(function ($state, callable $set, $get): void {
-                                if ($state && $get('subtotal_amount')) {
-                                    $taxRate = TaxRate::find($state);
-                                    $taxAmount = $get('subtotal_amount') * ($taxRate->rate / 100);
-                                    $set('tax_amount', $taxAmount);
-                                }
-                            }),
+                            ->afterStateUpdated(fn ($state, callable $set, $get) => $set('tax_amount', NativeDraftTaxPreview::amount($state, $get('subtotal_amount')))),
                     ])
                     ->columns(2),
 
