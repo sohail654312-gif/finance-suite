@@ -11,6 +11,7 @@ use App\Filament\App\Resources\BankConnections\Pages\ViewBankConnection;
 use App\Jobs\SyncPlaidTransactionsJob;
 use App\Models\BankConnection;
 use App\Services\PlaidService;
+use App\Support\PersistedTeamAccess;
 use Exception;
 use Filament\Actions\Action;
 use Filament\Actions\CreateAction;
@@ -131,13 +132,14 @@ class BankConnectionResource extends Resource
                         'inactive' => 'heroicon-o-x-circle',
                         'error' => 'heroicon-o-exclamation-circle',
                         'pending' => 'heroicon-o-clock',
+                        'requires_reauth' => 'heroicon-o-key',
                         default => 'heroicon-o-question-mark-circle',
                     })
                     ->color(fn (string $state): string => match ($state) {
                         'active' => 'success',
                         'inactive' => 'gray',
                         'error' => 'danger',
-                        'pending' => 'warning',
+                        'pending', 'requires_reauth' => 'warning',
                         default => 'gray',
                     })
                     ->sortable(),
@@ -190,42 +192,21 @@ class BankConnectionResource extends Resource
                     ->label('Sync Transactions')
                     ->icon('heroicon-o-arrow-path')
                     ->color('primary')
-                    ->visible(fn (BankConnection $record): bool => $record->status === 'active' && $record->plaid_item_id !== null)
+                    ->visible(fn (BankConnection $record): bool => self::canSyncPlaid($record))
                     ->requiresConfirmation()
-                    ->action(function (BankConnection $record): void {
-                        try {
-                            $plaidService = app(PlaidService::class);
-                            $job = new SyncPlaidTransactionsJob((int) $record->getKey());
-                            $job->handle($plaidService);
-                            $result = $job->summary;
-
-                            $addedCount = $result['added'];
-                            $modifiedCount = $result['modified'];
-                            $removedCount = $result['removed'];
-
-                            Notification::make()
-                                ->title('Transactions Synced Successfully')
-                                ->body("Added: {$addedCount}, Modified: {$modifiedCount}, Removed: {$removedCount}")
-                                ->success()
-                                ->send();
-                        } catch (\Throwable $e) {
-                            Notification::make()
-                                ->title('Sync Failed')
-                                ->body('Transactions could not be synchronized. Review the connection and retry.')
-                                ->danger()
-                                ->send();
-                        }
-                    }),
+                    ->action(fn (BankConnection $record) => self::syncPlaid($record)),
 
                 Action::make('disconnect')
                     ->label('Disconnect')
                     ->icon('heroicon-o-x-mark')
                     ->color('danger')
-                    ->visible(fn (BankConnection $record): bool => $record->plaid_item_id !== null)
+                    ->visible(fn (BankConnection $record): bool => self::canManagePlaid($record))
                     ->requiresConfirmation()
                     ->modalHeading('Disconnect Bank Connection')
                     ->modalDescription('Are you sure you want to disconnect this bank? This will remove the Plaid connection but keep historical transaction data.')
                     ->action(function (BankConnection $record): void {
+                        abort_unless(self::canManagePlaid($record), 403);
+
                         try {
                             $plaidService = app(PlaidService::class);
                             if (! $plaidService->removeItem($record->plaid_access_token)) {
@@ -261,6 +242,45 @@ class BankConnectionResource extends Resource
                     ->label('New Connection'),
             ])
             ->defaultSort('created_at', 'desc');
+    }
+
+    public static function canSyncPlaid(BankConnection $record): bool
+    {
+        return $record->status === 'active' && self::canManagePlaid($record);
+    }
+
+    private static function canManagePlaid(BankConnection $record): bool
+    {
+        $hasPlaidProvider = $record->bank_id === 'plaid'
+            || ($record->plaid_institution_id !== null && $record->bank_id === $record->plaid_institution_id
+                && ! in_array($record->bank_id, ['wise', 'revolut'], true));
+
+        return $hasPlaidProvider && filled($record->plaid_item_id)
+            && (int) Filament::getTenant()?->getKey() === (int) $record->team_id
+            && PersistedTeamAccess::canWriteRecord($record) && filled($record->getRawOriginal('plaid_access_token'));
+    }
+
+    public static function syncPlaid(BankConnection $record): void
+    {
+        abort_unless(self::canSyncPlaid($record), 403);
+
+        try {
+            $job = new SyncPlaidTransactionsJob((int) $record->getKey());
+            $job->handle(app(PlaidService::class));
+            ['added' => $added, 'modified' => $modified, 'removed' => $removed] = $job->summary;
+
+            Notification::make()
+                ->title('Transactions Synced Successfully')
+                ->body("Added: {$added}, Modified: {$modified}, Removed: {$removed}")
+                ->success()
+                ->send();
+        } catch (\Throwable) {
+            Notification::make()
+                ->title('Sync Failed')
+                ->body('Transactions could not be synchronized. Review the connection and retry.')
+                ->danger()
+                ->send();
+        }
     }
 
     #[\Override]
