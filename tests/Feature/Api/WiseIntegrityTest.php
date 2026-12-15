@@ -274,3 +274,47 @@ it('preserves Wise read summaries for viewers without allowing account refresh o
         ->and(BankAccountBalance::count())->toBe(0);
     Http::assertNothingSent();
 });
+
+it('preserves the last verified Wise snapshot when a refreshed balance row is malformed or repeated', function (array $second): void {
+    $connection = wiseIntegrityConnection($this->wiseOwner);
+    $this->wiseService->shouldReceive('getProfiles')->twice()->andReturn([['id' => 10, 'type' => 'business']]);
+    $first = ['id' => 21, 'currency' => 'GBP', 'amount' => ['value' => '-19.78', 'currency' => 'GBP']];
+    $updated = [...$first, 'amount' => ['value' => '25.50', 'currency' => 'GBP']];
+    $this->wiseService->shouldReceive('getBalances')->twice()->andReturn([$first], [$updated, $second]);
+    $url = '/api/wise/connections/'.$connection->id.'/accounts';
+
+    $this->getJson($url)->assertOk()->assertJsonPath('accounts.0.current_balance', '-19.78');
+    $this->getJson($url)->assertStatus(500)->assertJsonPath('message', 'Failed to get accounts');
+    expect(BankAccountBalance::sole()->current_balance)->toBe('-19.78')
+        ->and(Transaction::count())->toBe(0);
+    Http::assertNothingSent();
+})->with([
+    'fractional cents' => [['id' => 22, 'currency' => 'GBP', 'amount' => ['value' => '1.001']]],
+    'missing amount' => [['id' => 22, 'currency' => 'GBP']],
+    'amount in a different currency' => [['id' => 22, 'currency' => 'GBP', 'amount' => ['value' => '1.00', 'currency' => 'EUR']]],
+    'invalid balance identity' => [['id' => 'not-recorded', 'currency' => 'GBP', 'amount' => ['value' => '1.00']]],
+    'duplicate balance identity' => [['id' => 21, 'currency' => 'GBP', 'amount' => ['value' => '1.00']]],
+]);
+
+it('does not request account balances for an invalid Wise profile enumeration', function (array $profiles): void {
+    $connection = wiseIntegrityConnection($this->wiseOwner);
+    $this->wiseService->shouldReceive('getProfiles')->once()->andReturn($profiles);
+    $this->wiseService->shouldNotReceive('getBalances');
+    $this->getJson('/api/wise/connections/'.$connection->id.'/accounts')->assertStatus(500);
+    expect(BankAccountBalance::count())->toBe(0)->and(Transaction::count())->toBe(0);
+    Http::assertNothingSent();
+})->with([
+    'not a list' => [['unexpected' => ['id' => 10]]],
+    'not a profile record' => [['invalid profile']],
+    'missing identity' => [[['type' => 'business']]],
+    'invalid type' => [[['id' => 10, 'type' => 'unknown']]],
+]);
+
+it('rolls back the Wise snapshot when a provider response repeats the same profile', function (): void {
+    $connection = wiseIntegrityConnection($this->wiseOwner);
+    $this->wiseService->shouldReceive('getProfiles')->once()->andReturn([['id' => 10], ['id' => 10]]);
+    $this->wiseService->shouldReceive('getBalances')->once()->andReturn([['id' => 20, 'currency' => 'GBP', 'amount' => ['value' => '8.25']]]);
+    $this->getJson('/api/wise/connections/'.$connection->id.'/accounts')->assertStatus(500);
+    expect(BankAccountBalance::count())->toBe(0)->and(Transaction::count())->toBe(0);
+    Http::assertNothingSent();
+});

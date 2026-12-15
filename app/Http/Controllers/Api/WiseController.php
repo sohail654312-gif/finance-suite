@@ -173,56 +173,43 @@ class WiseController extends Controller
                 ], 400);
             }
 
-            DB::beginTransaction();
-            try {
+            $syncedAccounts = DB::transaction(function () use ($connection): array {
                 $profiles = $this->wiseService->getProfiles($connection);
-                $syncedAccounts = [];
+                if (! array_is_list($profiles)) {
+                    throw new InvalidArgumentException('Wise profile snapshots must be a list.');
+                }
+                $accounts = [];
+                $seenProfiles = [];
 
                 foreach ($profiles as $profile) {
-                    $profileId = $profile['id'];
+                    if (! is_array($profile)) {
+                        throw new InvalidArgumentException('Wise profiles require a valid identity.');
+                    }
+                    $profileId = self::snapshotId($profile['id'] ?? null);
+                    $type = $profile['type'] ?? 'personal';
+                    if ($profileId === null || isset($seenProfiles[$profileId]) || ! in_array($type, ['personal', 'business'], true)) {
+                        throw new InvalidArgumentException('Wise profiles require a unique identity and supported type.');
+                    }
+                    $seenProfiles[$profileId] = true;
                     $balances = $this->wiseService->getBalances($connection, $profileId);
-
+                    if (! array_is_list($balances)) {
+                        throw new InvalidArgumentException('Wise account snapshots must be a list.');
+                    }
                     foreach ($balances as $balance) {
-                        $accountBalance = BankAccountBalance::updateOrCreate(
-                            [
-                                'bank_connection_id' => $connection->id,
-                                'plaid_account_id' => 'wise_'.$profileId.'_'.($balance['id'] ?? $balance['currency']),
-                            ],
-                            [
-                                'account_name' => ($profile['type'] ?? 'personal').' - '.($balance['currency'] ?? ''),
-                                'account_type' => $profile['type'] ?? 'personal',
-                                'account_subtype' => null,
-                                'current_balance' => $balance['amount']['value'] ?? null,
-                                'available_balance' => $balance['amount']['value'] ?? null,
-                                'iso_currency_code' => $balance['currency'] ?? null,
-                                'last_updated_at' => now(),
-                            ]
-                        );
-
-                        $syncedAccounts[] = [
-                            'id' => $accountBalance->id,
-                            'wise_profile_id' => $profileId,
-                            'wise_balance_id' => $balance['id'] ?? null,
-                            'account_name' => $accountBalance->account_name,
-                            'account_type' => $accountBalance->account_type,
-                            'current_balance' => $accountBalance->current_balance,
-                            'currency' => $accountBalance->iso_currency_code,
-                        ];
+                        $account = $this->snapshotBalance($balance, $connection, $profileId, $type, $accounts);
+                        $accounts[$account['id']] = $account;
                     }
                 }
 
-                DB::commit();
+                return array_values($accounts);
+            });
 
-                return response()->json([
-                    'success' => true,
-                    'message' => 'Accounts synced successfully',
-                    'accounts' => $syncedAccounts,
-                ]);
-            } catch (Exception $e) {
-                DB::rollBack();
-                throw $e;
-            }
-        } catch (Exception $e) {
+            return response()->json([
+                'success' => true,
+                'message' => 'Accounts synced successfully',
+                'accounts' => $syncedAccounts,
+            ]);
+        } catch (\Throwable $e) {
             Log::error('Failed to get Wise accounts', [
                 'connection_id' => $connection->id,
                 'exception_class' => $e::class,
@@ -233,6 +220,46 @@ class WiseController extends Controller
                 'message' => 'Failed to get accounts',
             ], 500);
         }
+    }
+
+    private static function snapshotId(mixed $value): ?int
+    {
+        if (! is_int($value) && (! is_string($value) || ! ctype_digit($value))) {
+            return null;
+        }
+        $id = filter_var($value, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+
+        return $id === false ? null : $id;
+    }
+
+    private function snapshotBalance(mixed $balance, BankConnection $connection, int $profileId, string $type, array $accounts): array
+    {
+        if (! is_array($balance)) {
+            throw new InvalidArgumentException('Wise balance data must be a record.');
+        }
+        $currency = $balance['currency'] ?? null;
+        $amount = is_array($balance['amount'] ?? null) ? ($balance['amount']['value'] ?? null) : null;
+        $amountCurrency = $balance['amount']['currency'] ?? $currency;
+        $id = self::snapshotId($balance['id'] ?? null);
+        if ((isset($balance['id']) && $id === null)
+            || ! is_string($currency) || preg_match('/^[A-Z]{3}$/D', $currency) !== 1 || $amountCurrency !== $currency
+            || (! is_int($amount) && ! is_float($amount) && ! is_string($amount))
+            || preg_match('/^-?\d{1,13}(?:\.\d{1,2})?$/D', (string) $amount) !== 1) {
+            throw new InvalidArgumentException('Wise balances require a valid identity, currency and amount to exact cents.');
+        }
+        $amount = bcadd((string) $amount, '0', 2);
+        $stored = BankAccountBalance::updateOrCreate(
+            ['bank_connection_id' => $connection->id, 'plaid_account_id' => 'wise_'.$profileId.'_'.($id ?? $currency)],
+            ['account_name' => $type.' - '.$currency, 'account_type' => $type, 'account_subtype' => null,
+                'current_balance' => $amount, 'available_balance' => $amount, 'iso_currency_code' => $currency, 'last_updated_at' => now()],
+        );
+        if (isset($accounts[$stored->id])) {
+            throw new InvalidArgumentException('Wise snapshots cannot contain a repeated balance identity.');
+        }
+
+        return ['id' => $stored->id, 'wise_profile_id' => $profileId, 'wise_balance_id' => $id,
+            'account_name' => $stored->account_name, 'account_type' => $stored->account_type,
+            'current_balance' => $stored->current_balance, 'currency' => $stored->iso_currency_code];
     }
 
     /**
