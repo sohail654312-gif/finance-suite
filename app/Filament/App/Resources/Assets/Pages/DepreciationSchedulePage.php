@@ -6,8 +6,11 @@ namespace App\Filament\App\Resources\Assets\Pages;
 
 use App\Filament\App\Resources\Assets\AssetResource;
 use App\Models\Asset;
+use App\Support\PersistedTeamAccess;
 use Filament\Actions\Action;
+use Filament\Facades\Filament;
 use Filament\Resources\Pages\Page;
+use Livewire\Attributes\Locked;
 
 class DepreciationSchedulePage extends Page
 {
@@ -17,11 +20,33 @@ class DepreciationSchedulePage extends Page
     #[\Override]
     protected string $view = 'filament.app.resources.asset-resource.pages.depreciation-schedule-page';
 
-    public Asset $record;
+    #[Locked]
+    public string $assetKey;
 
-    public function mount(Asset $record): void
+    public function mount(int|string $record): void
     {
-        $this->record = $record;
+        $this->assetKey = (string) $record;
+        $this->recordForWorkspace();
+    }
+
+    private function recordForWorkspace(): Asset
+    {
+        $teamId = PersistedTeamAccess::selectedTeamId();
+        abort_unless(AssetResource::canAccess() && $teamId !== null && (int) Filament::getTenant()?->getKey() === $teamId, 403);
+
+        return Asset::query()->where('team_id', $teamId)->whereKey($this->assetKey)->firstOrFail();
+    }
+
+    #[\Override]
+    protected function getViewData(): array
+    {
+        $asset = $this->recordForWorkspace();
+
+        return [
+            'assetName' => $asset->asset_name,
+            'rows' => $asset->depreciationCalculations()->where('team_id', $asset->team_id)
+                ->orderBy('year')->orderBy('id')->get(),
+        ];
     }
 
     #[\Override]

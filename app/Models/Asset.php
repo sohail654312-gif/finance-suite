@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Models;
 
 use App\Traits\IsTenantModel;
+use DomainException;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 
@@ -43,13 +44,24 @@ class Asset extends Model
         return $this->hasMany(DepreciationCalculation::class, 'asset_id');
     }
 
-    public function calculateDepreciation()
+    public function calculateDepreciation(): void
     {
-        if ($this->depreciation_method === 'straight_line') {
-            return $this->calculateStraightLineDepreciation();
-        }
-
-        return $this->calculateReducingBalanceDepreciation();
+        $this->getConnection()->transaction(function (): void {
+            $source = $this->newQuery()->whereKey($this->getKey())->lockForUpdate()->firstOrFail();
+            if ($source->depreciationCalculations()->exists()) {
+                return;
+            }
+            if ($source->useful_life_years < 1 || $source->asset_cost < 0 || $source->salvage_value < 0
+                || $source->salvage_value > $source->asset_cost || $source->acquisition_date === null
+                || ! in_array($source->depreciation_method, ['straight_line', 'reducing_balance'], true)) {
+                throw new DomainException('Depreciation requires a valid asset cost, salvage value, life, method and acquisition date.');
+            }
+            if ($source->depreciation_method === 'straight_line') {
+                $source->calculateStraightLineDepreciation();
+            } else {
+                $source->calculateReducingBalanceDepreciation();
+            }
+        });
     }
 
     protected function calculateStraightLineDepreciation()
@@ -63,14 +75,14 @@ class Asset extends Model
         for ($year = 1; $year <= $this->useful_life_years; $year++) {
             $currentValue -= $annualDepreciation;
 
-            DepreciationCalculation::create([
+            (new DepreciationCalculation())->fill([
                 'asset_id' => $this->asset_id,
                 'year' => $year,
                 'depreciation_amount' => $annualDepreciation,
                 'accumulated_depreciation' => $annualDepreciation * $year,
                 'book_value' => max($currentValue, $this->salvage_value),
                 'calculation_date' => $startDate->copy()->addYears($year),
-            ]);
+            ])->forceFill(['team_id' => $this->team_id])->saveOrFail();
         }
     }
 
@@ -81,22 +93,17 @@ class Asset extends Model
         $startDate = $this->acquisition_date;
 
         for ($year = 1; $year <= $this->useful_life_years; $year++) {
-            $depreciation = $currentValue * $rate;
-            $currentValue -= $depreciation;
+            $depreciation = min($currentValue * $rate, max(0, $currentValue - $this->salvage_value));
+            $currentValue = max($this->salvage_value, $currentValue - $depreciation);
 
-            if ($currentValue < $this->salvage_value) {
-                $depreciation = $currentValue - $this->salvage_value;
-                $currentValue = $this->salvage_value;
-            }
-
-            DepreciationCalculation::create([
+            (new DepreciationCalculation())->fill([
                 'asset_id' => $this->asset_id,
                 'year' => $year,
                 'depreciation_amount' => $depreciation,
                 'accumulated_depreciation' => $this->asset_cost - $currentValue,
                 'book_value' => $currentValue,
                 'calculation_date' => $startDate->copy()->addYears($year),
-            ]);
+            ])->forceFill(['team_id' => $this->team_id])->saveOrFail();
         }
     }
 }

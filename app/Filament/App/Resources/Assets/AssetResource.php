@@ -10,18 +10,21 @@ use App\Filament\App\Resources\Assets\Pages\EditAsset;
 use App\Filament\App\Resources\Assets\Pages\ListAssets;
 use App\Models\Asset;
 use App\Modules\FixedAssets\FixedAssetsModule;
+use App\Support\PersistedTeamAccess;
 use Filament\Actions\Action;
-use Filament\Actions\BulkActionGroup;
-use Filament\Actions\DeleteBulkAction;
 use Filament\Actions\EditAction;
+use Filament\Facades\Filament;
 use Filament\Forms\Components\DatePicker;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
+use Filament\Notifications\Notification;
 use Filament\Resources\Resource;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Schema;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Model;
 
 class AssetResource extends Resource
 {
@@ -33,6 +36,37 @@ class AssetResource extends Resource
     public static function canAccess(): bool
     {
         return FixedAssetsModule::isActive();
+    }
+
+    #[\Override]
+    public static function getEloquentQuery(): Builder
+    {
+        $teamId = PersistedTeamAccess::selectedTeamId();
+        $visibleId = $teamId !== null && (int) Filament::getTenant()?->getKey() === $teamId ? $teamId : -1;
+
+        return parent::getEloquentQuery()->where('team_id', $visibleId);
+    }
+
+    #[\Override]
+    public static function canCreate(): bool
+    {
+        $teamId = PersistedTeamAccess::selectedTeamId(write: true);
+
+        return self::canAccess() && $teamId !== null && (int) Filament::getTenant()?->getKey() === $teamId && parent::canCreate();
+    }
+
+    #[\Override]
+    public static function canEdit(Model $record): bool
+    {
+        return $record instanceof Asset && self::canCalculate($record) && ! $record->depreciationCalculations()->exists()
+            && parent::canEdit($record);
+    }
+
+    #[\Override]
+    public static function canDelete(Model $record): bool
+    {
+        return $record instanceof Asset && self::canCalculate($record) && ! $record->depreciationCalculations()->exists()
+            && ! $record->assetAcquisitions()->exists() && parent::canDelete($record);
     }
 
     #[\Override]
@@ -70,9 +104,9 @@ class AssetResource extends Resource
                             ->step('0.01')
                             ->minValue('0'),
                         TextInput::make('useful_life_years')
-                            ->numeric()
+                            ->integer()
                             ->required()
-                            ->minValue('0'),
+                            ->minValue(1),
                         TextInput::make('salvage_value')
                             ->numeric()
                             ->required()
@@ -115,19 +149,28 @@ class AssetResource extends Resource
             ->recordActions([
                 EditAction::make(),
                 Action::make('calculate_depreciation')
-                    ->action(fn (Asset $record) => $record->calculateDepreciation())
+                    ->visible(fn (Asset $record): bool => self::canCalculate($record))
+                    ->action(function (Asset $record): void {
+                        abort_unless(self::canCalculate($record), 403);
+                        try {
+                            $record->calculateDepreciation();
+                        } catch (\DomainException $error) {
+                            Notification::make()->title('Depreciation not calculated')->body($error->getMessage())->danger()->send();
+                        }
+                    })
                     ->button()
                     ->label('Calculate Depreciation'),
                 Action::make('view_schedule')
-                    ->url(fn (Asset $record): string => route('filament.app.resources.assets.depreciation-schedule', $record))
+                    ->url(fn (Asset $record): string => self::getUrl('depreciation-schedule', ['record' => $record]))
                     ->button()
                     ->label('View Schedule'),
-            ])
-            ->toolbarActions([
-                BulkActionGroup::make([
-                    DeleteBulkAction::make(),
-                ]),
             ]);
+    }
+
+    private static function canCalculate(Asset $record): bool
+    {
+        return self::canAccess() && (int) Filament::getTenant()?->getKey() === (int) $record->team_id
+            && PersistedTeamAccess::canWriteRecord($record);
     }
 
     #[\Override]
