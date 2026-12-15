@@ -9,6 +9,7 @@ use App\Filament\App\Resources\JournalEntries\Pages\ListJournalEntries;
 use App\Models\Account;
 use App\Models\ApprovalRule;
 use App\Models\Bill;
+use App\Models\BillPayment;
 use App\Models\Currency;
 use App\Models\Customer;
 use App\Models\ExchangeRate;
@@ -539,3 +540,48 @@ it('does not link an unfinished journal to a changed or unchanged synthetic paya
         ->and(JournalEntryLine::count())->toBe(0);
     Http::assertNothingSent();
 })->with([true, false]);
+
+it('keeps a synthetic bill draft unapproved when its transition to open cannot be saved', function (): void {
+    Http::preventStrayRequests();
+    $this->nativeBill->update(['status' => 'draft', 'approval_status' => 'pending']);
+    $before = $this->nativeBill->fresh()->getRawOriginal();
+    Bill::updating(static fn (Bill $record): ?bool => $record->isDirty('status') && $record->status === 'open' ? false : null);
+
+    expect(fn () => $this->nativeBill->approve())->toThrow(ApprovalDeniedException::class, 'approved bill could not be opened')
+        ->and($this->nativeBill->fresh()->getRawOriginal())->toBe($before)
+        ->and(JournalEntry::count())->toBe(0);
+    Http::assertNothingSent();
+});
+
+it('reports ordinary payable amounts and permits a draft-only local rejection without modifying settlement totals', function (): void {
+    Http::preventStrayRequests();
+    $this->nativeBill->update(['status' => 'draft', 'approval_status' => 'pending']);
+    expect($this->nativeBill->approvalAmount())->toBe(60.15);
+    $this->nativeBill->reject('Synthetic review note');
+    $record = $this->nativeBill->fresh();
+    expect($record->approval_status)->toBe('rejected')
+        ->and($record->status)->toBe('draft')
+        ->and($record->rejection_reason)->toBe('Synthetic review note')
+        ->and($record->amount_paid)->toBe('0.00')
+        ->and(JournalEntry::count())->toBe(0);
+    Http::assertNothingSent();
+});
+
+it('keeps source evidence unchanged if a synthetic payment is started after its source has been removed', function (): void {
+    Http::preventStrayRequests();
+    $bill = Bill::factory()->create([
+        'team_id' => $this->payableTeam->getKey(), 'vendor_id' => $this->nativeBill->vendor_id,
+        'status' => 'draft', 'total_amount' => '10.00',
+    ]);
+    $bill->delete();
+    $unsaved = new BillPayment([
+        'bill_id' => $bill->getKey(), 'amount' => '5.00', 'payment_date' => '2026-06-02',
+    ]);
+
+    expect($unsaved->approvalAmount())->toBe(5.0)
+        ->and($unsaved->delete())->toBeNull()
+        ->and(fn () => $unsaved->save())->toThrow(DomainException::class, 'existing active bill')
+        ->and(BillPayment::count())->toBe(0)
+        ->and(JournalEntry::count())->toBe(0);
+    Http::assertNothingSent();
+});

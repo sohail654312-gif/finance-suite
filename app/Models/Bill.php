@@ -10,6 +10,7 @@ use App\Concerns\HasPayableLedgerPosting;
 use App\Concerns\Recurring;
 use App\Contracts\ApprovableRecord;
 use App\Contracts\Documentable;
+use App\Exceptions\ApprovalDeniedException;
 use App\Traits\IsTenantModel;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -386,7 +387,9 @@ class Bill extends Model implements ApprovableRecord, Documentable
             $this->markApprovedWithEvidence();
             if ($this->status === 'draft') {
                 $this->status = 'open';
-                $this->save();
+                if (! $this->save()) {
+                    throw new ApprovalDeniedException('The approved bill could not be opened.');
+                }
             }
         });
     }

@@ -9,6 +9,7 @@ use App\Filament\App\Resources\Bills\Pages\EditBill;
 use App\Filament\App\Resources\Bills\Pages\ListBills;
 use App\Filament\App\Resources\Bills\RelationManagers\PaymentsRelationManager;
 use App\Models\Account;
+use App\Models\ApprovalRequest;
 use App\Models\ApprovalRule;
 use App\Models\BankConnection;
 use App\Models\Bill;
@@ -567,6 +568,21 @@ it('does not hide a posted payable behind a draft or void status', function (): 
     $before = $this->paymentReviewBill->fresh()->getRawOriginal();
     expect(fn () => $this->paymentReviewBill->markAsVoid())->toThrow(DomainException::class, 'posted bill cannot be made draft or void')
         ->and($this->paymentReviewBill->fresh()->getRawOriginal())->toBe($before)
+        ->and(JournalEntry::count())->toBe(1);
+    Http::assertNothingSent();
+});
+
+it('shows that an ordinary synthetic supplier review could not be submitted when the request write is refused', function (): void {
+    $payment = $this->paymentReviewBill->recordPayment($this->paymentReviewData);
+    $before = [$payment->fresh()->getRawOriginal(), $this->paymentReviewBill->fresh()->getRawOriginal()];
+    ApprovalRequest::creating(static fn (): bool => false);
+
+    Livewire::test(PaymentsRelationManager::class, ['ownerRecord' => $this->paymentReviewBill->fresh(), 'pageClass' => EditBill::class])
+        ->callTableAction('submitForApproval', $payment)
+        ->assertNotified('Cannot submit payment')->assertNotNotified('Payment review submission processed');
+
+    expect([$payment->fresh()->getRawOriginal(), $this->paymentReviewBill->fresh()->getRawOriginal()])->toBe($before)
+        ->and($payment->approvalRequest()->exists())->toBeFalse()
         ->and(JournalEntry::count())->toBe(1);
     Http::assertNothingSent();
 });
