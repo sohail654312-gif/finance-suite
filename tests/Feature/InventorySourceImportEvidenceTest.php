@@ -103,3 +103,25 @@ it('requires an active accounting assignment for the selected workspace without 
         ->and(InventoryTransaction::count())->toBe(0)
         ->and(InventoryCostLayer::count())->toBe(0);
 });
+
+it('does not turn an undated posting into a dated movement or create a future cost layer', function (): void {
+    $source = Transaction::factory()->create(['team_id' => $this->team->id, 'account_id' => $this->stockAccount->id,
+        'transaction_date' => null, 'status' => 'posted', 'amount' => '18.20']);
+    expect($source->fresh()->transaction_date)->toBeNull()
+        ->and(fn () => app(InventoryService::class)->createInventoryTransaction($source, $this->inventory, 2, 7.25, 'purchase'))
+        ->toThrow(DomainException::class, 'open period')
+        ->and(InventoryTransaction::count())->toBe(0)
+        ->and(InventoryCostLayer::count())->toBe(0)
+        ->and($this->inventory->fresh()->current_quantity)->toBe(0);
+    Http::assertNothingSent();
+});
+
+it('leaves an inactive item or a quantity outside the storage range unchanged', function (bool $active, int $stock, string $reason): void {
+    $this->inventory->update(['is_active' => $active, 'current_quantity' => $stock]);
+    $source = stockImportTransaction($this);
+    expect(fn () => app(InventoryService::class)->createInventoryTransaction($source, $this->inventory, 1, 7.25, 'purchase'))
+        ->toThrow(DomainException::class, $reason)
+        ->and(InventoryTransaction::count())->toBe(0)
+        ->and(InventoryCostLayer::count())->toBe(0)
+        ->and($this->inventory->fresh()->current_quantity)->toBe($stock);
+})->with([[false, 0, 'active item'], [true, 2_147_483_647, 'outside the supported range']]);

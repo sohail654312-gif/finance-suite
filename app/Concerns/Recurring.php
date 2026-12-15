@@ -108,7 +108,7 @@ trait Recurring
     private function anchoredOccurrence(Carbon $period): Carbon
     {
         // Clamp short months, but use the original anchor again in longer months.
-        $day = $this->recurrence_start?->day ?? $period->day;
+        $day = $this->recurrence_start->day ?? $period->day;
 
         return $period->day(min($day, $period->daysInMonth));
     }
