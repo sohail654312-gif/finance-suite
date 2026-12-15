@@ -302,15 +302,15 @@ class Bill extends Model implements ApprovableRecord, Documentable
         return bcsub(VendorCredit::canonicalAmount($source->getAttributes()['total_amount'] ?? '0.00'), bcadd($cash, $credits, 2), 2);
     }
 
-    public function getDaysOverdueAttribute(): int|float
+    public function getDaysOverdueAttribute(): int
     {
         if ($this->payment_status === 'paid' || ! $this->due_date) {
             return 0;
         }
 
-        $daysOverdue = Carbon::now()->diffInDays($this->due_date, false);
+        $daysOverdue = Carbon::today()->diffInDays($this->due_date->copy()->startOfDay(), false);
 
-        return $daysOverdue < 0 ? abs($daysOverdue) : 0;
+        return max(0, (int) -$daysOverdue);
     }
 
     public function getIsOverdueAttribute(): bool
@@ -407,7 +407,7 @@ class Bill extends Model implements ApprovableRecord, Documentable
     public function scopeOverdue($query)
     {
         return $query->where('payment_status', '!=', 'paid')
-            ->where('due_date', '<', now());
+            ->whereDate('due_date', '<', today()->toDateString());
     }
 
     public function scopeUnpaid($query)
@@ -443,7 +443,7 @@ class Bill extends Model implements ApprovableRecord, Documentable
 
         // Update status when due date passes
         static::saving(function ($bill): void {
-            if (($bill->isDirty('due_date') || $bill->isDirty('payment_status')) && ($bill->payment_status !== 'paid' && $bill->due_date < now())) {
+            if (($bill->isDirty('due_date') || $bill->isDirty('payment_status')) && $bill->getDaysOverdueAttribute() > 0) {
                 $bill->status = 'overdue';
             }
         });

@@ -129,3 +129,45 @@ it('reports expired and active customers drafts and unpaid overdue bills by thei
         ->and(Bill::byVendor($vendor->getKey())->unpaid()->overdue()->get()->modelKeys())->toBe([$bill->getKey()])
         ->and(JournalEntry::count())->toBe(0);
 });
+
+it('keeps bills due today out of overdue totals until the next calendar day', function (): void {
+    $this->travelTo(new DateTimeImmutable('2026-12-15T15:30:00Z'));
+    $vendor = Vendor::factory()->create(['team_id' => $this->team->getKey()]);
+    $forDate = fn (string $date, string $payment): Bill => Bill::factory()->create([
+        'team_id' => $this->team->getKey(), 'vendor_id' => $vendor->getKey(),
+        'due_date' => $date, 'status' => $payment === 'paid' ? 'paid' : 'open',
+        'payment_status' => $payment, 'total_amount' => '70.20',
+        'amount_paid' => $payment === 'paid' ? '70.20' : '0.00',
+    ]);
+    $today = $forDate('2026-12-15', 'unpaid');
+    $yesterday = $forDate('2026-12-14', 'unpaid');
+    $paid = $forDate('2026-12-10', 'paid');
+
+    expect($today->fresh()->days_overdue)->toBe(0)
+        ->and($today->fresh()->status)->toBe('open')
+        ->and($yesterday->fresh()->days_overdue)->toBe(1)
+        ->and($yesterday->fresh()->status)->toBe('overdue')
+        ->and($paid->fresh()->days_overdue)->toBe(0)
+        ->and(Bill::byVendor($vendor->getKey())->overdue()->get()->modelKeys())->toBe([$yesterday->getKey()]);
+
+    $this->travelTo(new DateTimeImmutable('2026-12-16T00:00:00Z'));
+    expect($today->fresh()->days_overdue)->toBe(1)
+        ->and(Bill::byVendor($vendor->getKey())->overdue()->orderBy('due_date')->get()->modelKeys())
+        ->toBe([$yesterday->getKey(), $today->getKey()])
+        ->and(JournalEntry::count())->toBe(0);
+    Http::assertNothingSent();
+});
+
+it('preserves a cash record and bill when deletion is not an accounting correction', function (): void {
+    $vendor = Vendor::factory()->create(['team_id' => $this->team->getKey()]);
+    $bill = Bill::factory()->create(['team_id' => $this->team->getKey(), 'vendor_id' => $vendor->getKey(),
+        'total_amount' => '70.20', 'status' => 'open', 'payment_status' => 'unpaid',
+        'amount_paid' => '0.00', 'due_date' => '2026-12-19']);
+    $payment = $bill->recordPayment(['payment_date' => '2026-12-15', 'amount' => '25.10', 'payment_method' => 'bank_transfer']);
+    expect($bill->fresh()->amount_due)->toBe('45.10')
+        ->and(fn () => $bill->delete())->toThrow(DomainException::class, 'cash settlement history')
+        ->and($bill->fresh()->amount_due)->toBe('45.10')
+        ->and($payment->fresh()->amount)->toBe('25.10')
+        ->and(JournalEntry::count())->toBe(0);
+    Http::assertNothingSent();
+});

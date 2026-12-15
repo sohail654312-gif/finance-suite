@@ -562,3 +562,11 @@ it('blocks cash recording after an accounting assignment expires before the payo
         ->and(JournalEntry::count())->toBe(1);
     Http::assertNothingSent();
 });
+
+it('does not hide a posted payable behind a draft or void status', function (): void {
+    $before = $this->paymentReviewBill->fresh()->getRawOriginal();
+    expect(fn () => $this->paymentReviewBill->markAsVoid())->toThrow(DomainException::class, 'posted bill cannot be made draft or void')
+        ->and($this->paymentReviewBill->fresh()->getRawOriginal())->toBe($before)
+        ->and(JournalEntry::count())->toBe(1);
+    Http::assertNothingSent();
+});
