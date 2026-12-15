@@ -102,7 +102,7 @@ class Expense extends Model implements ApprovableRecord
             return $this->amount * ($this->allocation_percentage / 100);
         }
 
-        return $this->amount;
+        return (float) $this->amount;
     }
 
     // Approval threshold (App\Concerns\Approvable): an expense is routed on its amount.

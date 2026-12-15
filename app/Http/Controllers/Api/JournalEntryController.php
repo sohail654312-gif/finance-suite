@@ -113,7 +113,7 @@ class JournalEntryController extends Controller
         abort_if($journalEntry->is_posted, 422, 'Posted entries cannot be deleted; reverse them instead.');
         abort_if($journalEntry->generated_source !== null, 422, 'Generated journals retain their review history.');
 
-        $journalEntry->delete();
+        abort_unless($journalEntry->delete(), 409, 'Journal draft could not be deleted.');
 
         return response()->json(['deleted' => true]);
     }
