@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Api;
 
+use App\Events\ApprovableApproved;
 use App\Exceptions\ApprovalDeniedException;
+use App\Listeners\SendApprovedOutboundPayment;
 use App\Models\ApprovalRule;
 use App\Models\BankConnection;
 use App\Models\OutboundPayment;
@@ -16,6 +18,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Notification;
 use Laravel\Sanctum\Sanctum;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Spatie\Permission\Models\Role;
 use Tests\TestCase;
 
@@ -149,5 +152,40 @@ class OutboundPaymentApprovalTest extends TestCase
         // Maker has the approver role, but maker != checker must block self-approval.
         $this->expectException(ApprovalDeniedException::class);
         app(ApprovalService::class)->approve($step, $this->maker->fresh());
+    }
+
+    #[DataProvider('blockedPaymentAuthorityStates')]
+    public function test_approved_synthetic_intent_cannot_call_a_provider_without_current_authority(string $state): void
+    {
+        Http::preventStrayRequests();
+        config(['finance-suite.demo' => $state === 'demo']);
+        $payment = OutboundPayment::create([
+            'team_id' => $this->team, 'bank_connection_id' => $this->connection->getKey(),
+            'requested_by' => $this->maker->getKey(), 'account_id' => 'synthetic-bank-account',
+            'receiver' => ['counterparty_id' => 'synthetic-payee'], 'amount' => '50.00', 'currency' => 'GBP',
+            'reference' => 'Synthetic approval test', 'idempotency_key' => 'synthetic-approval-fixture', 'status' => OutboundPayment::STATUS_PENDING_APPROVAL,
+            'approval_status' => 'approved',
+        ]);
+        $snapshot = $payment->fresh();
+
+        match ($state) {
+            'inactive connection' => $this->connection->update(['status' => 'disconnected']),
+            'paused workspace' => Team::findOrFail($this->team)->forceFill(['status' => 'inactive'])->save(),
+            'outdated approval' => $payment->update(['approval_status' => 'pending']),
+            default => null,
+        };
+
+        app(SendApprovedOutboundPayment::class)->handle(new ApprovableApproved($snapshot));
+        Http::assertNothingSent();
+        $this->assertNull($payment->fresh()->sent_at);
+        $this->assertSame(
+            in_array($state, ['inactive connection', 'paused workspace'], true) ? OutboundPayment::STATUS_FAILED : OutboundPayment::STATUS_PENDING_APPROVAL,
+            $payment->fresh()->status,
+        );
+    }
+
+    public static function blockedPaymentAuthorityStates(): array
+    {
+        return [['demo'], ['inactive connection'], ['paused workspace'], ['outdated approval']];
     }
 }

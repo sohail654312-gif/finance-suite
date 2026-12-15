@@ -7,6 +7,7 @@ namespace App\Listeners;
 use App\Events\ApprovableApproved;
 use App\Models\BankConnection;
 use App\Models\OutboundPayment;
+use App\Models\Team;
 use App\Services\RevolutService;
 use Illuminate\Support\Facades\Log;
 use Throwable;
@@ -23,17 +24,24 @@ class SendApprovedOutboundPayment
 
     public function handle(ApprovableApproved $event): void
     {
-        $payment = $event->approvable;
+        $candidate = $event->approvable;
+        if (config('finance-suite.demo') || ! $candidate instanceof OutboundPayment || ! $candidate->exists) {
+            return;
+        }
 
-        if (! $payment instanceof OutboundPayment
-            || $payment->approval_status !== 'approved'
+        $payment = OutboundPayment::query()->whereKey($candidate->getKey())->first();
+        if ($payment === null || $payment->approval_status !== 'approved'
             || $payment->status !== OutboundPayment::STATUS_PENDING_APPROVAL) {
             return;
         }
 
         $connection = $payment->bankConnection;
 
-        if (! $connection instanceof BankConnection) {
+        if (! $connection instanceof BankConnection
+            || $connection->bank_id !== 'revolut' || $connection->status !== 'active'
+            || ! filled($connection->revolut_access_token)
+            || (int) $connection->team_id !== (int) $payment->team_id
+            || ! Team::query()->whereKey($payment->team_id)->where('status', 'active')->exists()) {
             $payment->update(['status' => OutboundPayment::STATUS_FAILED]);
 
             return;
