@@ -81,3 +81,94 @@ it('requires authoritative account currency, stated currency agreement and a pos
     $this->getJson($url)->assertUnprocessable()->assertJsonPath('message', 'The statement contains a different currency from the cash account.');
     expect($statement->fresh()->reconciled)->toBeFalse()->and(JournalEntry::count())->toBe(0);
 });
+
+it('ties imported bank closing to posted cash as of cutoff without clearing bank rows', function (): void {
+    $demo = SupplierPayablesDemo::seed(openingDate: '2026-11-30');
+    $teamId = $demo->workspace->getKey();
+    $this->actingAs($demo->preparer);
+    $cash = Account::query()->where('team_id', $teamId)->where('account_number', 1000)->sole();
+    $offset = Account::query()->where('team_id', $teamId)->where('account_number', 3000)->sole();
+    $journal = function (string $date, string $reference, string $amount, bool $deposit = false, bool $post = true) use ($demo, $teamId, $cash, $offset): JournalEntry {
+        $entry = JournalEntry::factory()->create([
+            'team_id' => $teamId, 'user_id' => $demo->preparer->getKey(),
+            'entry_date' => $date, 'entry_type' => 'general', 'reference_number' => $reference,
+            'cash_flow_activity' => 'financing', 'is_posted' => false,
+        ]);
+        $entry->lines()->createMany([
+            ['account_id' => $cash->getKey(), 'debit_amount' => $deposit ? $amount : '0.00', 'credit_amount' => $deposit ? '0.00' : $amount],
+            ['account_id' => $offset->getKey(), 'debit_amount' => $deposit ? '0.00' : $amount, 'credit_amount' => $deposit ? $amount : '0.00'],
+        ]);
+        if ($post) {
+            $entry->post();
+        }
+
+        return $entry;
+    };
+    $deposit = $journal('2026-12-08', 'SYN-DEPOSIT', '25.09', deposit: true);
+    $pendingBank = $journal('2026-12-12', 'SYN-NOT-ON-STATEMENT', '3.11');
+    $journal('2026-12-16', 'SYN-AFTER-CUTOFF', '51.13', deposit: true);
+    $draft = $journal('2026-12-15', 'SYN-DRAFT-WITHDRAWAL', '8.27', post: false);
+
+    $statement = BankStatement::query()->create([
+        'team_id' => $teamId, 'account_id' => $cash->getKey(), 'statement_date' => '2026-12-15',
+        'total_credits' => '25.09', 'total_debits' => '8.27', 'ending_balance' => '100016.82',
+    ]);
+    $csv = tempnam(sys_get_temp_dir(), 'bank-cutoff-test-');
+    try {
+        file_put_contents($csv, "Date,Description,Amount\n2026-12-08,Synthetic deposit,25.09\n2026-12-15,Synthetic withdrawal,-8.27\n");
+        $importer = app(BankStatementImportService::class);
+        expect($importer->importFromCsv($csv, $statement)->pluck('amount')->all())->toBe(['25.09', '-8.27'])
+            ->and($importer->importFromCsv($csv, $statement))->toHaveCount(0);
+    } finally {
+        unlink($csv);
+    }
+    $beforeStatement = $statement->fresh()->getRawOriginal();
+    $readRows = fn () => $statement->transactions()->orderBy('transaction_id')->get()->map->getRawOriginal()->all();
+    $beforeRows = $readRows();
+    $token = $demo->reviewer->createToken('synthetic-bank-cutoff-review', ['general-ledger:read'])->plainTextToken;
+    Auth::forgetGuards();
+    $url = '/api/v1/general-ledger/bank-reconciliation/'.$statement->getKey();
+
+    $this->withToken($token)->getJson($url)->assertOk()
+        ->assertJsonPath('currency', 'PKR')
+        ->assertJsonPath('period', ['start' => '2026-12-01', 'end' => '2026-12-15'])
+        ->assertJsonPath('statement.opening_implied_by_statement', '100000.00')
+        ->assertJsonPath('statement.debits', '8.27')
+        ->assertJsonPath('statement.closing', '100016.82')
+        ->assertJsonPath('ledger.opening_posted', '100000.00')
+        ->assertJsonPath('ledger.closing', '100021.98')
+        ->assertJsonPath('cleared_movement', '25.09')
+        ->assertJsonPath('uncleared_movement', '-3.11')
+        ->assertJsonPath('residual_variance', '8.27')
+        ->assertJsonPath('balanced', false)
+        ->assertJsonCount(1, 'matches')
+        ->assertJsonPath('matches.0.ledger.journal_id', $deposit->getKey())
+        ->assertJsonCount(1, 'unmatched_statement')
+        ->assertJsonPath('unmatched_statement.0.amount', '-8.27')
+        ->assertJsonCount(1, 'uncleared_ledger')
+        ->assertJsonPath('uncleared_ledger.0.journal_id', $pendingBank->getKey());
+
+    // A separate, explicit fixture action changes the source ledger; review never posts or clears anything.
+    $this->actingAs($demo->preparer);
+    $draft->post();
+    Auth::forgetGuards();
+
+    $journalCount = JournalEntry::query()->count();
+    $after = $this->withToken($token)->getJson($url)->assertOk()
+        ->assertJsonPath('ledger.movement', '13.71')
+        ->assertJsonPath('ledger.closing', '100013.71')
+        ->assertJsonPath('cleared_movement', '16.82')
+        ->assertJsonPath('uncleared_movement', '-3.11')
+        ->assertJsonPath('residual_variance', '0.00')
+        ->assertJsonPath('balanced', true)
+        ->assertJsonCount(2, 'matches')
+        ->assertJsonPath('matches.1.ledger.journal_id', $draft->getKey())
+        ->assertJsonCount(0, 'unmatched_statement')
+        ->assertJsonCount(1, 'uncleared_ledger')
+        ->json();
+
+    $this->getJson($url)->assertOk()->assertExactJson($after);
+    expect($statement->fresh()->getRawOriginal())->toBe($beforeStatement)
+        ->and($readRows())->toBe($beforeRows)
+        ->and(JournalEntry::query()->count())->toBe($journalCount);
+});
