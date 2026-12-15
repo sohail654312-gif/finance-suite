@@ -70,6 +70,33 @@ class TwoFactorEnrollmentTest extends TestCase
             ->assertSee('Enable');
     }
 
+    public function test_cancelling_pending_enrollment_clears_secret_and_display_state(): void
+    {
+        [$user] = $this->actingAsAdmin();
+        $page = Livewire::test(EditProfile::class)->call('enableTwoFactor');
+        $this->assertNotNull($user->refresh()->two_factor_secret);
+        $this->assertFalse($user->hasEnabledTwoFactorAuthentication());
+        $page->set('twoFactorCode', 'pending')->call('disableTwoFactor')
+            ->assertSet('twoFactorCode', '')->assertNotified('Two-factor authentication disabled.');
+        $this->assertNull($user->refresh()->two_factor_secret);
+        $this->assertNull($user->two_factor_recovery_codes);
+        $this->assertFalse($user->hasEnabledTwoFactorAuthentication());
+    }
+
+    public function test_optional_two_factor_can_be_disabled_after_a_real_local_confirmation(): void
+    {
+        config(['accounting.enforce_2fa' => false]);
+        [$user] = $this->actingAsAdmin();
+        $page = Livewire::test(EditProfile::class)->call('enableTwoFactor');
+        $secret = decrypt($user->refresh()->two_factor_secret);
+        $code = (new Google2FA())->getCurrentOtp((string) $secret);
+        $page->set('twoFactorCode', $code)->call('confirmTwoFactor');
+        $this->assertTrue($user->refresh()->hasEnabledTwoFactorAuthentication());
+        $page->call('disableTwoFactor')->assertNotified('Two-factor authentication disabled.');
+        $this->assertFalse($user->refresh()->hasEnabledTwoFactorAuthentication());
+        $this->assertNull($user->two_factor_confirmed_at);
+    }
+
     /**
      * @return array{0: User, 1: Team}
      */
