@@ -31,9 +31,11 @@ class ResetUserPassword implements ResetsUserPasswords
                 'password' => $this->passwordRules(),
             ])->validate();
 
-            $user->forceFill([
+            if (! $user->forceFill([
                 'password' => Hash::make($input['password']),
-            ])->save();
+            ])->save()) {
+                throw new Exception('The password change could not be persisted.');
+            }
 
             Log::info('User password reset successfully', ['user_id' => $user->id]);
         } catch (ValidationException $e) {

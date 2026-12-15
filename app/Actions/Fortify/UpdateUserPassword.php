@@ -34,9 +34,11 @@ class UpdateUserPassword implements UpdatesUserPasswords
                 'current_password.current_password' => __('The provided password does not match your current password.'),
             ])->validateWithBag('updatePassword');
 
-            $user->forceFill([
+            if (! $user->forceFill([
                 'password' => Hash::make($input['password']),
-            ])->save();
+            ])->save()) {
+                throw new Exception('The password change could not be persisted.');
+            }
 
             Log::info('User password updated successfully', ['user_id' => $user->id]);
         } catch (ValidationException $e) {

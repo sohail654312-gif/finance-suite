@@ -9,6 +9,7 @@ use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
 use Laravel\Fortify\Contracts\UpdatesUserProfileInformation;
+use RuntimeException;
 
 class UpdateUserProfileInformation implements UpdatesUserProfileInformation
 {
@@ -35,10 +36,7 @@ class UpdateUserProfileInformation implements UpdatesUserProfileInformation
             $user instanceof MustVerifyEmail) {
             $this->updateVerifiedUser($user, $input);
         } else {
-            $user->forceFill([
-                'name' => $input['name'],
-                'email' => $input['email'],
-            ])->save();
+            $this->persist($user, ['name' => $input['name'], 'email' => $input['email']]);
         }
     }
 
@@ -49,12 +47,15 @@ class UpdateUserProfileInformation implements UpdatesUserProfileInformation
      */
     protected function updateVerifiedUser(User $user, array $input): void
     {
-        $user->forceFill([
-            'name' => $input['name'],
-            'email' => $input['email'],
-            'email_verified_at' => null,
-        ])->save();
+        $this->persist($user, ['name' => $input['name'], 'email' => $input['email'], 'email_verified_at' => null]);
 
         $user->sendEmailVerificationNotification();
+    }
+
+    private function persist(User $user, array $attributes): void
+    {
+        if (! $user->forceFill($attributes)->save()) {
+            throw new RuntimeException('Failed to update profile information. Please try again later.');
+        }
     }
 }

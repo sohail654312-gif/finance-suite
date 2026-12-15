@@ -209,3 +209,32 @@ it('permits a member to leave but prevents removal by a stranger and removal of 
     $action->remove($member, $team, $member);
     expect($team->fresh()->hasUser($member))->toBeFalse();
 });
+
+it('does not report successful credential or profile changes if persistence is cancelled', function (string $operation): void {
+    Notification::fake();
+    $user = User::factory()->create(['name' => 'Synthetic Name', 'email' => 'original@example.test',
+        'password' => Hash::make('Synthetic-Old-42!')])->fresh();
+    $this->actingAs($user);
+    $original = $user->getRawOriginal();
+    $events = User::getEventDispatcher();
+    User::setEventDispatcher(clone $events);
+    try {
+        User::updating(fn (User $stored): ?bool => $stored->isDirty(['password', 'email', 'name']) ? false : null);
+        $attempt = match ($operation) {
+            'password update' => fn () => app(UpdateUserPassword::class)->update($user, [
+                'current_password' => 'Synthetic-Old-42!', 'password' => 'Synthetic-New-42!', 'password_confirmation' => 'Synthetic-New-42!',
+            ]),
+            'password reset' => fn () => app(ResetUserPassword::class)->reset($user, [
+                'password' => 'Synthetic-New-42!', 'password_confirmation' => 'Synthetic-New-42!',
+            ]),
+            'profile' => fn () => app(UpdateUserProfileInformation::class)->update($user, [
+                'name' => 'Synthetic Change', 'email' => 'changed@example.test',
+            ]),
+        };
+        expect($attempt)->toThrow(Exception::class, 'Failed to')
+            ->and($user->fresh()->getRawOriginal())->toBe($original);
+        Notification::assertNothingSent();
+    } finally {
+        User::setEventDispatcher($events);
+    }
+})->with(['password update', 'password reset', 'profile']);
