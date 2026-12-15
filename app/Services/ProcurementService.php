@@ -12,14 +12,15 @@ class ProcurementService
 {
     public function createPurchaseOrderFromRequest(PurchaseRequest $request): PurchaseOrder
     {
-        if ($request->approval_status !== 'approved') {
-            throw new \DomainException('Only an approved purchase request can become a purchase order.');
-        }
-        if ($request->purchaseOrder()->exists()) {
-            throw new \DomainException('This request already has a purchase order.');
-        }
-
         return DB::transaction(function () use ($request): PurchaseOrder {
+            $request = PurchaseRequest::query()->whereKey($request->getKey())->lockForUpdate()->firstOrFail();
+            if ($request->approval_status !== 'approved') {
+                throw new \DomainException('Only an approved purchase request can become a purchase order.');
+            }
+            if ($request->purchaseOrder()->exists()) {
+                throw new \DomainException('This request already has a purchase order.');
+            }
+
             $po = PurchaseOrder::create([
                 'supplier_id' => $request->supplier_id,
                 'purchase_request_id' => $request->id,

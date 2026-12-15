@@ -12,8 +12,10 @@ use App\Models\PurchaseOrder;
 use App\Models\PurchaseRequest;
 use App\Models\Supplier;
 use App\Models\User;
+use App\Services\ProcurementService;
 use App\Services\TeamManagementService;
 use Filament\Facades\Filament;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Notification;
 use Livewire\Livewire;
@@ -70,6 +72,17 @@ it('keeps purchasing review evidence when an independently approved request beco
     $evidence = fn () => [$request->fresh()->getRawOriginal(), $step->fresh()->getRawOriginal(),
         $freshRequest->fresh()->getRawOriginal(), $freshStep->fresh()->getRawOriginal()];
     $before = $evidence();
+    $cachedApproved = $purchase->fresh();
+    DB::beginTransaction();
+    try {
+        $purchase->fresh()->update(['approval_status' => 'rejected']);
+        expect(fn () => app(ProcurementService::class)->createPurchaseOrderFromRequest($cachedApproved))
+            ->toThrow(DomainException::class, 'Only an approved purchase request can become a purchase order.');
+        expect(PurchaseOrder::count())->toBe(0)->and($evidence())->toBe($before);
+    } finally {
+        DB::rollBack();
+    }
+
     $table()->callTableAction('convertToPurchaseOrder', $purchase->fresh())->assertNotified('Purchase order created');
     $order = $purchase->purchaseOrder()->sole();
     expect($order->team_id)->toBe($team->getKey())->and($order->supplier_id)->toBe($supplier->getKey())

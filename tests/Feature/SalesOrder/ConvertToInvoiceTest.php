@@ -6,6 +6,7 @@ declare(strict_types=1);
 namespace Tests\Feature\SalesOrder;
 
 use App\Models\Customer;
+use App\Models\Invoice;
 use App\Models\SalesOrder;
 use App\Models\Team;
 use App\Models\User;
@@ -56,10 +57,39 @@ class ConvertToInvoiceTest extends TestCase
     public function test_cannot_invoice_a_cancelled_order(): void
     {
         $order = $this->confirmedOrder();
+        $cached = $order->fresh();
         $order->cancel();
 
-        $this->expectException(\DomainException::class);
-        app(SalesOrderService::class)->convertToInvoice($order->fresh());
+        try {
+            app(SalesOrderService::class)->convertToInvoice($cached);
+            $this->fail('The cancelled sales order was invoiced.');
+        } catch (\DomainException $error) {
+            $this->assertSame('This sales order cannot be invoiced.', $error->getMessage());
+        }
+        $this->assertSame('cancelled', $order->fresh()->status);
+        $this->assertSame(0, Invoice::where('sales_order_id', $order->id)->count());
+    }
+
+    public function test_invoice_and_lines_roll_back_if_order_status_cannot_be_saved(): void
+    {
+        $order = $this->confirmedOrder();
+        $events = SalesOrder::getEventDispatcher();
+        SalesOrder::setEventDispatcher(clone $events);
+
+        try {
+            SalesOrder::updating(fn (SalesOrder $stored): ?bool => $stored->status === 'invoiced' ? false : null);
+            try {
+                app(SalesOrderService::class)->convertToInvoice($order);
+                $this->fail('Conversion reported success after the status save failed.');
+            } catch (\DomainException $error) {
+                $this->assertSame('The sales order invoice status could not be saved.', $error->getMessage());
+            }
+            $this->assertSame('confirmed', $order->fresh()->status);
+            $this->assertSame(0, Invoice::where('sales_order_id', $order->id)->count());
+            $this->assertDatabaseCount('invoice_items', 0);
+        } finally {
+            SalesOrder::setEventDispatcher($events);
+        }
     }
 
     public function test_invoice_total_is_pre_tax_and_carries_the_orders_team(): void

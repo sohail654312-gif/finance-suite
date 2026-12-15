@@ -13,19 +13,18 @@ class SalesOrderService
 {
     public function createFromEstimate(Estimate $estimate): SalesOrder
     {
-        if ($estimate->status !== 'accepted') {
-            throw new \DomainException('Only an accepted estimate can become a sales order.');
-        }
-        if ($estimate->salesOrder()->exists()) {
-            throw new \DomainException('This estimate already has a sales order.');
-        }
-        // The legacy direct estimate->invoice path (Estimate::convertToInvoice) sets
-        // invoice_id; block the SO path too, or one estimate ends up with two invoices.
-        if ($estimate->invoice_id !== null) {
-            throw new \DomainException('This estimate has already been invoiced directly.');
-        }
-
         return DB::transaction(function () use ($estimate): SalesOrder {
+            $estimate = Estimate::query()->whereKey($estimate->getKey())->lockForUpdate()->firstOrFail();
+            if ($estimate->status !== 'accepted') {
+                throw new \DomainException('Only an accepted estimate can become a sales order.');
+            }
+            if ($estimate->salesOrder()->exists()) {
+                throw new \DomainException('This estimate already has a sales order.');
+            }
+            if ($estimate->invoice_id !== null) {
+                throw new \DomainException('This estimate has already been invoiced directly.');
+            }
+
             $order = SalesOrder::create([
                 'customer_id' => $estimate->customer_id,
                 'estimate_id' => $estimate->estimate_id,
@@ -53,14 +52,15 @@ class SalesOrderService
 
     public function convertToInvoice(SalesOrder $order): Invoice
     {
-        if (in_array($order->status, ['invoiced', 'cancelled'], true)) {
-            throw new \DomainException('This sales order cannot be invoiced.');
-        }
-        if ($order->invoice()->exists()) {
-            throw new \DomainException('This sales order already has an invoice.');
-        }
-
         return DB::transaction(function () use ($order): Invoice {
+            $order = SalesOrder::query()->whereKey($order->getKey())->lockForUpdate()->firstOrFail();
+            if (in_array($order->status, ['invoiced', 'cancelled'], true)) {
+                throw new \DomainException('This sales order cannot be invoiced.');
+            }
+            if ($order->invoice()->exists()) {
+                throw new \DomainException('This sales order already has an invoice.');
+            }
+
             $invoice = Invoice::create([
                 'customer_id' => $order->customer_id,
                 'sales_order_id' => $order->id,
@@ -92,7 +92,9 @@ class SalesOrderService
                 ]);
             }
 
-            $order->update(['status' => 'invoiced']);
+            if (! $order->update(['status' => 'invoiced'])) {
+                throw new \DomainException('The sales order invoice status could not be saved.');
+            }
 
             // The item saved-hook recomputed total_amount on a freshly-queried
             // instance; refresh so the returned object matches the persisted row.

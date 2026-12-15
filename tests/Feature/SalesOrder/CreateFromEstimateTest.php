@@ -67,11 +67,18 @@ class CreateFromEstimateTest extends TestCase
     public function test_estimate_already_invoiced_directly_cannot_become_a_sales_order(): void
     {
         $estimate = $this->acceptedEstimate();
-        // Simulate the legacy direct estimate->invoice path having already run.
+        $cached = $estimate->fresh();
+        // Simulate the direct estimate-to-invoice path already completing.
         $invoice = Invoice::factory()->create();
         $estimate->update(['invoice_id' => $invoice->id]);
 
-        $this->expectException(\DomainException::class);
-        app(SalesOrderService::class)->createFromEstimate($estimate->fresh());
+        try {
+            app(SalesOrderService::class)->createFromEstimate($cached);
+            $this->fail('The directly invoiced estimate became a sales order.');
+        } catch (\DomainException $error) {
+            $this->assertSame('This estimate has already been invoiced directly.', $error->getMessage());
+        }
+        $this->assertSame($invoice->id, $estimate->fresh()->invoice_id);
+        $this->assertFalse($estimate->salesOrder()->exists());
     }
 }
