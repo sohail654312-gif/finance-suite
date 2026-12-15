@@ -7,6 +7,7 @@ namespace App\Services;
 use App\Models\InventoryCostLayer;
 use App\Models\InventoryItem;
 use App\Models\InventoryTransaction;
+use DomainException;
 use Illuminate\Support\Facades\DB;
 
 class InventoryValuationService
@@ -89,7 +90,9 @@ class InventoryValuationService
         $totalQty = $item->current_quantity + $purchaseQty;
 
         $item->average_cost = $totalValue / $totalQty;
-        $item->save();
+        if (! $item->save()) {
+            throw new DomainException('The weighted-average stock cost could not be saved.');
+        }
     }
 
     public function getInventoryValuation(InventoryItem $item)
