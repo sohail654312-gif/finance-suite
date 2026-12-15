@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace App\Models;
 
-use App\Services\ExchangeRateService;
 use App\Support\PersistedTeamAccess;
 use App\Traits\IsTenantModel;
 use Closure;
@@ -175,26 +174,38 @@ class Account extends Model
         return $this->hasMany(JournalEntryLine::class);
     }
 
-    public function getBalanceInCurrency(Currency $targetCurrency)
+    /** Display a current balance using only a persisted positive rate. */
+    public function getBalanceInCurrency(Currency $targetCurrency): ?string
     {
-        // An account with no explicit currency holds its balance in the default
-        // (reporting) currency — fall back to it rather than passing null.
-        $source = $this->currency ?? Currency::where('is_default', true)->first();
-
-        if (! $source || $source->currency_id === $targetCurrency->currency_id) {
+        $source = $this->currency;
+        if ($source === null && $this->currency_id === null) {
+            $source = Currency::query()->where('is_default', true)->first();
+        }
+        if ($source === null || ! $targetCurrency->exists) {
+            return null;
+        }
+        if ($source->getKey() === $targetCurrency->getKey()) {
             return $this->balance;
         }
 
-        $rate = app(ExchangeRateService::class)->getExchangeRate($source, $targetCurrency);
+        $quote = ExchangeRate::query()
+            ->where('from_currency_id', $source->getKey())
+            ->where('to_currency_id', $targetCurrency->getKey())
+            ->whereDate('date', '<=', today()->toDateString())
+            ->orderByDesc('date')->orderByDesc('exchange_rate_id')->first();
+        $rate = $quote?->mergeCasts(['rate' => 'decimal:8'])->getAttribute('rate');
+        if (! is_string($rate) || bccomp($rate, '0', 8) <= 0) {
+            return null;
+        }
 
-        return $this->balance * ($rate ?? 1);
+        return bcround(bcmul($this->balance, $rate, 10), 2);
     }
 
-    public function getBalanceInDefaultCurrency()
+    public function getBalanceInDefaultCurrency(): ?string
     {
-        $defaultCurrency = Currency::where('is_default', true)->first();
+        $defaultCurrency = Currency::query()->where('is_default', true)->first();
 
-        return $this->getBalanceInCurrency($defaultCurrency);
+        return $defaultCurrency === null ? null : $this->getBalanceInCurrency($defaultCurrency);
     }
 
     /**
