@@ -110,7 +110,8 @@ abstract class BaseModule implements ModuleInterface
         try {
             $this->onDisable();
         } catch (\Throwable $e) {
-            Log::warning("onDisable failed for {$this->getName()}: ".$e->getMessage());
+            Log::warning('Module disable hook failed.', ['module' => $this->getName(), 'exception_type' => $e::class]);
+            throw new RuntimeException('The module could not be disabled.', 0, $e);
         }
 
         try {

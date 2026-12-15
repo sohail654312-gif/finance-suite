@@ -302,3 +302,51 @@ it('registers enabled routes views translations configuration and publishing whi
     expect(ModuleServiceProvider::pathsToPublish(ModuleServiceProvider::class, Str::snake($enabled).'-assets'))
         ->toHaveKey($this->moduleSafetyRoot.'/Modules/'.$enabled.'/resources/assets');
 });
+
+it('keeps failed module shutdown enabled and prevents cleanup or database rollback', function (string $operation): void {
+    $name = 'Safety'.str_replace('-', '', (string) Str::uuid());
+    $path = $this->moduleSafetyRoot.'/Modules/'.$name;
+    $class = moduleSafetyFixture($path, 'App\\Modules\\'.$name, $name, ['enabled' => true, 'fail_disable' => true]);
+    File::ensureDirectoryExists($path.'/database/migrations');
+    $module = new $class();
+    $this->moduleSafetyManager->register($module);
+    $this->moduleSafetyManager->enable($name);
+    $hooks = [];
+    $module->registerHook('before_disable', function () use (&$hooks): void {
+        $hooks[] = 'before';
+    });
+    $module->registerHook('after_disable', function () use (&$hooks): void {
+        $hooks[] = 'after';
+    });
+    Artisan::shouldReceive('call')->never();
+
+    expect(fn () => $this->moduleSafetyManager->{$operation}($name))
+        ->toThrow(RuntimeException::class, 'The module could not be disabled.')
+        ->and($module->operations)->toBe(['disable'])
+        ->and($hooks)->toBe(['before'])
+        ->and($module->isEnabled())->toBeTrue()
+        ->and((bool) Module::where('name', $name)->value('enabled'))->toBeTrue();
+})->with(['disable', 'uninstall']);
+
+it('runs module shutdown before isolated storage cleanup and persists disabled state after success', function (): void {
+    $name = 'Safety'.str_replace('-', '', (string) Str::uuid());
+    $path = $this->moduleSafetyRoot.'/Modules/'.$name;
+    $class = moduleSafetyFixture($path, 'App\\Modules\\'.$name, $name, ['enabled' => true]);
+    File::ensureDirectoryExists($path.'/database/migrations');
+    $module = new $class();
+    $this->moduleSafetyManager->register($module);
+    $this->moduleSafetyManager->enable($name);
+
+    Artisan::shouldReceive('call')->once()
+        ->with('migrate:rollback', ['--path' => 'app/Modules/'.$name.'/database/migrations', '--force' => true])
+        ->andReturnUsing(function () use ($module, $name): int {
+            expect($module->operations)->toBe(['disable'])
+                ->and((bool) Module::where('name', $name)->value('enabled'))->toBeTrue();
+
+            return 0;
+        });
+
+    expect($this->moduleSafetyManager->uninstall($name))->toBeTrue()
+        ->and($module->operations)->toBe(['disable', 'uninstall'])
+        ->and($module->isEnabled())->toBeFalse();
+});
