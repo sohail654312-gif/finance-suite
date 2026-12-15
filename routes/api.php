@@ -18,7 +18,6 @@ use App\Http\Controllers\Api\TransactionController;
 use App\Http\Controllers\Api\WiseController;
 use App\Http\Controllers\Api\WiseWebhookController;
 use App\Http\Controllers\Api\XeroController;
-use App\Http\Controllers\Api\XeroWebhookController;
 use App\Services\ExchangeRateService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
@@ -170,6 +169,3 @@ Route::post('/webhooks/wise', [WiseWebhookController::class, 'handle']);
 
 // QBO Webhook (public endpoint, HMAC-verified — no Sanctum auth)
 Route::post('/webhooks/qbo', [QboWebhookController::class, 'handle']);
-
-// Xero webhook (public endpoint, HMAC-verified — no Sanctum auth)
-Route::post('/webhooks/xero', [XeroWebhookController::class, 'handle']);
