@@ -28,7 +28,10 @@ class ListBankConnections extends ListRecords
                 ->label('Connect via Plaid')
                 ->icon('heroicon-o-link')
                 ->color('primary')
+                ->visible(fn (): bool => BankConnectionResource::canCreate() && ! config('finance-suite.demo'))
                 ->action(function () {
+                    abort_unless(BankConnectionResource::canCreate() && ! config('finance-suite.demo'), 403);
+
                     try {
                         $plaidService = app(PlaidService::class);
                         $userId = auth()->id();
@@ -51,7 +54,7 @@ class ListBankConnections extends ListRecords
                     } catch (Exception $e) {
                         Notification::make()
                             ->title('Connection Failed')
-                            ->body($e->getMessage())
+                            ->body('Could not start the bank connection. Review the setup and retry.')
                             ->danger()
                             ->send();
                     }

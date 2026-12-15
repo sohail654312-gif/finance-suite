@@ -31,6 +31,7 @@ use Filament\Tables\Columns\IconColumn;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Model;
 
 class BankConnectionResource extends Resource
 {
@@ -51,9 +52,53 @@ class BankConnectionResource extends Resource
     #[\Override]
     public static function getEloquentQuery(): Builder
     {
-        $tenant = Filament::getTenant();
+        $teamId = PersistedTeamAccess::selectedTeamId();
+        $visibleId = $teamId !== null && (int) Filament::getTenant()?->getKey() === $teamId ? $teamId : -1;
 
-        return parent::getEloquentQuery()->where('team_id', $tenant?->getKey() ?? -1);
+        return parent::getEloquentQuery()->where('team_id', $visibleId);
+    }
+
+    #[\Override]
+    public static function canCreate(): bool
+    {
+        $teamId = PersistedTeamAccess::selectedTeamId(write: true);
+
+        return $teamId !== null && (int) Filament::getTenant()?->getKey() === $teamId && parent::canCreate();
+    }
+
+    #[\Override]
+    public static function canEdit(Model $record): bool
+    {
+        return $record instanceof BankConnection && self::canManageManual($record) && parent::canEdit($record);
+    }
+
+    #[\Override]
+    public static function canDelete(Model $record): bool
+    {
+        return $record instanceof BankConnection && self::canManageManual($record)
+            && ! $record->transactions()->exists() && ! $record->bankFeedTransactions()->exists()
+            && ! $record->balances()->exists() && parent::canDelete($record);
+    }
+
+    public static function deleteManual(BankConnection $record): ?bool
+    {
+        return $record->getConnection()->transaction(function () use ($record): ?bool {
+            $stored = self::getEloquentQuery()->whereKey($record->getKey())->lockForUpdate()->firstOrFail();
+            abort_unless($stored instanceof BankConnection && self::canDelete($stored), 403);
+
+            return $stored->delete();
+        });
+    }
+
+    private static function canManageManual(BankConnection $record): bool
+    {
+        return (int) Filament::getTenant()?->getKey() === (int) $record->team_id
+            && PersistedTeamAccess::canWriteRecord($record)
+            && ! in_array($record->bank_id, ['wise', 'revolut', 'plaid'], true)
+            && blank($record->plaid_item_id)
+            && blank($record->getRawOriginal('wise_access_token'))
+            && blank($record->getRawOriginal('revolut_access_token'))
+            && blank($record->getRawOriginal('plaid_access_token'));
     }
 
     #[\Override]
@@ -71,6 +116,7 @@ class BankConnectionResource extends Resource
                         TextInput::make('bank_id')
                             ->label('Bank ID')
                             ->required()
+                            ->rule('not_in:plaid,wise,revolut')
                             ->maxLength(255)
                             ->helperText('Internal identifier for this bank connection'),
 
@@ -235,7 +281,9 @@ class BankConnectionResource extends Resource
                         }
                     }),
 
-                DeleteAction::make(),
+                DeleteAction::make()
+                    ->visible(fn (BankConnection $record): bool => self::canDelete($record))
+                    ->using(fn (BankConnection $record): ?bool => self::deleteManual($record)),
             ])
             ->toolbarActions([
                 CreateAction::make()
