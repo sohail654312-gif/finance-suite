@@ -7,6 +7,7 @@ namespace Tests\Feature\Subscription;
 
 use App\Models\Customer;
 use App\Models\Invoice;
+use App\Models\InvoiceItem;
 use App\Models\Plan;
 use App\Models\Subscription;
 use App\Models\Team;
@@ -101,5 +102,78 @@ class BillingServiceTest extends TestCase
         $billed = $service->generateDueInvoices($sub->fresh());
         $this->assertSame(1, $billed); // only the current cycle, not the 3-month backlog
         $this->assertSame(2, Invoice::where('customer_id', $sub->customer_id)->count());
+    }
+
+    public function test_stale_scheduler_snapshot_does_not_draft_the_same_cycle_twice(): void
+    {
+        $subscription = $this->activeSub('active', '2026-06-15');
+        $stale = $subscription->fresh();
+        $service = app(SubscriptionBillingService::class);
+
+        $this->assertSame(1, $service->generateDueInvoices($subscription));
+        $this->assertSame(0, $service->generateDueInvoices($stale));
+        $this->assertDatabaseCount('invoices', 1);
+        $this->assertSame('2026-07-15', $subscription->fresh()->next_billing_date->toDateString());
+    }
+
+    public function test_a_refused_schedule_advance_rolls_back_synthetic_invoice_and_line(): void
+    {
+        $subscription = $this->activeSub('active', '2026-06-15');
+        $original = $subscription->fresh()->getRawOriginal();
+        Subscription::updating(static fn (Subscription $row): ?bool => $row->isDirty('next_billing_date') ? false : null);
+        try {
+            app(SubscriptionBillingService::class)->generateDueInvoices($subscription);
+            $this->fail('An uncommitted schedule advance must not leave a draft.');
+        } catch (\RuntimeException $error) {
+            $this->assertSame('The draft billing cycle could not be saved.', $error->getMessage());
+        }
+
+        $this->assertSame($original, $subscription->fresh()->getRawOriginal());
+        $this->assertDatabaseCount('invoices', 0);
+        $this->assertDatabaseCount('invoice_items', 0);
+    }
+
+    public function test_weekly_and_yearly_cycles_use_the_existing_plan_interval(): void
+    {
+        $weekly = $this->activeSub('active', '2026-06-15');
+        $weekly->plan->update(['interval' => 'weekly']);
+        $yearly = $this->activeSub('active', '2026-06-15');
+        $yearly->plan->update(['interval' => 'yearly']);
+        $service = app(SubscriptionBillingService::class);
+        $this->assertSame(1, $service->generateDueInvoices($weekly));
+        $this->assertSame(1, $service->generateDueInvoices($yearly));
+        $this->assertSame('2026-06-22', $weekly->fresh()->next_billing_date->toDateString());
+        $this->assertSame('2027-06-15', $yearly->fresh()->next_billing_date->toDateString());
+        $this->assertDatabaseCount('invoices', 2);
+    }
+
+    public function test_unpersisted_invoice_does_not_leave_a_line_or_advance_the_subscription(): void
+    {
+        $subscription = $this->activeSub('active', '2026-06-15');
+        Invoice::creating(static fn (): bool => false);
+        $this->expectException(\RuntimeException::class);
+        $this->expectExceptionMessage('The draft billing invoice could not be saved.');
+        try {
+            app(SubscriptionBillingService::class)->generateDueInvoices($subscription);
+        } finally {
+            $this->assertSame('2026-06-15', $subscription->fresh()->next_billing_date->toDateString());
+            $this->assertDatabaseCount('invoices', 0);
+            $this->assertDatabaseCount('invoice_items', 0);
+        }
+    }
+
+    public function test_unpersisted_line_rolls_back_the_synthetic_header_and_schedule(): void
+    {
+        $subscription = $this->activeSub('active', '2026-06-15');
+        InvoiceItem::creating(static fn (): bool => false);
+        $this->expectException(\RuntimeException::class);
+        $this->expectExceptionMessage('The draft billing line could not be saved.');
+        try {
+            app(SubscriptionBillingService::class)->generateDueInvoices($subscription);
+        } finally {
+            $this->assertSame('2026-06-15', $subscription->fresh()->next_billing_date->toDateString());
+            $this->assertDatabaseCount('invoices', 0);
+            $this->assertDatabaseCount('invoice_items', 0);
+        }
     }
 }

@@ -16,48 +16,60 @@ class SubscriptionBillingService
 
     public function generateDueInvoices(Subscription $subscription): int
     {
-        if ($subscription->status !== 'active' || $subscription->next_billing_date === null) {
-            return 0;
-        }
-
-        $plan = $subscription->plan;
-        if ($plan === null) {
-            return 0;
-        }
-
         $today = today();
         $count = 0;
 
-        while ($subscription->next_billing_date->lte($today)) {
-            if ($count >= self::SAFETY_CAP) {
-                break;
-            }
+        while ($count < self::SAFETY_CAP) {
+            $billed = DB::transaction(function () use ($subscription, $today): bool {
+                $current = Subscription::query()->lockForUpdate()->find($subscription->getKey());
+                if ($current === null || $current->status !== 'active' || $current->next_billing_date === null
+                    || $current->next_billing_date->gt($today)) {
+                    return false;
+                }
 
-            $cycleDate = $subscription->next_billing_date->copy();
+                $plan = $current->plan;
+                if ($plan === null) {
+                    return false;
+                }
 
-            // One draft invoice + line item + advance, atomic per cycle (crash-safe).
-            DB::transaction(function () use ($subscription, $plan, $cycleDate): void {
+                $cycleDate = $current->next_billing_date->copy();
                 $invoice = Invoice::create([
-                    'customer_id' => $subscription->customer_id,
+                    'customer_id' => $current->customer_id,
                     'invoice_date' => $cycleDate,
                     'due_date' => $cycleDate->copy()->addDays(30),
                     'total_amount' => $plan->amount,
                     'payment_status' => 'pending',
-                    'team_id' => $subscription->team_id,
+                    'team_id' => $current->team_id,
                 ]);
-                $invoice->items()->create([
+                if (! $invoice->exists) {
+                    throw new \RuntimeException('The draft billing invoice could not be saved.');
+                }
+
+                $line = $invoice->items()->create([
                     'description' => $plan->name,
                     'quantity' => 1,
                     'unit_price' => $plan->amount,
                     'amount' => $plan->amount,
                     'tax_amount' => 0,
                 ]);
+                if (! $line->exists) {
+                    throw new \RuntimeException('The draft billing line could not be saved.');
+                }
 
-                $subscription->last_billed_at = $cycleDate;
-                $subscription->next_billing_date = $this->nextDate($cycleDate, (string) $plan->interval);
-                $subscription->save();
+                $current->last_billed_at = $cycleDate;
+                $current->next_billing_date = $this->nextDate($cycleDate, (string) $plan->interval);
+                if (! $current->save()) {
+                    throw new \RuntimeException('The draft billing cycle could not be saved.');
+                }
+
+                return true;
             });
 
+            if (! $billed) {
+                break;
+            }
+
+            $subscription->refresh();
             $count++;
         }
 
