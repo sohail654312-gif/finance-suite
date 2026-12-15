@@ -353,3 +353,28 @@ it('preserves vendor credit when its workspace is inactive even for the owner', 
         ->and($this->credit->fresh()->amount_applied)->toBe('10.00')
         ->and($this->credit->applications()->count())->toBe(1);
 });
+
+it('treats a duplicate vendor credit import as a no-op and permits deleting a separate unused draft', function (): void {
+    $this->credit->applyToBill($this->creditBill->getKey(), '12.34');
+    $saved = $this->credit->fresh()->getRawOriginal();
+    $duplicate = new VendorCredit([
+        'team_id' => $this->creditActor->current_team_id, 'vendor_id' => $this->creditVendor->getKey(),
+        'vendor_credit_number' => $this->credit->vendor_credit_number,
+        'credit_date' => '2026-11-01', 'total_amount' => '70.00',
+    ]);
+    expect($duplicate->saveOrIgnore(uniqueBy: 'vendor_credit_number'))->toBeFalse()
+        ->and($duplicate->exists)->toBeFalse()
+        ->and($this->credit->fresh()->getRawOriginal())->toBe($saved)
+        ->and($this->credit->applications()->count())->toBe(1);
+
+    $unused = new VendorCredit([
+        'team_id' => $this->creditActor->current_team_id, 'vendor_id' => $this->creditVendor->getKey(),
+        'vendor_credit_number' => 'SYNTHETIC-UNALLOCATED', 'credit_date' => '2026-11-01',
+        'total_amount' => '7.20', 'status' => 'draft',
+    ]);
+    expect($unused->saveOrIgnore(uniqueBy: 'vendor_credit_number'))->toBeTrue()
+        ->and($unused->delete())->toBeTrue()
+        ->and(VendorCredit::find($unused->getKey()))->toBeNull()
+        ->and($unused->fresh()->trashed())->toBeTrue()
+        ->and($this->credit->fresh()->getRawOriginal())->toBe($saved);
+});

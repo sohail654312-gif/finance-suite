@@ -10,6 +10,7 @@ use App\Models\Invoice;
 use App\Models\Team;
 use App\Models\User;
 use App\Services\TeamManagementService;
+use Illuminate\Support\Facades\Event;
 
 beforeEach(function (): void {
     $this->creditHistoryOwner = User::factory()->create();
@@ -327,4 +328,48 @@ it('preserves customer credit when its workspace is inactive even for the owner'
         ->toThrow(DomainException::class, 'persisted selected team')
         ->and($this->creditHistoryMemo->fresh()->amount_applied)->toBe('40.00')
         ->and($this->creditHistoryMemo->applications()->count())->toBe(1);
+});
+
+it('does not allocate an unsaved customer credit or one without a live parent', function (): void {
+    $invoiceId = $this->creditHistoryInvoice->getKey();
+    $missing = $this->creditHistoryMemo->getKey() + 50000;
+    $draft = new CreditMemo();
+    expect(fn () => $draft->applyToInvoice($invoiceId, '8.20'))->toThrow(DomainException::class, 'unchanged persisted memo identity');
+    $item = new CreditMemoItem(['credit_memo_id' => $missing, 'quantity' => 1, 'unit_price' => '4.10']);
+    $application = new CreditMemoApplication([
+        'credit_memo_id' => $missing, 'invoice_id' => $invoiceId, 'amount_applied' => '4.10',
+        'application_date' => '2026-11-01',
+    ]);
+    expect($item->delete())->toBeNull()->and($application->delete())->toBeNull()
+        ->and(fn () => $item->save())->toThrow(DomainException::class, 'active credit memo')
+        ->and(fn () => $application->save())->toThrow(DomainException::class, 'active credit memo')
+        ->and($this->creditHistoryMemo->fresh()->amount_applied)->toBe('40.00')
+        ->and(CreditMemoApplication::count())->toBe(1);
+});
+
+it('keeps the existing applied amount when persistence declines a subsequent allocation', function (): void {
+    $memo = $this->creditHistoryMemo;
+    $invoiceId = $this->creditHistoryInvoice->getKey();
+    Event::listen(
+        'eloquent.creating: '.CreditMemoApplication::class,
+        fn (CreditMemoApplication $new): ?bool => (string) $new->credit_memo_id === (string) $memo->getKey() ? false : null,
+    );
+    expect(fn () => $memo->applyToInvoice($invoiceId, '10.00'))->toThrow(DomainException::class, 'could not be persisted')
+        ->and($memo->fresh()->amount_applied)->toBe('40.00')
+        ->and($memo->fresh()->amount_remaining)->toBe('60.00')
+        ->and(CreditMemoApplication::count())->toBe(1);
+});
+
+it('does not create a new allocation against a void unused credit memo', function (): void {
+    $memo = CreditMemo::create([
+        'team_id' => $this->creditHistoryOwner->current_team_id,
+        'customer_id' => $this->creditHistoryCustomer->getKey(),
+        'credit_memo_date' => '2026-11-01', 'total_amount' => '9.00', 'status' => 'open',
+    ]);
+    $memo->markAsVoid();
+    expect(fn () => $memo->applyToInvoice($this->creditHistoryInvoice->getKey(), '5.00'))
+        ->toThrow(DomainException::class, 'open or applied credit memo')
+        ->and($memo->fresh()->status)->toBe('void')
+        ->and($memo->fresh()->amount_applied)->toBe('0.00')
+        ->and(CreditMemoApplication::count())->toBe(1);
 });
