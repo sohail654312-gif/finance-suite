@@ -18,6 +18,7 @@ use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
+use Filament\Notifications\Notification;
 use Filament\Resources\Resource;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Schema;
@@ -275,8 +276,13 @@ class VendorCreditResource extends Resource
                             ->maxValue(fn ($record) => $record->amount_remaining),
                     ])
                     ->requiresConfirmation()
-                    ->action(function ($record, array $data): void {
-                        $record->applyToBill($data['bill_id'], $data['amount']);
+                    ->action(function (VendorCredit $record, array $data): void {
+                        try {
+                            $record->applyToBill((int) $data['bill_id'], $data['amount']);
+                            Notification::make()->title('Credit applied')->success()->send();
+                        } catch (\DomainException $error) {
+                            Notification::make()->title('Credit not applied')->body($error->getMessage())->danger()->send();
+                        }
                     }),
                 Action::make('void')
                     ->label('Void')
@@ -284,7 +290,14 @@ class VendorCreditResource extends Resource
                     ->color('danger')
                     ->visible(fn ($record): bool => $record->status !== 'void')
                     ->requiresConfirmation()
-                    ->action(fn ($record) => $record->void()),
+                    ->action(function (VendorCredit $record): void {
+                        try {
+                            $record->void();
+                            Notification::make()->title('Credit voided')->success()->send();
+                        } catch (\DomainException $error) {
+                            Notification::make()->title('Credit not voided')->body($error->getMessage())->danger()->send();
+                        }
+                    }),
             ])
             ->toolbarActions([
                 BulkActionGroup::make([

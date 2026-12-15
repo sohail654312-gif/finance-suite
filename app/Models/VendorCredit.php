@@ -292,11 +292,14 @@ class VendorCredit extends Model
      */
     public function applyToBill(int $billId, int|float|string $amount): void
     {
-        $this->applications()->create([
+        $application = $this->applications()->create([
             'bill_id' => $billId,
             'amount_applied' => $amount,
             'application_date' => now(),
         ]);
+        if (! $application->exists) {
+            throw new DomainException('The vendor credit application could not be saved.');
+        }
 
         $this->refresh();
     }
@@ -307,7 +310,9 @@ class VendorCredit extends Model
     public function void(): void
     {
         $this->status = 'void';
-        $this->save();
+        if (! $this->save()) {
+            throw new DomainException('The vendor credit could not be voided.');
+        }
     }
 
     /**

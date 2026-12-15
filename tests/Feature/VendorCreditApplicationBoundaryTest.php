@@ -2,13 +2,19 @@
 
 declare(strict_types=1);
 
+use App\Filament\App\Resources\VendorCredits\Pages\ListVendorCredits;
 use App\Models\Bill;
+use App\Models\JournalEntry;
 use App\Models\Team;
 use App\Models\User;
 use App\Models\Vendor;
 use App\Models\VendorCredit;
 use App\Models\VendorCreditApplication;
 use App\Services\TeamManagementService;
+use Filament\Actions\Testing\TestAction;
+use Filament\Facades\Filament;
+use Illuminate\Support\Facades\Http;
+use Livewire\Livewire;
 
 function creditBoundaryOwner(): User
 {
@@ -377,4 +383,42 @@ it('treats a duplicate vendor credit import as a no-op and permits deleting a se
         ->and(VendorCredit::find($unused->getKey()))->toBeNull()
         ->and($unused->fresh()->trashed())->toBeTrue()
         ->and($this->credit->fresh()->getRawOriginal())->toBe($saved);
+});
+
+it('confirms a native synthetic credit only after its allocation is recorded, and keeps the original cash evidence', function (bool $refused): void {
+    Http::preventStrayRequests();
+    Filament::setCurrentPanel(Filament::getPanel('app'));
+    Filament::setTenant($this->creditActor->currentTeam, isQuiet: true);
+    $before = $this->creditBill->fresh()->amount_paid;
+    if ($refused) {
+        VendorCreditApplication::creating(static fn (): bool => false);
+    }
+
+    $action = TestAction::make('apply_to_bill')->table($this->credit);
+    Livewire::test(ListVendorCredits::class)
+        ->callAction($action, data: ['bill_id' => $this->creditBill->getKey(), 'amount' => '25.75'])
+        ->assertNotified($refused ? 'Credit not applied' : 'Credit applied')
+        ->assertNotNotified($refused ? 'Credit applied' : 'Credit not applied');
+
+    expect(VendorCreditApplication::count())->toBe($refused ? 0 : 1)
+        ->and($this->credit->fresh()->amount_remaining)->toBe($refused ? '100.00' : '74.25')
+        ->and($this->creditBill->fresh()->amount_paid)->toBe($before)
+        ->and(JournalEntry::count())->toBe(0);
+    Http::assertNothingSent();
+})->with([true, false]);
+
+it('does not report that a synthetic credit was voided when its status write is declined', function (): void {
+    Http::preventStrayRequests();
+    Filament::setCurrentPanel(Filament::getPanel('app'));
+    Filament::setTenant($this->creditActor->currentTeam, isQuiet: true);
+    VendorCredit::updating(static fn (VendorCredit $credit): ?bool => $credit->isDirty('status') ? false : null);
+
+    Livewire::test(ListVendorCredits::class)
+        ->callAction(TestAction::make('void')->table($this->credit))
+        ->assertNotified('Credit not voided')->assertNotNotified('Credit voided');
+
+    expect($this->credit->fresh()->status)->toBe('open')
+        ->and(VendorCreditApplication::count())->toBe(0)
+        ->and(JournalEntry::count())->toBe(0);
+    Http::assertNothingSent();
 });
