@@ -12,6 +12,7 @@ use App\Services\PlaidService;
 use App\Services\TeamManagementService;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Facades\Bus;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 
@@ -206,4 +207,50 @@ it('dispatches only active token-bearing connections from the CLI', function ():
     $this->artisan('plaid:sync-transactions', ['--connection' => $this->plaidConnection->id])->assertSuccessful();
     $this->artisan('plaid:sync-transactions', ['--all' => true])->assertSuccessful();
     Bus::assertDispatched(SyncPlaidTransactionsJob::class, 2);
+});
+
+it('rolls back an entire sync when a later provider page cannot be interpreted', function (array $badPage, string $error): void {
+    Http::fake(['sandbox.plaid.com/transactions/sync' => Http::sequence()
+        ->push(plaidSyncResponse([$this->plaidRow], cursor: 'valid-first-page', more: true))
+        ->push(array_replace(plaidSyncResponse(cursor: 'invalid-second-page'), $badPage))]);
+    $job = new SyncPlaidTransactionsJob((int) $this->plaidConnection->getKey());
+    expect(fn () => $job->handle(app(PlaidService::class)))->toThrow(InvalidArgumentException::class, $error)
+        ->and($job->summary)->toBe(['added' => 0, 'modified' => 0, 'removed' => 0, 'total_processed' => 0])
+        ->and(Transaction::count())->toBe(0)
+        ->and(BankFeedTransaction::count())->toBe(0)
+        ->and($this->plaidConnection->fresh()->plaid_cursor)->toBeNull();
+})->with([
+    [['modified' => ['unexpected' => []]], 'Plaid transaction groups must be lists.'],
+    [['removed' => [['transaction_id' => null]]], 'Plaid removal identity is invalid.'],
+]);
+
+it('keeps the prior Plaid link intact if storing reauthentication status fails', function (): void {
+    Log::spy();
+    Event::listen('eloquent.saving: '.BankConnection::class,
+        static fn (BankConnection $row): ?bool => $row->isDirty('status') && $row->status === 'requires_reauth' ? false : null);
+    Http::fake(['sandbox.plaid.com/transactions/sync' => Http::response([
+        'error_code' => 'ITEM_LOGIN_REQUIRED', 'error_message' => 'Synthetic login required',
+    ], 400)]);
+    $before = $this->plaidConnection->fresh()->getRawOriginal();
+    expect(fn () => executePlaidSync($this->plaidConnection))->toThrow(RuntimeException::class, 'reauthentication')
+        ->and($this->plaidConnection->fresh()->getRawOriginal())->toBe($before)
+        ->and(Transaction::count())->toBe(0);
+    Log::shouldHaveReceived('error')->with('Failed to update connection status', [
+        'connection_id' => $this->plaidConnection->id, 'exception_type' => RuntimeException::class,
+    ])->once();
+});
+
+it('does not reopen a disconnected synthetic link when a prior request asked for reauthentication', function (): void {
+    Log::spy();
+    Log::shouldReceive('error')->with('Plaid transaction sync job failed', [
+        'connection_id' => $this->plaidConnection->id, 'exception_type' => RuntimeException::class,
+    ])->once()->andReturnUsing(function (): void {
+        $this->plaidConnection->fresh()->update(['status' => 'disconnected']);
+    });
+    Http::fake(['sandbox.plaid.com/transactions/sync' => Http::response([
+        'error_code' => 'ITEM_LOGIN_REQUIRED', 'error_message' => 'Synthetic login required',
+    ], 400)]);
+    expect(fn () => executePlaidSync($this->plaidConnection))->toThrow(RuntimeException::class, 'reauthentication')
+        ->and($this->plaidConnection->fresh()->status)->toBe('disconnected')
+        ->and(Transaction::count())->toBe(0);
 });

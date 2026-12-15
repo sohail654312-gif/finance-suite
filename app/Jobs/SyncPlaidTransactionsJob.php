@@ -29,8 +29,10 @@ use Throwable;
 
 class SyncPlaidTransactionsJob implements ShouldQueue
 {
+    private const EMPTY_SUMMARY = ['added' => 0, 'modified' => 0, 'removed' => 0, 'total_processed' => 0];
+
     /** @var array{added:int,modified:int,removed:int,total_processed:int} */
-    public array $summary = ['added' => 0, 'modified' => 0, 'removed' => 0, 'total_processed' => 0];
+    public array $summary = self::EMPTY_SUMMARY;
 
     use Dispatchable, InteractsWithQueue, Queueable, SerializesModels;
 
@@ -61,6 +63,8 @@ class SyncPlaidTransactionsJob implements ShouldQueue
      */
     public function handle(PlaidService $plaidService): void
     {
+        $this->summary = self::EMPTY_SUMMARY;
+
         $this->summary = ['added' => 0, 'modified' => 0, 'removed' => 0, 'total_processed' => 0];
         try {
             $connection = BankConnection::findOrFail($this->connectionId);
@@ -156,6 +160,7 @@ class SyncPlaidTransactionsJob implements ShouldQueue
                 ]);
             } catch (Throwable $e) {
                 DB::rollBack();
+                $this->summary = self::EMPTY_SUMMARY;
                 throw $e;
             }
         } catch (Throwable $e) {
@@ -165,13 +170,20 @@ class SyncPlaidTransactionsJob implements ShouldQueue
             ]);
 
             // Check if we should mark connection as needing re-auth
-            if ($e->getMessage() === 'Plaid connection requires reauthentication.') {
+            if ($e->getMessage() === 'Plaid connection requires reauthentication.' && isset($connection)) {
                 try {
-                    $connection = BankConnection::find($this->connectionId);
-                    if ($connection) {
-                        $connection->update(['status' => 'requires_reauth']);
-                    }
-                } catch (Exception $updateError) {
+                    DB::transaction(function () use ($connection): void {
+                        $stored = BankConnection::query()->whereKey($this->connectionId)->lockForUpdate()->first();
+                        if ($stored === null || $stored->status !== 'active' || $stored->bank_id !== 'plaid'
+                            || $stored->plaid_item_id !== $connection->plaid_item_id
+                            || $stored->getRawOriginal('plaid_access_token') !== $connection->getRawOriginal('plaid_access_token')) {
+                            return;
+                        }
+                        if (! $stored->update(['status' => 'requires_reauth'])) {
+                            throw new RuntimeException('The reauthentication status could not be saved.');
+                        }
+                    });
+                } catch (Throwable $updateError) {
                     Log::error('Failed to update connection status', [
                         'connection_id' => $this->connectionId,
                         'exception_type' => $updateError::class,
