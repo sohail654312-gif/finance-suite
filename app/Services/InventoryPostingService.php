@@ -9,15 +9,16 @@ use App\Models\InventoryItem;
 use App\Models\JournalEntry;
 
 /**
- * Posts the cost of goods sold for an inventory sale to the general ledger:
+ * Prepares the unposted cost of goods sold journal for an inventory sale:
  * debit the COGS expense account, credit the item's inventory asset account.
  */
 class InventoryPostingService
 {
-    public function postCogs(InventoryItem $item, float $cogs, Account $cogsExpense): JournalEntry
+    public function postCogs(InventoryItem $item, float $cogs, Account $cogsExpense, ?string $date = null): JournalEntry
     {
         $entry = JournalEntry::create([
-            'entry_date' => now(),
+            'entry_date' => $date ?? now(),
+            'team_id' => $item->getAttribute('team_id'),
             'entry_type' => 'general',
             'memo' => 'COGS for '.$item->name,
         ]);

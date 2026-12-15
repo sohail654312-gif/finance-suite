@@ -9,12 +9,22 @@ use App\Models\InventoryCostLayer;
 use App\Models\InventoryItem;
 use App\Models\User;
 use App\Services\InventoryMovementService;
+use App\Services\TeamManagementService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
 class InventoryMovementTest extends TestCase
 {
     use RefreshDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $owner = User::factory()->create();
+        app(TeamManagementService::class)->createPersonalTeamForUser($owner);
+        $this->actingAs($owner->fresh());
+    }
 
     private function service(): InventoryMovementService
     {
@@ -23,7 +33,7 @@ class InventoryMovementTest extends TestCase
 
     public function test_record_purchase_adds_cost_layer_and_stock(): void
     {
-        $item = InventoryItem::factory()->create(['valuation_method' => 'fifo', 'current_quantity' => 0, 'average_cost' => 0]);
+        $item = InventoryItem::factory()->create(['team_id' => auth()->user()->current_team_id, 'valuation_method' => 'fifo', 'current_quantity' => 0, 'average_cost' => 0]);
 
         $this->service()->recordPurchase($item, 10, 5.00);
 
@@ -39,7 +49,7 @@ class InventoryMovementTest extends TestCase
 
     public function test_second_purchase_updates_weighted_average(): void
     {
-        $item = InventoryItem::factory()->create(['valuation_method' => 'average', 'current_quantity' => 0, 'average_cost' => 0]);
+        $item = InventoryItem::factory()->create(['team_id' => auth()->user()->current_team_id, 'valuation_method' => 'average', 'current_quantity' => 0, 'average_cost' => 0]);
 
         $this->service()->recordPurchase($item, 10, 4.00);  // avg 4
         $this->service()->recordPurchase($item, 10, 6.00);  // (40 + 60) / 20 = 5
@@ -50,11 +60,9 @@ class InventoryMovementTest extends TestCase
 
     public function test_record_sale_posts_cogs_and_reduces_stock(): void
     {
-        $this->actingAs(User::factory()->create());
-
         $inventoryAsset = Account::factory()->create(['account_type' => 'asset', 'normal_balance' => 'debit']);
         $cogsExpense = Account::factory()->create(['account_type' => 'expense', 'normal_balance' => 'debit']);
-        $item = InventoryItem::factory()->create([
+        $item = InventoryItem::factory()->create(['team_id' => auth()->user()->current_team_id,
             'valuation_method' => 'fifo',
             'current_quantity' => 20,
             'account_id' => $inventoryAsset->id,
