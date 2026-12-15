@@ -268,7 +268,7 @@ class JournalEntry extends Model implements ApprovableRecord
 
             app(ApprovalService::class)->assertApproved($entry);
 
-            $team = Team::query()->whereKey($entry->team_id)->lockForUpdate()->first();
+            $team = Team::query()->whereKey($entry->team_id)->where('status', 'active')->lockForUpdate()->first();
             if (! $team instanceof Team) {
                 throw new \DomainException('Journal entry must belong to a posting team.');
             }
@@ -293,10 +293,8 @@ class JournalEntry extends Model implements ApprovableRecord
                 }
 
                 if ((int) $team->user_id !== $actorId
-                    && ! DB::table('team_user')->where('team_id', $team->getKey())
-                        ->where('user_id', $actorId)
-                        ->whereIn('role', ['admin', 'accountant'])
-                        ->exists()) {
+                    && PersistedTeamAccess::activeMemberships($actorId)->where('team_id', $team->getKey())
+                        ->whereIn('role', ['admin', 'accountant'])->lockForUpdate()->first() === null) {
                     throw new \DomainException('Journal posting requires a current authorized accounting team role.');
                 }
             }

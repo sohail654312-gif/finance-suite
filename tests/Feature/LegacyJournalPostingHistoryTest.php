@@ -356,3 +356,19 @@ it('preserves permitted bulk draft edits and rejects SQL reparenting into posted
         ->and($line->fresh()->description)->toBe('draft change')
         ->and($line->fresh()->journal_entry_id)->toBe($draft->getKey());
 });
+
+it('leaves balances untouched when a posting role exists outside its effective time window', function (string $window): void {
+    [$entry, $cash, $income, $team] = legacyHistoryFixture();
+    $member = User::factory()->create(['current_team_id' => $team->id]);
+    $team->users()->attach($member, [
+        'role' => 'accountant',
+        'status' => $window === 'inactive' ? 'inactive' : 'active',
+        'effective_from' => $window === 'future' ? now()->addDay() : now()->subDay(),
+        'effective_until' => $window === 'expired' ? now() : now()->addDay(),
+    ]);
+    $this->actingAs($member->fresh());
+    expect(fn () => $entry->post())->toThrow(DomainException::class, 'current authorized accounting team role')
+        ->and($entry->fresh()->posted_at)->toBeNull()
+        ->and($cash->fresh()->balance)->toBe('0.00')
+        ->and($income->fresh()->balance)->toBe('0.00');
+})->with(['expired', 'future', 'inactive']);

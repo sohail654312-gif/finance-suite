@@ -539,3 +539,26 @@ function closureForPaymentDebtLedger(int $teamId): Closure
         JournalEntry::query()->where('team_id', $teamId)->with('lines')->orderBy('id')->get()->toArray(),
     ];
 }
+
+it('rejects a payment reviewer whose accounting membership has expired without creating posting evidence', function (): void {
+    $payment = reviewedSupplierPayment($this);
+    $step = $payment->approvalRequest()->sole()->steps()->sole();
+    $this->paymentReviewTeam->users()->updateExistingPivot($this->paymentReviewChecker->getKey(), ['effective_until' => now()]);
+    expect(app(ApprovalService::class)->canAct($step, $this->paymentReviewChecker))->toBeFalse()
+        ->and(fn () => app(ApprovalService::class)->approve($step, $this->paymentReviewChecker))->toThrow(ApprovalDeniedException::class)
+        ->and($step->fresh()->status)->toBe('pending')
+        ->and($payment->fresh()->journal_entry_id)->toBeNull()
+        ->and(JournalEntry::count())->toBe(1);
+    Http::assertNothingSent();
+});
+
+it('blocks cash recording after an accounting assignment expires before the payout is recorded', function (): void {
+    $this->paymentReviewTeam->users()->updateExistingPivot($this->paymentReviewChecker->getKey(), ['effective_until' => now()]);
+    $this->actingAs($this->paymentReviewChecker->fresh());
+    expect(fn () => $this->paymentReviewBill->recordPayment($this->paymentReviewData))
+        ->toThrow(DomainException::class, 'current accounting team role')
+        ->and(BillPayment::count())->toBe(0)
+        ->and($this->paymentReviewBill->fresh()->amount_due)->toBe('60.02')
+        ->and(JournalEntry::count())->toBe(1);
+    Http::assertNothingSent();
+});

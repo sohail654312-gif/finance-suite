@@ -14,6 +14,7 @@ use App\Models\JournalEntry;
 use App\Models\Team;
 use App\Models\User;
 use App\Notifications\ApprovalRequestedNotification;
+use App\Support\PersistedTeamAccess;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\DB;
@@ -269,10 +270,10 @@ class ApprovalService
             return false;
         }
 
-        $team = Team::query()->whereKey($teamId)->lockForUpdate()->first();
+        $team = Team::query()->whereKey($teamId)->where('status', 'active')->lockForUpdate()->first();
 
         return $team !== null && ((int) $team->user_id === (int) $actor->getKey()
-            || DB::table('team_user')->where('team_id', $teamId)->where('user_id', $actor->getKey())->lockForUpdate()->first() !== null);
+            || PersistedTeamAccess::activeMemberships((int) $actor->getKey())->where('team_id', $teamId)->lockForUpdate()->first() !== null);
     }
 
     private function hasRole(User $actor, int $teamId, string $role): bool
@@ -285,8 +286,8 @@ class ApprovalService
 
     private function paymentWriter(User $actor, int $teamId): bool
     {
-        return Team::query()->whereKey($teamId)->where('user_id', $actor->getKey())->exists()
-            || DB::table('team_user')->where('team_id', $teamId)->where('user_id', $actor->getKey())
-                ->whereIn('role', ['admin', 'accountant'])->lockForUpdate()->exists();
+        return Team::query()->whereKey($teamId)->where('user_id', $actor->getKey())->where('status', 'active')->exists()
+            || PersistedTeamAccess::activeMemberships((int) $actor->getKey())->where('team_id', $teamId)
+                ->whereIn('role', ['admin', 'accountant'])->lockForUpdate()->first() !== null;
     }
 }
