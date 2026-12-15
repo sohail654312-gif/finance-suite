@@ -53,6 +53,7 @@ it('gives a workspace viewer read-only access to its assets and depreciation his
     $this->actingAs($viewer->fresh());
 
     Livewire::test(ListAssets::class)->assertCanSeeTableRecords([$this->asset])->assertCanNotSeeTableRecords([$foreign])
+        ->assertSee('1,000.00 (currency unknown)')->assertSee('100.00 (currency unknown)')
         ->assertActionHidden(TestAction::make('calculate_depreciation')->table($this->asset));
     Livewire::test(DepreciationSchedulePage::class, ['record' => $this->asset->getKey()])
         ->assertOk()->assertSee('Synthetic Workshop Asset')->assertSee('700.00');

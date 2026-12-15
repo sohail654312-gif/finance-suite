@@ -6,6 +6,7 @@ namespace App\Services;
 
 use App\Models\Currency;
 use App\Models\ExchangeRate;
+use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\Http;
 
 class ExchangeRateService
@@ -22,30 +23,50 @@ class ExchangeRateService
 
     public function updateExchangeRates(): void
     {
-        $defaultCurrency = Currency::where('is_default', true)->first();
-        $currencies = Currency::where('is_default', false)->get();
-
-        foreach ($currencies as $currency) {
-            $response = Http::get($this->apiUrl, [
-                'apikey' => $this->apiKey,
-                'base_currency' => $defaultCurrency->code,
-                'currencies' => $currency->code,
-            ]);
-
-            if ($response->successful()) {
-                $data = $response->json();
-                $rate = $data['data'][$currency->code];
-
-                ExchangeRate::updateOrCreate(
-                    [
-                        'from_currency_id' => $defaultCurrency->currency_id,
-                        'to_currency_id' => $currency->currency_id,
-                        'date' => now()->toDateString(),
-                    ],
-                    ['rate' => $rate]
-                );
-            }
+        if (! $this->canRefresh()) {
+            return;
         }
+        $defaultCurrency = Currency::where('is_default', true)->first();
+        if ($defaultCurrency === null) {
+            return;
+        }
+
+        foreach (Currency::where('is_default', false)->cursor() as $currency) {
+            $this->refreshPair($defaultCurrency, $currency);
+        }
+    }
+
+    private function canRefresh(): bool
+    {
+        return ! config('finance-suite.demo') && filled($this->apiKey) && filled($this->apiUrl);
+    }
+
+    private function refreshPair(Currency $base, Currency $quote): void
+    {
+        try {
+            $response = Http::connectTimeout(3)->timeout(10)->get($this->apiUrl, [
+                'apikey' => $this->apiKey,
+                'base_currency' => $base->code,
+                'currencies' => $quote->code,
+            ]);
+        } catch (ConnectionException) {
+            return;
+        }
+        if (! $response->successful()) {
+            return;
+        }
+
+        $value = $response->json('data.'.$quote->code);
+        if ((! is_int($value) && ! is_float($value) && ! is_string($value))
+            || preg_match('/^\d{1,10}(?:\.\d{1,10})?$/D', (string) $value) !== 1
+            || bccomp((string) $value, '0', 10) <= 0) {
+            return;
+        }
+
+        ExchangeRate::updateOrCreate(
+            ['from_currency_id' => $base->getKey(), 'to_currency_id' => $quote->getKey(), 'date' => today()->toDateString()],
+            ['rate' => (string) $value],
+        );
     }
 
     /**
@@ -71,17 +92,14 @@ class ExchangeRateService
 
     public function getExchangeRate(Currency $fromCurrency, Currency $toCurrency): float|int|null
     {
-        $exchangeRate = ExchangeRate::where('from_currency_id', $fromCurrency->currency_id)
-            ->where('to_currency_id', $toCurrency->currency_id)
-            ->latest('date')
-            ->first();
-
-        if (! $exchangeRate) {
-            $this->updateExchangeRates();
-            $exchangeRate = ExchangeRate::where('from_currency_id', $fromCurrency->currency_id)
-                ->where('to_currency_id', $toCurrency->currency_id)
-                ->latest('date')
-                ->first();
+        $stored = fn (): ?ExchangeRate => ExchangeRate::where('from_currency_id', $fromCurrency->getKey())
+            ->where('to_currency_id', $toCurrency->getKey())
+            ->whereDate('date', '<=', today()->toDateString())->where('rate', '>', 0)
+            ->latest('date')->first();
+        $exchangeRate = $stored();
+        if ($exchangeRate === null && $this->canRefresh() && $fromCurrency->is_default && ! $toCurrency->is_default) {
+            $this->refreshPair($fromCurrency, $toCurrency);
+            $exchangeRate = $stored();
         }
 
         return $exchangeRate?->rate;

@@ -133,14 +133,14 @@ class AssetResource extends Resource
                     ->searchable()
                     ->sortable(),
                 TextColumn::make('asset_cost')
-                    ->money('USD')
+                    ->formatStateUsing(fn ($state): string => number_format((float) $state, 2).' (currency unknown)')
                     ->sortable(),
                 TextColumn::make('useful_life_years')
                     ->sortable(),
                 TextColumn::make('depreciation_method')
                     ->sortable(),
                 TextColumn::make('salvage_value')
-                    ->money('USD')
+                    ->formatStateUsing(fn ($state): string => number_format((float) $state, 2).' (currency unknown)')
                     ->sortable(),
             ])
             ->filters([
