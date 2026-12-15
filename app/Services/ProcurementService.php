@@ -21,6 +21,8 @@ class ProcurementService
                 throw new \DomainException('This request already has a purchase order.');
             }
 
+            app(ApprovalService::class)->assertApproved($request);
+
             $po = PurchaseOrder::create([
                 'supplier_id' => $request->supplier_id,
                 'purchase_request_id' => $request->id,
@@ -31,13 +33,20 @@ class ProcurementService
                 'team_id' => $request->team_id,
             ]);
 
+            if (! $po->exists) {
+                throw new \DomainException('The purchase order draft could not be saved.');
+            }
+
             foreach ($request->items as $item) {
-                $po->items()->create([
+                $line = $po->items()->create([
                     'description' => $item->description,
                     'quantity' => $item->quantity,
                     'unit_price' => $item->unit_price,
                     'total_price' => $item->total_price,
                 ]);
+                if (! $line->exists) {
+                    throw new \DomainException('A purchase order line could not be saved.');
+                }
             }
 
             return $po;

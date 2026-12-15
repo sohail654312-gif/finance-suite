@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Filament\App\Resources\PurchaseRequests;
 
+use App\Exceptions\ApprovalDeniedException;
 use App\Filament\App\Resources\PurchaseRequests\Pages\CreatePurchaseRequest;
 use App\Filament\App\Resources\PurchaseRequests\Pages\EditPurchaseRequest;
 use App\Filament\App\Resources\PurchaseRequests\Pages\ListPurchaseRequests;
@@ -129,7 +130,7 @@ class PurchaseRequestResource extends Resource
                         try {
                             app(ProcurementService::class)->createPurchaseOrderFromRequest($record);
                             Notification::make()->title('Purchase order created')->success()->send();
-                        } catch (\DomainException $e) {
+                        } catch (\DomainException|ApprovalDeniedException $e) {
                             Notification::make()->title($e->getMessage())->danger()->send();
                         } catch (\Throwable) {
                             Notification::make()->title('Could not create the purchase order. Please retry.')->danger()->send();
