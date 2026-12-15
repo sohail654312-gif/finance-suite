@@ -76,14 +76,14 @@ class Asset extends Model
         for ($year = 1; $year <= $this->useful_life_years; $year++) {
             $currentValue -= $annualDepreciation;
 
-            (new DepreciationCalculation())->fill([
+            $this->persistDepreciationYear([
                 'asset_id' => $this->asset_id,
                 'year' => $year,
                 'depreciation_amount' => $annualDepreciation,
                 'accumulated_depreciation' => $annualDepreciation * $year,
                 'book_value' => max($currentValue, $this->salvage_value),
                 'calculation_date' => $startDate->copy()->addYears($year),
-            ])->forceFill(['team_id' => $this->team_id])->saveOrFail();
+            ]);
         }
     }
 
@@ -97,14 +97,24 @@ class Asset extends Model
             $depreciation = min($currentValue * $rate, max(0, $currentValue - $this->salvage_value));
             $currentValue = max($this->salvage_value, $currentValue - $depreciation);
 
-            (new DepreciationCalculation())->fill([
+            $this->persistDepreciationYear([
                 'asset_id' => $this->asset_id,
                 'year' => $year,
                 'depreciation_amount' => $depreciation,
                 'accumulated_depreciation' => $this->asset_cost - $currentValue,
                 'book_value' => $currentValue,
                 'calculation_date' => $startDate->copy()->addYears($year),
-            ])->forceFill(['team_id' => $this->team_id])->saveOrFail();
+            ]);
+        }
+    }
+
+    /** @param array<string, mixed> $attributes */
+    private function persistDepreciationYear(array $attributes): void
+    {
+        $row = (new DepreciationCalculation())->fill($attributes)->forceFill(['team_id' => $this->team_id]);
+
+        if (! $row->saveOrFail()) {
+            throw new DomainException('The depreciation period could not be recorded.');
         }
     }
 }

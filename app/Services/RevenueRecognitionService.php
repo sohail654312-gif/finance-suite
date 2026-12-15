@@ -10,6 +10,7 @@ use App\Models\JournalEntry;
 use App\Models\RevenueSchedule;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
+use RuntimeException;
 
 class RevenueRecognitionService
 {
@@ -44,14 +45,21 @@ class RevenueRecognitionService
                 'team_id' => $invoice->team_id,
             ]);
 
+            if (! $schedule->exists) {
+                throw new RuntimeException('The revenue schedule could not be recorded.');
+            }
+
             for ($n = 1; $n <= $periods; $n++) {
                 $amount = $n < $periods ? $per : round($total - $per * ($periods - 1), 2);
-                $schedule->entries()->create([
+                $entry = $schedule->entries()->create([
                     'period_number' => $n,
                     'recognition_date' => $start->copy()->addMonths($n - 1),
                     'amount' => $amount,
                     'recognized' => false,
                 ]);
+                if (! $entry->exists) {
+                    throw new RuntimeException('The revenue schedule period could not be recorded.');
+                }
             }
 
             return $schedule;
@@ -60,64 +68,86 @@ class RevenueRecognitionService
 
     public function recognizeDue(RevenueSchedule $schedule): int
     {
-        if ($schedule->status !== 'active') {
+        $persisted = $schedule->fresh(['invoice']);
+        if ($persisted === null || $persisted->status !== 'active' || $persisted->invoice?->journal_entry_id === null) {
             return 0;
-        }
-        if ($schedule->invoice?->journal_entry_id === null) {
-            return 0; // invoice not yet posted to the ledger -> deferred revenue not funded
         }
 
         $today = today();
         $count = 0;
+        $dueIds = $persisted->entries()->where('recognized', false)
+            ->whereDate('recognition_date', '<=', $today)->orderBy('period_number')->pluck('id');
 
-        $due = $schedule->entries()
-            ->where('recognized', false)
-            ->whereDate('recognition_date', '<=', $today)
-            ->orderBy('period_number')
-            ->get();
+        foreach ($dueIds as $id) {
+            $posted = DB::transaction(function () use ($persisted, $today, $id): bool {
+                // Invoice reversal also locks the invoice before checking recognition history.
+                $invoice = Invoice::query()->whereKey($persisted->invoice_id)->lockForUpdate()->first();
+                $current = RevenueSchedule::query()->whereKey($persisted->getKey())->lockForUpdate()->first();
+                if ($invoice === null || $invoice->journal_entry_id === null || $current === null || $current->status !== 'active'
+                    || (string) $current->invoice_id !== (string) $invoice->getKey()
+                    || (int) $invoice->team_id !== (int) $current->team_id) {
+                    return false;
+                }
 
-        foreach ($due as $entry) {
-            DB::transaction(function () use ($schedule, $entry): void {
-                $je = new JournalEntry();
-                // team_id + user_id are NOT fillable and there is no auth() in the scheduled
-                // command; set them explicitly so the entry is team-scoped (never the default
-                // team 1) and satisfies the non-nullable user_id FK (team owner).
-                $je->forceFill([
+                $entry = $current->entries()->whereKey($id)->lockForUpdate()->first();
+                if ($entry === null || $entry->recognized || $entry->recognition_date->gt($today)) {
+                    return false;
+                }
+
+                $journal = new JournalEntry();
+                $journal->forceFill([
                     'entry_date' => $entry->recognition_date,
                     'entry_type' => 'general',
-                    'reference_number' => (string) $schedule->getKey(),
-                    'memo' => 'Revenue recognition — schedule #'.$schedule->getKey().' period '.$entry->period_number,
-                    'team_id' => $schedule->team_id,
-                    'user_id' => $schedule->team->user_id,
-                ])->save();
+                    'reference_number' => (string) $current->getKey(),
+                    'memo' => 'Revenue recognition — schedule #'.$current->getKey().' period '.$entry->period_number,
+                    'team_id' => $current->team_id,
+                    'user_id' => $current->team->user_id,
+                ]);
+                if (! $journal->save()) {
+                    throw new RuntimeException('The recognition journal could not be recorded.');
+                }
 
-                $je->lines()->create([
-                    'account_id' => $schedule->deferred_account_id,
+                $debit = $journal->lines()->create([
+                    'account_id' => $current->deferred_account_id,
                     'debit_amount' => $entry->amount,
                     'credit_amount' => 0,
                     'description' => 'Deferred revenue recognised',
                 ]);
-                $je->lines()->create([
-                    'account_id' => $schedule->revenue_account_id,
+                $credit = $journal->lines()->create([
+                    'account_id' => $current->revenue_account_id,
                     'debit_amount' => 0,
                     'credit_amount' => $entry->amount,
                     'description' => 'Revenue recognised',
                 ]);
+                if (! $debit->exists || ! $credit->exists) {
+                    throw new RuntimeException('The recognition journal lines could not be recorded.');
+                }
 
-                $je->post();
-
-                $entry->update([
+                $journal->post();
+                if (! $entry->update([
                     'recognized' => true,
                     'recognized_at' => now(),
-                    'journal_entry_id' => $je->getKey(),
-                ]);
+                    'journal_entry_id' => $journal->getKey(),
+                ])) {
+                    throw new RuntimeException('The recognized revenue period could not be recorded.');
+                }
+
+                return true;
             });
-            $count++;
+
+            if ($posted) {
+                $count++;
+            }
         }
 
-        if ($schedule->entries()->where('recognized', false)->count() === 0) {
-            $schedule->update(['status' => 'completed']);
-        }
+        DB::transaction(function () use ($persisted): void {
+            $current = RevenueSchedule::query()->whereKey($persisted->getKey())->lockForUpdate()->first();
+            if ($current !== null && $current->status === 'active'
+                && ! $current->entries()->where('recognized', false)->exists()
+                && ! $current->update(['status' => 'completed'])) {
+                throw new RuntimeException('The completed schedule could not be recorded.');
+            }
+        });
 
         return $count;
     }

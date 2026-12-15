@@ -6,6 +6,8 @@ namespace Tests\Feature\RevenueRecognition;
 
 use App\Models\Account;
 use App\Models\Invoice;
+use App\Models\RevenueSchedule;
+use App\Models\RevenueScheduleEntry;
 use App\Models\Team;
 use App\Models\User;
 use App\Services\RevenueRecognitionService;
@@ -62,5 +64,42 @@ class CreateScheduleTest extends TestCase
 
         $this->expectException(InvalidArgumentException::class);
         app(RevenueRecognitionService::class)->createFromInvoice($invoice, 5, $deferred, $deferred);
+    }
+
+    public function test_refused_local_schedule_or_later_period_leaves_no_partial_evidence(): void
+    {
+        [$invoice, $deferred, $revenue] = $this->fixtures(500.00);
+        $service = app(RevenueRecognitionService::class);
+        $before = $invoice->fresh()->getRawOriginal();
+        $this->assertDatabaseCount('revenue_schedules', 0);
+        try {
+            $service->createFromInvoice($invoice, 0, $deferred, $revenue);
+            $this->fail('Zero periods are not a valid recognition schedule.');
+        } catch (InvalidArgumentException $error) {
+            $this->assertSame('periods must be at least 1.', $error->getMessage());
+        }
+        $events = RevenueSchedule::getEventDispatcher();
+        RevenueSchedule::setEventDispatcher(clone $events);
+        try {
+            RevenueSchedule::creating(static fn (): bool => false);
+            try {
+                $service->createFromInvoice($invoice, 3, $deferred, $revenue);
+                $this->fail('A declined header must never create periods.');
+            } catch (\RuntimeException $error) {
+                $this->assertSame('The revenue schedule could not be recorded.', $error->getMessage());
+            }
+        } finally {
+            RevenueSchedule::setEventDispatcher($events);
+        }
+        RevenueScheduleEntry::creating(static fn (RevenueScheduleEntry $row): ?bool => $row->period_number === 2 ? false : null);
+        try {
+            $service->createFromInvoice($invoice, 3, $deferred, $revenue);
+            $this->fail('A declined period must never leave a partial schedule.');
+        } catch (\RuntimeException $error) {
+            $this->assertSame('The revenue schedule period could not be recorded.', $error->getMessage());
+        }
+        $this->assertDatabaseCount('revenue_schedules', 0);
+        $this->assertDatabaseCount('revenue_schedule_entries', 0);
+        $this->assertSame($before, $invoice->fresh()->getRawOriginal());
     }
 }

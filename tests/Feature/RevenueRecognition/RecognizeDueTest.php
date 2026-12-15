@@ -8,6 +8,7 @@ use App\Models\Account;
 use App\Models\Invoice;
 use App\Models\JournalEntry;
 use App\Models\RevenueSchedule;
+use App\Models\RevenueScheduleEntry;
 use App\Models\Team;
 use App\Models\User;
 use App\Services\InvoicePostingService;
@@ -83,5 +84,34 @@ class RecognizeDueTest extends TestCase
 
         $this->assertSame('completed', $schedule->fresh()->status);
         $this->assertSame(12, $schedule->entries()->where('recognized', true)->count());
+    }
+
+    public function test_paused_persisted_schedule_never_recognizes_from_an_earlier_active_snapshot(): void
+    {
+        [$schedule] = $this->schedule();
+        $stale = $schedule->fresh(['invoice']);
+        $schedule->update(['status' => 'paused']);
+        $this->assertSame(0, app(RevenueRecognitionService::class)->recognizeDue($stale));
+        $this->assertSame(0, $schedule->entries()->where('recognized', true)->count());
+        $this->assertDatabaseCount('journal_entries', 1);
+    }
+
+    public function test_a_refused_recognition_link_rolls_back_the_synthetic_journal_and_balances(): void
+    {
+        [$schedule, $deferred, $revenue] = $this->schedule();
+        $before = $schedule->entries()->orderBy('period_number')->get()->map->getRawOriginal()->all();
+        RevenueScheduleEntry::updating(static fn (RevenueScheduleEntry $row): ?bool => $row->isDirty('recognized') ? false : null);
+
+        try {
+            app(RevenueRecognitionService::class)->recognizeDue($schedule);
+            $this->fail('A refused period link must not recognize revenue.');
+        } catch (\RuntimeException $error) {
+            $this->assertSame('The recognized revenue period could not be recorded.', $error->getMessage());
+        }
+
+        $this->assertDatabaseCount('journal_entries', 1);
+        $this->assertSame($before, $schedule->entries()->orderBy('period_number')->get()->map->getRawOriginal()->all());
+        $this->assertSame('1200.00', (string) $deferred->fresh()->balance);
+        $this->assertSame('0.00', (string) $revenue->fresh()->balance);
     }
 }

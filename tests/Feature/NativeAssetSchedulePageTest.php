@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Filament\App\Resources\Assets\AssetResource;
 use App\Filament\App\Resources\Assets\Pages\CreateAsset;
 use App\Filament\App\Resources\Assets\Pages\DepreciationSchedulePage;
 use App\Filament\App\Resources\Assets\Pages\ListAssets;
@@ -84,4 +85,29 @@ it('creates an asset with the persisted workspace rather than the historical def
     $asset = Asset::where('asset_name', 'Synthetic Secondary Asset')->sole();
     expect((int) $asset->team_id)->toBe((int) $different->id)
         ->and(DepreciationCalculation::count())->toBe(0)->and(JournalEntry::count())->toBe(0);
+});
+
+it('keeps a synthetic depreciation run empty when a later period cannot be written', function (string $method): void {
+    $this->asset->update(['depreciation_method' => $method]);
+    $before = $this->asset->fresh()->getRawOriginal();
+    expect(AssetResource::canDelete($this->asset))->toBeTrue();
+
+    DepreciationCalculation::creating(static fn (DepreciationCalculation $row): ?bool => (int) $row->year === 2 ? false : null);
+    Livewire::test(ListAssets::class)
+        ->callAction(TestAction::make('calculate_depreciation')->table($this->asset))
+        ->assertNotified('Depreciation not calculated');
+
+    expect($this->asset->fresh()->getRawOriginal())->toBe($before)
+        ->and(DepreciationCalculation::count())->toBe(0)
+        ->and(JournalEntry::count())->toBe(0);
+})->with(['straight_line', 'reducing_balance']);
+
+it('does not offer removal or editing of a synthetic asset with recorded depreciation', function (): void {
+    $this->asset->calculateDepreciation();
+    $before = DepreciationCalculation::orderBy('id')->get()->map->getRawOriginal()->all();
+
+    expect(AssetResource::canDelete($this->asset->fresh()))->toBeFalse()
+        ->and(AssetResource::canEdit($this->asset->fresh()))->toBeFalse()
+        ->and(DepreciationCalculation::orderBy('id')->get()->map->getRawOriginal()->all())->toBe($before)
+        ->and(JournalEntry::count())->toBe(0);
 });
