@@ -17,7 +17,7 @@
         <div class="rounded bg-gray-50 p-3">
             <div class="text-sm text-gray-600">Balance Discrepancy</div>
             <div class="text-xl font-bold {{ abs($result['balance_discrepancy']) < 0.01 ? 'text-green-600' : 'text-red-600' }}">
-                ${{ number_format(abs($result['balance_discrepancy']), 2) }}
+                {{ number_format(abs($result['balance_discrepancy']), 2) }} {{ $statementCurrency ?? '(currency unknown)' }}
             </div>
         </div>
     </div>
@@ -42,7 +42,7 @@
                             {{ \Illuminate\Support\Carbon::parse($row['date'])->format('M d, Y') }}
                         </td>
                         <td class="px-4 py-2 text-sm text-right {{ $row['amount'] >= 0 ? 'text-green-600' : 'text-red-600' }}">
-                            ${{ number_format(abs($row['amount']), 2) }}
+                            {{ number_format(abs($row['amount']), 2) }} {{ $statementCurrency ?? '(currency unknown)' }}
                         </td>
                     </tr>
                     @endforeach
@@ -64,7 +64,7 @@
                 </div>
                 <div class="text-sm text-red-600">
                     @if(isset($discrepancy['amount']))
-                        Amount: ${{ number_format(abs($discrepancy['amount']), 2) }}
+                        Amount: {{ number_format(abs($discrepancy['amount']), 2) }} {{ $statementCurrency ?? '(currency unknown)' }}
                     @endif
                     @if(isset($discrepancy['date']))
                         Date: {{ $discrepancy['date']->format('M d, Y') }}

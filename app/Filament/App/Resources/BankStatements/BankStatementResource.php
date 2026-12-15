@@ -11,8 +11,11 @@ use App\Models\Account;
 use App\Models\BankStatement;
 use App\Modules\Reconciliation\ReconciliationModule;
 use App\Notifications\ImportFailedNotification;
+use App\Services\BankLedgerReconciliation;
 use App\Services\BankStatementImportService;
 use App\Services\ReconciliationService;
+use App\Support\PersistedTeamAccess;
+use DomainException;
 use Exception;
 use Filament\Actions\Action;
 use Filament\Actions\BulkActionGroup;
@@ -60,7 +63,8 @@ class BankStatementResource extends Resource
     #[\Override]
     public static function getEloquentQuery(): Builder
     {
-        return parent::getEloquentQuery()->where('bank_statements.team_id', Filament::getTenant()?->getKey() ?? -1);
+        return parent::getEloquentQuery()->where('bank_statements.team_id', Filament::getTenant()?->getKey() ?? -1)
+            ->with('account.currency');
     }
 
     #[\Override]
@@ -91,7 +95,6 @@ class BankStatementResource extends Resource
                             ->label('Total Credits')
                             ->required()
                             ->numeric()
-                            ->prefix('$')
                             ->step(0.01)
                             ->helperText('Total credits on the statement'),
 
@@ -99,7 +102,6 @@ class BankStatementResource extends Resource
                             ->label('Total Debits')
                             ->required()
                             ->numeric()
-                            ->prefix('$')
                             ->step(0.01)
                             ->helperText('Total debits on the statement'),
 
@@ -107,7 +109,6 @@ class BankStatementResource extends Resource
                             ->label('Ending Balance')
                             ->required()
                             ->numeric()
-                            ->prefix('$')
                             ->step(0.01)
                             ->helperText('Ending balance on the statement'),
                     ])->columns(3),
@@ -132,17 +133,17 @@ class BankStatementResource extends Resource
 
                 TextColumn::make('total_credits')
                     ->label('Credits')
-                    ->money('USD')
+                    ->formatStateUsing(fn (string $state, BankStatement $record): string => static::statementAmountLabel($state, $record))
                     ->sortable(),
 
                 TextColumn::make('total_debits')
                     ->label('Debits')
-                    ->money('USD')
+                    ->formatStateUsing(fn (string $state, BankStatement $record): string => static::statementAmountLabel($state, $record))
                     ->sortable(),
 
                 TextColumn::make('ending_balance')
                     ->label('Ending Balance')
-                    ->money('USD')
+                    ->formatStateUsing(fn (string $state, BankStatement $record): string => static::statementAmountLabel($state, $record))
                     ->sortable(),
 
                 IconColumn::make('reconciled')
@@ -269,7 +270,7 @@ class BankStatementResource extends Resource
                         } else {
                             $message = "Matched: {$matched}, Unmatched: {$unmatched}";
                             if ($balanceDiscrepancy >= 0.01) {
-                                $message .= ', Balance discrepancy: $'.number_format($balanceDiscrepancy, 2);
+                                $message .= ', Balance discrepancy: '.static::statementAmountLabel(number_format($balanceDiscrepancy, 2, '.', ''), $record);
                             }
 
                             Notification::make()
@@ -277,6 +278,27 @@ class BankStatementResource extends Resource
                                 ->body($message)
                                 ->warning()
                                 ->send();
+                        }
+                    }),
+
+                Action::make('reviewPostedLedger')
+                    ->label('Review posted ledger')
+                    ->icon('heroicon-o-scale')
+                    ->visible(fn (BankStatement $record): bool => static::canReviewPostedLedger($record))
+                    ->authorize(fn (BankStatement $record): bool => static::canReviewPostedLedger($record))
+                    ->modalHeading('Bank-to-ledger review')
+                    ->modalWidth('4xl')
+                    ->modalSubmitAction(false)
+                    ->modalCancelActionLabel('Close')
+                    ->modalContent(function (BankStatement $record): View {
+                        abort_unless(static::canReviewPostedLedger($record), 403);
+
+                        try {
+                            $result = app(BankLedgerReconciliation::class)->review($record->getKey());
+
+                            return view('filament.finance.bank-posted-ledger-review', ['result' => $result, 'reason' => null]);
+                        } catch (DomainException $exception) {
+                            return view('filament.finance.bank-posted-ledger-review', ['result' => null, 'reason' => $exception->getMessage()]);
                         }
                     }),
 
@@ -292,6 +314,7 @@ class BankStatementResource extends Resource
 
                         return view('filament.modals.reconciliation-discrepancies', [
                             'result' => $result,
+                            'statementCurrency' => static::statementCurrency($record),
                         ]);
                     }),
             ])
@@ -301,6 +324,31 @@ class BankStatementResource extends Resource
                 ]),
             ])
             ->defaultSort('statement_date', 'desc');
+    }
+
+    private static function statementCurrency(BankStatement $statement): ?string
+    {
+        $account = $statement->account;
+        if (! $account instanceof Account || (int) $account->team_id !== (int) $statement->team_id) {
+            return null;
+        }
+        $code = $account->currency?->code;
+
+        return is_string($code) && preg_match('/^[A-Z]{3}$/D', $code) === 1 ? $code : null;
+    }
+
+    private static function statementAmountLabel(string $amount, BankStatement $statement): string
+    {
+        $code = static::statementCurrency($statement);
+
+        return $code === null ? $amount.' (currency unknown)' : $code.' '.$amount;
+    }
+
+    private static function canReviewPostedLedger(BankStatement $statement): bool
+    {
+        return (int) Filament::getTenant()?->getKey() === (int) $statement->team_id
+            && PersistedTeamAccess::canWriteRecord($statement)
+            && static::canView($statement);
     }
 
     #[\Override]

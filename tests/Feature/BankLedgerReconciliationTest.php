@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Filament\App\Resources\BankStatements\Pages\ListBankStatements;
 use App\Models\Account;
 use App\Models\BankStatement;
 use App\Models\Currency;
@@ -9,8 +10,11 @@ use App\Models\JournalEntry;
 use App\Models\User;
 use App\Services\BankStatementImportService;
 use App\Services\TeamManagementService;
+use Filament\Actions\Testing\TestAction;
+use Filament\Facades\Filament;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Livewire\Livewire;
 use Tests\Support\SupplierPayablesDemo;
 
 it('reports ambiguous, unmatched, and out-of-period statement evidence without guessing or clearing rows', function (): void {
@@ -39,6 +43,19 @@ it('reports ambiguous, unmatched, and out-of-period statement evidence without g
     }
 
     $before = $statement->transactions()->orderBy('transaction_id')->get()->map->getRawOriginal()->all();
+    Filament::setCurrentPanel(Filament::getPanel('app'));
+    Filament::setTenant($demo->workspace);
+    $preview = TestAction::make('reviewPostedLedger')->table($statement);
+    Livewire::test(ListBankStatements::class)->assertActionVisible($preview)->mountAction($preview)
+        ->assertMountedActionModalSee('Read-only review')
+        ->assertMountedActionModalSee('Items or differences still need review.')
+        ->assertMountedActionModalSee('Unexplained closing difference')
+        ->assertMountedActionModalSee('13.02')
+        ->assertMountedActionModalSee('1 bank rows and 2 ledger lines')
+        ->assertMountedActionModalSee('Outside period: bank row #'.$import->last()->getKey());
+    expect($statement->transactions()->orderBy('transaction_id')->get()->map->getRawOriginal()->all())->toBe($before)
+        ->and($statement->fresh()->reconciled)->toBeFalse();
+
     $token = $demo->reviewer->createToken('synthetic-reconciliation-review', ['general-ledger:read'])->plainTextToken;
     Auth::forgetGuards();
     $url = '/api/v1/general-ledger/bank-reconciliation/'.$statement->getKey();
@@ -67,6 +84,18 @@ it('requires authoritative account currency, stated currency agreement and a pos
     $statement = BankStatement::factory()->create(['team_id' => $team->getKey(), 'account_id' => $account->getKey(), 'reconciled' => false,
         'statement_date' => '2026-12-20', 'total_credits' => '25.05', 'total_debits' => '0.00', 'ending_balance' => '25.05']);
     $url = '/api/v1/general-ledger/bank-reconciliation/'.$statement->getKey();
+    Filament::setCurrentPanel(Filament::getPanel('app'));
+    Filament::setTenant($team);
+    $owner->refresh();
+    Livewire::test(ListBankStatements::class)->mountAction(TestAction::make('reviewPostedLedger')->table($statement))
+        ->assertMountedActionModalSee('Review unavailable')
+        ->assertMountedActionModalDontSee('Posted ledger closing');
+
+    $viewer = User::factory()->create(['current_team_id' => $team->getKey()]);
+    $team->users()->attach($viewer, ['role' => 'viewer']);
+    $this->actingAs($viewer);
+    Livewire::test(ListBankStatements::class)->assertActionHidden(TestAction::make('reviewPostedLedger')->table($statement));
+    $this->actingAs($owner);
     $token = $owner->createToken('synthetic-review', ['general-ledger:read'])->plainTextToken;
     Auth::forgetGuards();
     $this->withToken($token)->getJson($url)->assertUnprocessable();
@@ -171,4 +200,28 @@ it('ties imported bank closing to posted cash as of cutoff without clearing bank
     expect($statement->fresh()->getRawOriginal())->toBe($beforeStatement)
         ->and($readRows())->toBe($beforeRows)
         ->and(JournalEntry::query()->count())->toBe($journalCount);
+});
+
+it('shows bank totals in the linked account currency without assuming USD', function (): void {
+    $owner = User::factory()->create();
+    $team = app(TeamManagementService::class)->createPersonalTeamForUser($owner);
+    $this->actingAs($owner->fresh());
+    Filament::setCurrentPanel(Filament::getPanel('app'));
+    Filament::setTenant($team);
+    $pkr = Currency::query()->create(['code' => 'PKR', 'name' => 'Pakistani Rupee', 'symbol' => 'Rs']);
+    $eur = Currency::query()->create(['code' => 'EUR', 'name' => 'Euro', 'symbol' => '€']);
+    foreach ([[$pkr->getKey(), '108.33'], [$eur->getKey(), '46.07'], [null, '19.29']] as $index => [$currencyId, $balance]) {
+        $account = Account::query()->create([
+            'team_id' => $team->getKey(), 'account_number' => 1105 + $index, 'account_name' => 'Synthetic statement account '.$index,
+            'account_type' => 'bank', 'normal_balance' => 'debit', 'user_id' => $owner->getKey(), 'currency_id' => $currencyId,
+        ]);
+        BankStatement::query()->create([
+            'team_id' => $team->getKey(), 'account_id' => $account->getKey(), 'statement_date' => '2026-12-18',
+            'total_credits' => $balance, 'total_debits' => '0.00', 'ending_balance' => $balance,
+        ]);
+    }
+
+    Livewire::test(ListBankStatements::class)
+        ->assertSee('PKR 108.33')->assertSee('EUR 46.07')->assertSee('19.29 (currency unknown)')
+        ->assertDontSee('$108.33')->assertDontSee('$46.07')->assertDontSee('$19.29');
 });

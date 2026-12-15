@@ -6,6 +6,7 @@ namespace Tests\Support;
 
 use App\Exceptions\ApprovalDeniedException;
 use App\Filament\App\Pages\PendingApprovals;
+use App\Filament\App\Resources\BankStatements\Pages\ListBankStatements;
 use App\Filament\App\Resources\Bills\Pages\EditBill;
 use App\Filament\App\Resources\Bills\Pages\ListBills;
 use App\Filament\App\Resources\Bills\RelationManagers\PaymentsRelationManager;
@@ -136,6 +137,14 @@ final class ReleaseCandidateLifecycle
             ->assertMountedActionModalSee('Preview only — not posted or approved.')
             ->assertMountedActionModalSee('69999.83')
             ->assertMountedActionModalSee('Transaction currency unrecorded');
+        Filament::setTenant($team);
+        Livewire::test(ListBankStatements::class)
+            ->mountAction(TestAction::make('reviewPostedLedger')->table($statement))
+            ->assertMountedActionModalSee('Balances agree after known uncleared movement.')
+            ->assertMountedActionModalSee('108799.93')
+            ->assertMountedActionModalSee('-1200.12')
+            ->assertMountedActionModalSee('A zero unexplained difference is not an approval.');
+        Filament::setTenant(null);
         expect($state())->toBe($before);
 
         $login = function (User $user, array $abilities = ['general-ledger:read']) use ($test): void {
