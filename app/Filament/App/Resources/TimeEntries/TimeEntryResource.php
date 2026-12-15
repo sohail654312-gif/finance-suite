@@ -16,6 +16,8 @@ use Filament\Forms\Components\DateTimePicker;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Resources\Resource;
+use Filament\Schemas\Components\Utilities\Get;
+use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Schema;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
@@ -40,23 +42,42 @@ class TimeEntryResource extends Resource
                     ->required(),
                 Select::make('invoice_id')
                     ->relationship('invoice', 'id')
-                    ->nullable(),
+                    ->required(),
                 DateTimePicker::make('start_time')
-                    ->required(),
+                    ->required()
+                    ->live()
+                    ->afterStateUpdated(self::refreshAmount(...)),
                 DateTimePicker::make('end_time')
-                    ->required(),
+                    ->required()
+                    ->afterOrEqual('start_time')
+                    ->live()
+                    ->afterStateUpdated(self::refreshAmount(...)),
                 TextInput::make('description')
                     ->required(),
                 TextInput::make('hourly_rate')
                     ->numeric()
                     ->required()
                     ->live()
-                    ->afterStateUpdated(fn ($state, callable $set, TimeEntry $record) => $set('total_amount', $record->calculateTotalAmount())
-                    ),
+                    ->minValue(0)
+                    ->afterStateUpdated(self::refreshAmount(...)),
                 TextInput::make('total_amount')
                     ->numeric()
                     ->disabled(),
             ]);
+    }
+
+    private static function refreshAmount(Get $get, Set $set): void
+    {
+        try {
+            $draft = new TimeEntry([
+                'start_time' => $get('start_time'), 'end_time' => $get('end_time'),
+                'hourly_rate' => $get('hourly_rate'),
+            ]);
+            $draft->calculateTotalAmount();
+            $set('total_amount', $draft->total_amount);
+        } catch (\Exception) {
+            $set('total_amount', null);
+        }
     }
 
     #[\Override]

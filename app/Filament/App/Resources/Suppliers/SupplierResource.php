@@ -17,6 +17,8 @@ use Filament\Resources\Resource;
 use Filament\Schemas\Schema;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
+use Illuminate\Contracts\Support\Htmlable;
+use Illuminate\Database\Eloquent\Model;
 
 class SupplierResource extends Resource
 {
@@ -33,7 +35,19 @@ class SupplierResource extends Resource
     protected static string|\UnitEnum|null $navigationGroup = 'Vendors';
 
     #[\Override]
-    protected static ?string $recordTitleAttribute = 'supplier_name';
+    protected static ?string $recordTitleAttribute = 'supplier_first_name';
+
+    #[\Override]
+    public static function getRecordTitle(?Model $record): string|Htmlable|null
+    {
+        if (! $record instanceof Supplier) {
+            return parent::getRecordTitle($record);
+        }
+
+        $name = trim($record->supplier_first_name.' '.$record->supplier_last_name);
+
+        return $name !== '' ? $name : parent::getRecordTitle($record);
+    }
 
     #[\Override]
     public static function form(Schema $schema): Schema

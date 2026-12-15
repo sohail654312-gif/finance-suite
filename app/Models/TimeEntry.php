@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Models;
 
 use App\Traits\IsTenantModel;
+use DomainException;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 
@@ -42,10 +43,26 @@ class TimeEntry extends Model
         return $this->belongsTo(Invoice::class);
     }
 
+    #[\Override]
+    protected static function booted(): void
+    {
+        static::saving(function (self $entry): void {
+            if (! $entry->exists || $entry->isDirty(['start_time', 'end_time', 'hourly_rate', 'total_amount'])) {
+                $entry->calculateTotalAmount();
+            }
+        });
+    }
+
     public function calculateTotalAmount(): float
     {
-        $hours = $this->end_time->diffInHours($this->start_time);
-        $this->total_amount = $hours * $this->hourly_rate;
+        $start = $this->start_time;
+        $end = $this->end_time;
+        $rate = $this->hourly_rate;
+        if ($start === null || $end === null || $rate === null || $end->lt($start) || bccomp($rate, '0.00', 2) < 0) {
+            throw new DomainException('A time draft needs a valid ordered interval and a non-negative rate.');
+        }
+        $seconds = $end->getTimestamp() - $start->getTimestamp();
+        $this->total_amount = bcround(bcdiv(bcmul((string) $seconds, $rate, 2), '3600', 10), 2);
 
         return (float) $this->total_amount;
     }

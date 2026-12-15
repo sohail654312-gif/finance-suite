@@ -59,11 +59,12 @@ class Budget extends Model
 
     public function getVariancePercentageAttribute(): float|int
     {
-        if (! $this->planned_amount) {
+        $baseline = (float) ($this->planned_amount ?? 0);
+        if ($baseline === 0.0) {
             return 0;
         }
 
-        return (($this->forecast_amount ?? 0) - $this->planned_amount) / $this->planned_amount * 100;
+        return $this->variance / $baseline * 100;
     }
 
     public function getActualAmount(): float|int
