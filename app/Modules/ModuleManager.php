@@ -6,6 +6,7 @@ namespace App\Modules;
 
 use App\Models\Module;
 use App\Modules\Contracts\ModuleInterface;
+use App\Modules\Support\InstalledModuleAdapter;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\File;
@@ -288,80 +289,12 @@ class ModuleManager
         }
 
         try {
-            $wrapper = new class($moduleClass) implements ModuleInterface
-            {
-                private bool $enabled = false;
-
-                private mixed $inner;
-
-                public function __construct(private string $innerClass)
-                {
-                    if (class_exists($innerClass)) {
-                        $this->inner = new $innerClass();
-                    }
-
-                    try {
-                        $record = Module::where('name', $this->getName())->first();
-                        $this->enabled = $record ? (bool) $record->enabled : false;
-                    } catch (\Throwable) {
-                    }
-                }
-
-                public function getName(): string
-                {
-                    return ($this->inner && method_exists($this->inner, 'getName'))
-                        ? $this->inner::getName()
-                        : basename(str_replace('\\', '/', $this->innerClass));
-                }
-
-                public function getVersion(): string
-                {
-                    return ($this->inner && method_exists($this->inner, 'getVersion'))
-                        ? $this->inner::getVersion()
-                        : '1.0.0';
-                }
-
-                public function getDescription(): string
-                {
-                    return ($this->inner && method_exists($this->inner, 'getDescription'))
-                        ? $this->inner::getDescription()
-                        : '';
-                }
-
-                public function getDependencies(): array
-                {
-                    return [];
-                }
-
-                public function isEnabled(): bool
-                {
-                    return $this->enabled;
-                }
-
-                public function enable(): void
-                {
-                    $this->enabled = true;
-                }
-
-                public function disable(): void
-                {
-                    $this->enabled = false;
-                }
-
-                public function install(): void {}
-
-                public function uninstall(): void {}
-
-                public function getConfig(): array
-                {
-                    return config(strtolower($this->getName()), []);
-                }
-            };
+            $wrapper = new InstalledModuleAdapter($moduleClass);
 
             $this->register($wrapper);
             $this->persistModuleMetadata($wrapper);
         } catch (\Throwable $e) {
-            Log::warning("Failed loading modular module '{$moduleName}': ".$e->getMessage());
+            Log::warning('Configured module could not be loaded.', ['module' => $moduleName, 'exception_type' => $e::class]);
         }
     }
 

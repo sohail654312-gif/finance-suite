@@ -8,7 +8,6 @@ use App\Models\Account;
 use App\Models\Currency;
 use App\Models\ExchangeRate;
 use App\Models\Transaction;
-use App\Models\User;
 use App\Support\PersistedTeamAccess;
 use Carbon\Carbon;
 use Illuminate\Support\Collection;
@@ -133,20 +132,9 @@ class GeneralLedgerService
      */
     public function getWorkspaceKeyMetrics(int $teamId): ?array
     {
-        $actor = auth()->user();
-        if (! $actor instanceof User) {
-            return null;
-        }
-
-        // Panel resource scopes can hide the actor itself for a non-default
-        // workspace. Authorize this one workspace from its current ownership or
-        // membership record, without altering scopes on the accounting queries.
-        $member = DB::table('team_user')->select('team_id')->where('user_id', $actor->getKey());
-        $canRead = DB::table('teams')->where('id', $teamId)
-            ->where(fn ($query) => $query->where('user_id', $actor->getKey())->orWhereIn('id', $member))
-            ->exists();
-
-        if (! $canRead) {
+        // The panel may address another authorized workspace without changing
+        // the saved selection. Use the same active membership evidence.
+        if (! PersistedTeamAccess::canReadTeam($teamId)) {
             return null;
         }
 
