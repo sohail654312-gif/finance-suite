@@ -24,6 +24,7 @@ use Illuminate\Support\Str;
 use InvalidArgumentException;
 use Liberu\Accounting\Core\Support\TenantOwnership;
 use LogicException;
+use RuntimeException;
 
 class RevolutController extends Controller
 {
@@ -112,6 +113,10 @@ class RevolutController extends Controller
                     : null,
                 'status' => 'active',
             ]);
+
+            if (! $connection->exists) {
+                throw new RuntimeException('The local bank connection could not be saved.');
+            }
 
             DB::commit();
 

@@ -459,3 +459,14 @@ it('retries a transient provider read once and commits the financial import only
         ->and(Transaction::sole()->team_id)->toBe($connection->team_id)
         ->and(BankFeedTransaction::count())->toBe(1)->and($connection->fresh()->last_synced_at)->not->toBeNull();
 });
+
+it('does not acknowledge a synthetic Revolut link if the ordinary local persistence is declined', function (): void {
+    Cache::put(revolutCoverageStateKey($this->revolutOwner), 'synthetic-auth-state');
+    $this->revolutService->shouldReceive('exchangeAuthorizationCode')->once()->andReturn(['access_token' => 'synthetic-read-grant']);
+    BankConnection::creating(static fn (): bool => false);
+
+    $this->postJson('/api/revolut/callback', ['code' => 'synthetic-authorization', 'state' => 'synthetic-auth-state'])
+        ->assertStatus(500)->assertExactJson(['success' => false, 'message' => 'Failed to connect Revolut account']);
+    expect(BankConnection::count())->toBe(0);
+    Http::assertNothingSent();
+});

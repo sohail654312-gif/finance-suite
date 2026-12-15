@@ -86,7 +86,7 @@ class QboController extends Controller
     {
         abort_unless($connection->team_id === PersistedTeamAccess::requireWritableTeamId(), 403);
 
-        $connection->delete();
+        abort_unless($connection->delete(), 409, 'QuickBooks connection could not be disconnected.');
 
         return response()->json(['success' => true]);
     }

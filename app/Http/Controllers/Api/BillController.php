@@ -45,6 +45,7 @@ class BillController extends Controller
         $validated['team_id'] = $teamId;
 
         $bill = Bill::create($validated);
+        abort_unless($bill->exists, 409, 'Bill draft could not be created.');
 
         return response()->json($bill, 201);
     }
@@ -74,7 +75,7 @@ class BillController extends Controller
         ]);
 
         try {
-            $bill->update($validated);
+            abort_unless($bill->update($validated), 409, 'Bill changes could not be saved.');
         } catch (\DomainException $exception) {
             throw ValidationException::withMessages(['bill' => $exception->getMessage()]);
         }
@@ -87,7 +88,7 @@ class BillController extends Controller
         $this->authorizeTeam($request, $bill);
 
         try {
-            $bill->delete();
+            abort_unless($bill->delete(), 409, 'Bill draft could not be deleted.');
         } catch (\DomainException $exception) {
             throw ValidationException::withMessages(['bill' => $exception->getMessage()]);
         }

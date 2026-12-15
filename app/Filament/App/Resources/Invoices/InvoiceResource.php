@@ -13,6 +13,7 @@ use App\Filament\App\Resources\Invoices\RelationManagers\DocumentsRelationManage
 use App\Models\Invoice;
 use App\Services\InvoicePostingService;
 use App\Services\PostingReversalService;
+use App\Support\BillDisplayCurrency;
 use App\Support\PersistedTeamAccess;
 use Filament\Actions\Action;
 use Filament\Actions\EditAction;
@@ -27,6 +28,7 @@ use Filament\Resources\Resource;
 use Filament\Schemas\Schema;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
+use Illuminate\Database\Eloquent\Builder;
 
 class InvoiceResource extends Resource
 {
@@ -116,6 +118,7 @@ class InvoiceResource extends Resource
     public static function table(Table $table): Table
     {
         return $table
+            ->modifyQueryUsing(fn (Builder $query): Builder => $query->with('team', 'journalEntry.lines.account.currency'))
             ->columns([
                 TextColumn::make('invoice_number')
                     ->searchable()
@@ -127,7 +130,7 @@ class InvoiceResource extends Resource
                     ->date()
                     ->sortable(),
                 TextColumn::make('total_amount')
-                    ->money('USD')
+                    ->formatStateUsing(fn (string $state, Invoice $record): string => BillDisplayCurrency::label($state, BillDisplayCurrency::forInvoice($record)))
                     ->sortable(),
                 TextColumn::make('payment_status')
                     ->badge()

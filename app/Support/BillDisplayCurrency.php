@@ -7,7 +7,9 @@ namespace App\Support;
 use App\Models\Account;
 use App\Models\Bill;
 use App\Models\BillPayment;
+use App\Models\Invoice;
 use App\Models\JournalEntry;
+use App\Services\GeneratedJournalReview;
 
 final class BillDisplayCurrency
 {
@@ -27,6 +29,21 @@ final class BillDisplayCurrency
         }
 
         return self::forBill($bill);
+    }
+
+    public static function forInvoice(Invoice $invoice): ?string
+    {
+        if ($invoice->journal_entry_id === null) {
+            return self::code($invoice->team?->accounting_setup['currency'] ?? null);
+        }
+
+        $entry = $invoice->journalEntry;
+        if ($entry === null || $entry->memo !== 'Invoice '.$invoice->invoice_number
+            || ($entry->generated_source !== null && $entry->generated_source !== GeneratedJournalReview::sourceKey($invoice))) {
+            return null;
+        }
+
+        return self::postedCurrency($entry, (int) $invoice->team_id, (string) $invoice->getKey());
     }
 
     public static function label(string $amount, ?string $currency): string

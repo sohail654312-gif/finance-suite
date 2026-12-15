@@ -9,6 +9,7 @@ use App\Filament\App\Resources\ConsolidationGroups\Pages\EditConsolidationGroup;
 use App\Models\Account;
 use App\Models\ConsolidationGroup;
 use App\Models\Currency;
+use App\Models\JournalEntry;
 use App\Models\User;
 use App\Services\TeamManagementService;
 use Filament\Facades\Filament;
@@ -86,4 +87,21 @@ it('displays a validation error without partial results when member currencies c
     Livewire::test(ConsolidatedReports::class)->set('data', ['consolidation_group_id' => $group->getKey(), 'start_date' => '2026-01-01', 'end_date' => '2026-12-31'])
         ->call('generate')->assertHasErrors(['data.consolidation_group_id'])
         ->assertSet('profitAndLoss', null)->assertSet('balanceSheet', null)->assertSet('cashFlow', null);
+});
+
+it('saves an ordinary group rename with authorized members without touching any company ledger', function (): void {
+    $this->consolidationOther->users()->attach($this->consolidationOwner, ['role' => 'accountant']);
+    $ownerId = $this->consolidationTeam->getKey();
+    $memberId = $this->consolidationOther->getKey();
+    $group = ConsolidationGroup::create(['name' => 'Earlier synthetic label', 'owner_team_id' => $ownerId]);
+    $group->members()->attach($ownerId);
+
+    Livewire::test(EditConsolidationGroup::class, ['record' => $group->getRouteKey()])
+        ->fillForm(['name' => 'Updated synthetic consolidation label', 'members' => [$ownerId, $memberId]])
+        ->call('save')->assertHasNoFormErrors();
+
+    expect($group->fresh()->name)->toBe('Updated synthetic consolidation label')
+        ->and($group->fresh()->owner_team_id)->toBe($ownerId)
+        ->and($group->members()->orderBy('teams.id')->pluck('teams.id')->all())->toBe([$ownerId, $memberId])
+        ->and(JournalEntry::count())->toBe(0);
 });

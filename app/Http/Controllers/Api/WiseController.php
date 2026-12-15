@@ -77,6 +77,11 @@ class WiseController extends Controller
         try {
             $user = $request->user();
             $tokenData = $this->wiseService->exchangeAuthorizationCode($code);
+            if (! is_string($tokenData['access_token'] ?? null) || trim($tokenData['access_token']) === ''
+                || (isset($tokenData['refresh_token']) && ! is_string($tokenData['refresh_token']))
+                || (isset($tokenData['expires_in']) && (filter_var($tokenData['expires_in'], FILTER_VALIDATE_INT) === false || (int) $tokenData['expires_in'] < 1))) {
+                throw new InvalidArgumentException('The provider did not return valid connection credentials.');
+            }
 
             $connection = BankConnection::create([
                 'user_id' => $user->id,
@@ -90,6 +95,10 @@ class WiseController extends Controller
                     : null,
                 'status' => 'active',
             ]);
+
+            if (! $connection->exists) {
+                throw new RuntimeException('The local bank connection could not be saved.');
+            }
 
             DB::commit();
 

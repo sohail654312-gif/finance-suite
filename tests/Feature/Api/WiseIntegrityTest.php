@@ -463,3 +463,30 @@ it('does not report a successful Wise list or echo private synthetic storage dia
     ]);
     Http::assertNothingSent();
 });
+
+it('retains a valid synthetic Wise link with an unspecified grant expiry without inventing a date', function (): void {
+    Cache::put('wise_oauth_state:'.$this->wiseOwner->id, ['state' => 'synthetic-auth-state', 'team_id' => (int) $this->wiseOwner->current_team_id]);
+    $this->wiseService->shouldReceive('exchangeAuthorizationCode')->once()->with('synthetic-authorization')
+        ->andReturn(['access_token' => 'synthetic-read-grant']);
+    $this->postJson('/api/wise/callback', ['code' => 'synthetic-authorization', 'state' => 'synthetic-auth-state'])
+        ->assertCreated()->assertJsonPath('connection.status', 'active');
+    expect(BankConnection::sole()->wise_token_expires_at)->toBeNull();
+    Http::assertNothingSent();
+});
+
+it('does not claim a synthetic Wise connection when the provider evidence or persisted link is unavailable', function (array $tokens, bool $declineLocalSave): void {
+    Cache::put('wise_oauth_state:'.$this->wiseOwner->id, ['state' => 'synthetic-auth-state', 'team_id' => (int) $this->wiseOwner->current_team_id]);
+    $this->wiseService->shouldReceive('exchangeAuthorizationCode')->once()->andReturn($tokens);
+    if ($declineLocalSave) {
+        BankConnection::creating(static fn (): bool => false);
+    }
+
+    $this->postJson('/api/wise/callback', ['code' => 'synthetic-authorization', 'state' => 'synthetic-auth-state'])
+        ->assertStatus(500)->assertExactJson(['success' => false, 'message' => 'Failed to connect Wise account']);
+    expect(BankConnection::count())->toBe(0);
+    Http::assertNothingSent();
+})->with([
+    [['access_token' => ''], false],
+    [['access_token' => 'synthetic-read-grant', 'expires_in' => -60], false],
+    [['access_token' => 'synthetic-read-grant'], true],
+]);

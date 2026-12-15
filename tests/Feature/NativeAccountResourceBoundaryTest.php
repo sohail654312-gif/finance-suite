@@ -87,3 +87,21 @@ it('includes a cash account created through the real form in both balance sheet 
     expect($service->balanceSheet(Carbon::parse('2026-06-30'))['assets']['total'])->toBe('0.01')
         ->and($service->cashFlowStatement(Carbon::parse('2026-06-01'), Carbon::parse('2026-06-30'))['ending_cash'])->toBe('0.01');
 });
+
+it('keeps the original synthetic chart entry when a normal editor save receives an accounting validation refusal', function (): void {
+    $account = Account::factory()->create([
+        'team_id' => $this->accountUiTeam->getKey(), 'account_number' => 2450,
+        'account_name' => 'Synthetic chart original', 'account_type' => 'liability', 'normal_balance' => 'credit',
+    ]);
+    $before = $account->fresh()->getRawOriginal();
+    Account::updating(static function (Account $row): void {
+        if ($row->account_name === 'Synthetic pending edit') {
+            throw new DomainException('The chart data changed during this synthetic edit.');
+        }
+    });
+    Livewire::test(EditAccount::class, ['record' => $account->getRouteKey()])
+        ->fillForm(['account_name' => 'Synthetic pending edit'])
+        ->call('save')->assertHasFormErrors(['account_number']);
+    expect($account->fresh()->getRawOriginal())->toBe($before)
+        ->and(JournalEntry::count())->toBe(0);
+});
