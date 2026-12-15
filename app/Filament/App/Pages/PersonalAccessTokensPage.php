@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Filament\App\Pages;
 
 use App\Models\User;
+use Filament\Notifications\Notification;
 use Filament\Pages\Page;
 use Illuminate\Support\Facades\Auth;
 
@@ -25,32 +26,42 @@ class PersonalAccessTokensPage extends Page
     #[\Override]
     protected static ?string $title = 'Personal Access Tokens';
 
-    public User $user;
-
-    public function mount(): void
+    public static function canAccess(): bool
     {
-        $this->user = Auth::user();
+        return Auth::user() instanceof User;
     }
 
-    public function createApiToken(string $name): void
+    #[\Override]
+    protected function getViewData(): array
     {
-        $this->user->createToken($name);
+        return ['tokens' => $this->authenticatedUser()->tokens()->latest('id')
+            ->get(['id', 'name', 'created_at', 'last_used_at'])];
     }
 
-    public function deleteApiToken(string $name): void
+    public function revokeApiToken(int $tokenId): void
     {
-        $this->user->tokens()->where('name', $name)->first()->delete();
+        $destroyed = $this->authenticatedUser()->tokens()->whereKey($tokenId)->delete();
+
+        if ($destroyed === 0) {
+            Notification::make()->title('Token is no longer available')->warning()->send();
+
+            return;
+        }
+
+        Notification::make()->title('API token revoked')->success()->send();
+    }
+
+    private function authenticatedUser(): User
+    {
+        $user = Auth::user();
+        abort_unless($user instanceof User, 403);
+
+        return $user;
     }
 
     #[\Override]
     public function getHeading(): string
     {
         return static::$title;
-    }
-
-    #[\Override]
-    public static function shouldRegisterNavigation(): bool
-    {
-        return true;
     }
 }

@@ -65,3 +65,19 @@ it('configures reminder settings for the active team and keeps foreign policies 
         ->and($policy->fresh()->is_active)->toBeTrue()
         ->and((int) $foreignPolicy->fresh()->days_before_reminder)->toBe(3);
 });
+
+it('does not queue payment notices in demo mode or when there is no active policy', function (): void {
+    Notification::fake();
+    $team = app(TeamManagementService::class)->createPersonalTeamForUser(User::factory()->create());
+    $customer = Customer::factory()->create(['team_id' => $team->id, 'customer_email' => 'synthetic@example.test']);
+    $invoice = Invoice::factory()->create(['team_id' => $team->id, 'customer_id' => $customer->id,
+        'invoice_date' => today()->subDays(20), 'due_date' => today()->subDays(7), 'payment_status' => 'pending']);
+    config(['finance-suite.demo' => false]);
+    $this->artisan('invoices:send-reminders')->expectsOutput('Reminder system is not active')->assertSuccessful();
+    ReminderSetting::forceCreate(['team_id' => $team->id, 'is_active' => true, 'days_before_reminder' => 3, 'reminder_frequency_days' => 1, 'max_reminders' => 2]);
+    config(['finance-suite.demo' => true]);
+    $this->artisan('invoices:send-reminders')->expectsOutput('Payment reminders are disabled in demo mode.')->assertSuccessful();
+
+    Notification::assertNothingSent();
+    expect((int) $invoice->fresh()->reminders_sent)->toBe(0)->and($invoice->fresh()->last_reminder_sent_at)->toBeNull();
+});

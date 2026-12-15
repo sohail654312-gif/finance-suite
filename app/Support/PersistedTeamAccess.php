@@ -67,11 +67,12 @@ final class PersistedTeamAccess
             ->exists();
     }
 
-    private static function activeMemberships(int $actorId): Builder
+    public static function activeMemberships(?int $actorId = null): Builder
     {
         $now = now();
 
-        return DB::table('team_user')->where('user_id', $actorId)->where('status', 'active')
+        return DB::table('team_user')->where('status', 'active')
+            ->when($actorId !== null, fn (Builder $query): Builder => $query->where('user_id', $actorId))
             ->where(fn (Builder $query): Builder => $query->whereNull('effective_from')->orWhere('effective_from', '<=', $now))
             ->where(fn (Builder $query): Builder => $query->whereNull('effective_until')->orWhere('effective_until', '>', $now));
     }

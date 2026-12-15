@@ -172,6 +172,12 @@ it('resolves notification recipients from persisted team roles without ambient q
         $this->approvalChecker->forceFill(['current_team_id' => $other->getKey()])->save();
     } elseif ($change === 'membership') {
         $this->approvalTeam->users()->detach($this->approvalChecker);
+    } elseif ($change === 'expired') {
+        DB::table('team_user')->where('team_id', $this->approvalTeam->id)->where('user_id', $this->approvalChecker->id)
+            ->update(['effective_until' => now()]);
+    } elseif ($change === 'inactive') {
+        DB::table('team_user')->where('team_id', $this->approvalTeam->id)->where('user_id', $this->approvalChecker->id)
+            ->update(['status' => 'inactive']);
     } else {
         DB::table('model_has_roles')->where('model_id', $this->approvalChecker->getKey())->update(['team_id' => $other->getKey()]);
     }
@@ -184,7 +190,7 @@ it('resolves notification recipients from persisted team roles without ambient q
     } else {
         Notification::assertNotSentTo($this->approvalChecker, ApprovalRequestedNotification::class);
     }
-})->with(['selection', 'membership', 'role team']);
+})->with(['selection', 'membership', 'role team', 'expired', 'inactive']);
 
 it('denies an unsaved bill edit and retains the original reviewable evidence', function (): void {
     $service = app(ApprovalService::class);
@@ -248,4 +254,11 @@ it('requires re-review when a formerly authorized reviewer is no longer in the w
         ->and($this->approvalRequest->fresh()->getRawOriginal())->toBe($before)
         ->and($this->approvalStep->fresh()->status)->toBe('approved')
         ->and(JournalEntry::count())->toBe(0);
+});
+
+it('does not send an approval request for a step already decided', function (): void {
+    app(ApprovalService::class)->approve($this->approvalStep, $this->approvalChecker);
+    Notification::fake();
+    ApprovalRequestedNotification::dispatchToRole($this->approvalStep, $this->approvalTeam->id);
+    Notification::assertNothingSent();
 });

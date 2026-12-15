@@ -6,8 +6,10 @@ namespace App\Notifications;
 
 use App\Models\ApprovalRequest;
 use App\Models\ApprovalStep;
+use App\Models\Team;
 use App\Models\User;
 use App\Notifications\Concerns\ResolvesChannels;
+use App\Support\PersistedTeamAccess;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Notifications\Messages\MailMessage;
@@ -29,24 +31,25 @@ class ApprovalRequestedNotification extends Notification implements ShouldQueue
      */
     public static function dispatchToRole(ApprovalStep $step, int $teamId): void
     {
-        $request = ApprovalRequest::query()->find($step->getRawOriginal('approval_request_id'));
-        if ($request === null || (int) $request->team_id !== $teamId || $request->status !== ApprovalRequest::STATUS_PENDING) {
+        $current = ApprovalStep::query()->find($step->getKey());
+        $request = $current?->request;
+        if ($current === null || $request === null || (int) $request->team_id !== $teamId
+            || $request->status !== ApprovalRequest::STATUS_PENDING || $current->position !== $request->current_step
+            || ! in_array($current->status, [ApprovalStep::STATUS_PENDING, ApprovalStep::STATUS_ESCALATED], true)
+            || ! Team::query()->whereKey($teamId)->where('status', 'active')->exists()) {
             return;
         }
         $assignments = DB::table('model_has_roles as assignments')->join('roles', 'roles.id', '=', 'assignments.role_id')
             ->select('assignments.model_id')->where('assignments.model_type', (new User())->getMorphClass())
-            ->where('assignments.team_id', $teamId)->where('roles.name', $step->role)->where('roles.guard_name', 'web')
+            ->where('assignments.team_id', $teamId)->where('roles.name', $current->role)->where('roles.guard_name', 'web')
             ->where(fn ($query) => $query->whereNull('roles.team_id')->orWhere('roles.team_id', $teamId));
+        $members = PersistedTeamAccess::activeMemberships()->where('team_id', $teamId)->select('user_id');
         $users = User::query()->whereIn('id', $assignments)
-            ->where(function ($query) use ($teamId): void {
-                $query->whereHas('ownedTeams', fn ($teams) => $teams->where('teams.id', $teamId))
-                    ->orWhereHas('teams', function ($teams) use ($teamId): void {
-                        $teams->where('teams.id', $teamId);
-                    });
-            })
+            ->where(fn ($query) => $query->whereHas('ownedTeams', fn ($teams) => $teams->where('teams.id', $teamId))
+                ->orWhereIn('id', $members))
             ->get();
 
-        NotificationFacade::send($users, new self($step));
+        NotificationFacade::send($users, new self($current));
     }
 
     public function via($notifiable): array

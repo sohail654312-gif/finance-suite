@@ -19,6 +19,12 @@ class SendPaymentReminders extends Command
 
     public function handle(): void
     {
+        if (config('finance-suite.demo')) {
+            $this->info('Payment reminders are disabled in demo mode.');
+
+            return;
+        }
+
         $settings = ReminderSetting::query()->whereNotNull('team_id')->orderBy('id')->get()->unique('team_id')->filter->is_active;
 
         if ($settings->isEmpty()) {
