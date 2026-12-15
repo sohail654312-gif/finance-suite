@@ -8,20 +8,24 @@ use App\Filament\App\Resources\DelayedCharges\Pages\CreateDelayedCharge;
 use App\Filament\App\Resources\DelayedCharges\Pages\EditDelayedCharge;
 use App\Filament\App\Resources\DelayedCharges\Pages\ListDelayedCharges;
 use App\Models\DelayedCharge;
+use App\Models\Invoice;
+use App\Support\PersistedTeamAccess;
 use Filament\Actions\Action;
-use Filament\Actions\BulkActionGroup;
-use Filament\Actions\DeleteBulkAction;
 use Filament\Actions\EditAction;
+use Filament\Facades\Filament;
 use Filament\Forms\Components\DatePicker;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
+use Filament\Notifications\Notification;
 use Filament\Resources\Resource;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Schema;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Model;
 
 class DelayedChargeResource extends Resource
 {
@@ -41,6 +45,35 @@ class DelayedChargeResource extends Resource
     protected static ?string $recordTitleAttribute = 'description';
 
     #[\Override]
+    public static function getEloquentQuery(): Builder
+    {
+        $teamId = PersistedTeamAccess::selectedTeamId();
+        $visibleId = $teamId !== null && (int) Filament::getTenant()?->getKey() === $teamId ? $teamId : -1;
+
+        return parent::getEloquentQuery()->where('team_id', $visibleId);
+    }
+
+    #[\Override]
+    public static function canCreate(): bool
+    {
+        $teamId = PersistedTeamAccess::selectedTeamId(write: true);
+
+        return $teamId !== null && (int) Filament::getTenant()?->getKey() === $teamId && parent::canCreate();
+    }
+
+    #[\Override]
+    public static function canEdit(Model $record): bool
+    {
+        return $record instanceof DelayedCharge && self::canChange($record) && parent::canEdit($record);
+    }
+
+    private static function canChange(DelayedCharge $record): bool
+    {
+        return (int) Filament::getTenant()?->getKey() === (int) $record->team_id
+            && PersistedTeamAccess::canWriteRecord($record) && $record->isPending() && $record->invoice_id === null;
+    }
+
+    #[\Override]
     public static function form(Schema $schema): Schema
     {
         return $schema
@@ -48,7 +81,8 @@ class DelayedChargeResource extends Resource
                 Section::make('Charge Information')
                     ->schema([
                         Select::make('customer_id')
-                            ->relationship('customer', 'customer_name')
+                            ->relationship('customer', 'customer_name', modifyQueryUsing: fn (Builder $query): Builder => $query
+                                ->where('team_id', PersistedTeamAccess::selectedTeamId() ?? -1))
                             ->required()
                             ->searchable()
                             ->preload(),
@@ -58,7 +92,8 @@ class DelayedChargeResource extends Resource
                             ->default(now()),
 
                         Select::make('account_id')
-                            ->relationship('account', 'account_name')
+                            ->relationship('account', 'account_name', modifyQueryUsing: fn (Builder $query): Builder => $query
+                                ->where('team_id', PersistedTeamAccess::selectedTeamId() ?? -1))
                             ->label('Income Account')
                             ->searchable()
                             ->preload(),
@@ -68,7 +103,8 @@ class DelayedChargeResource extends Resource
                             ->columnSpanFull(),
 
                         TextInput::make('quantity')
-                            ->numeric()
+                            ->integer()
+                            ->minValue(1)
                             ->default(1)
                             ->required()
                             ->live()
@@ -79,8 +115,9 @@ class DelayedChargeResource extends Resource
 
                         TextInput::make('unit_price')
                             ->numeric()
+                            ->minValue('0.01')
                             ->required()
-                            ->prefix('$')
+                            ->prefix('Amount')
                             ->live()
                             ->afterStateUpdated(function ($state, callable $set, $get): void {
                                 $quantity = $get('quantity') ?? 1;
@@ -91,7 +128,7 @@ class DelayedChargeResource extends Resource
                             ->numeric()
                             ->disabled()
                             ->dehydrated(false)
-                            ->prefix('$'),
+                            ->prefix('Amount'),
                     ])
                     ->columns(2),
 
@@ -104,7 +141,8 @@ class DelayedChargeResource extends Resource
                                 'void' => 'Void',
                             ])
                             ->default('pending')
-                            ->required(),
+                            ->disabled()
+                            ->dehydrated(false),
 
                         Select::make('invoice_id')
                             ->relationship('invoice', 'invoice_number')
@@ -142,7 +180,7 @@ class DelayedChargeResource extends Resource
                     ->limit(50),
 
                 TextColumn::make('amount')
-                    ->money('USD')
+                    ->formatStateUsing(fn ($state): string => number_format((float) $state, 2).' (currency unknown)')
                     ->sortable(),
 
                 TextColumn::make('status')
@@ -178,30 +216,37 @@ class DelayedChargeResource extends Resource
                     ->label('Add to Invoice')
                     ->icon('heroicon-o-plus-circle')
                     ->color('success')
-                    ->visible(fn ($record): bool => $record->status === 'pending')
+                    ->visible(fn (DelayedCharge $record): bool => self::canChange($record))
                     ->form([
                         Select::make('invoice_id')
                             ->label('Invoice')
-                            ->relationship('invoice', 'invoice_number')
+                            ->options(fn (DelayedCharge $record): array => Invoice::query()
+                                ->where('team_id', $record->team_id)->where('customer_id', $record->customer_id)
+                                ->whereNull('journal_entry_id')->where('payment_status', 'pending')->where('approval_status', '!=', 'approved')
+                                ->doesntHave('approvalRequest')->pluck('invoice_number', 'id')->all())
                             ->required()
                             ->searchable(),
                     ])
                     ->requiresConfirmation()
-                    ->action(function ($record, array $data): void {
-                        $record->addToInvoice($data['invoice_id']);
+                    ->action(function (DelayedCharge $record, array $data): void {
+                        abort_unless(self::canChange($record), 403);
+                        try {
+                            $record->addToInvoice((int) $data['invoice_id']);
+                            Notification::make()->title('Charge added to draft invoice')->success()->send();
+                        } catch (\DomainException $error) {
+                            Notification::make()->title('Charge not added')->body($error->getMessage())->danger()->send();
+                        }
                     }),
                 Action::make('void')
                     ->label('Void')
                     ->icon('heroicon-o-x-circle')
                     ->color('danger')
-                    ->visible(fn ($record): bool => $record->status === 'pending')
+                    ->visible(fn (DelayedCharge $record): bool => self::canChange($record))
                     ->requiresConfirmation()
-                    ->action(fn ($record) => $record->void()),
-            ])
-            ->toolbarActions([
-                BulkActionGroup::make([
-                    DeleteBulkAction::make(),
-                ]),
+                    ->action(function (DelayedCharge $record): void {
+                        abort_unless(self::canChange($record), 403);
+                        $record->void();
+                    }),
             ])
             ->defaultSort('charge_date', 'desc');
     }

@@ -1,0 +1,93 @@
+<?php
+
+declare(strict_types=1);
+
+use App\Filament\App\Resources\DelayedCharges\Pages\CreateDelayedCharge;
+use App\Filament\App\Resources\DelayedCharges\Pages\ListDelayedCharges;
+use App\Models\Customer;
+use App\Models\DelayedCharge;
+use App\Models\Invoice;
+use App\Models\JournalEntry;
+use App\Models\User;
+use App\Services\TeamManagementService;
+use Filament\Actions\Testing\TestAction;
+use Filament\Facades\Filament;
+use Illuminate\Support\Facades\Http;
+use Livewire\Livewire;
+
+beforeEach(function (): void {
+    Http::preventStrayRequests();
+    $this->chargeOwner = User::factory()->create();
+    $this->chargeTeam = app(TeamManagementService::class)->createPersonalTeamForUser($this->chargeOwner);
+    $this->independentCustomer = Customer::factory()->create(['team_id' => $this->chargeTeam->id]);
+    $this->actingAs($this->chargeOwner->fresh());
+    Filament::setCurrentPanel(Filament::getPanel('app'));
+    Filament::setTenant($this->chargeTeam, isQuiet: true);
+    $this->draftInvoice = Invoice::factory()->create(['customer_id' => $this->independentCustomer->id, 'team_id' => $this->chargeTeam->id,
+        'total_amount' => '0.00', 'payment_status' => 'pending', 'approval_status' => 'pending', 'invoice_date' => '2026-12-05']);
+});
+
+it('adds one tracked line and updates the draft subtotal on the native delayed-charge action', function (): void {
+    $this->draftInvoice->items()->create(['description' => 'Existing service', 'quantity' => 1, 'unit_price' => '40.00']);
+    Livewire::test(CreateDelayedCharge::class)->fillForm(['customer_id' => $this->independentCustomer->id,
+        'charge_date' => '2026-12-01', 'description' => 'Synthetic service call', 'quantity' => 2, 'unit_price' => '7.33'])
+        ->call('create')->assertHasNoFormErrors();
+    $charge = DelayedCharge::sole();
+    expect((int) $charge->team_id)->toBe((int) $this->chargeTeam->id);
+    Livewire::test(ListDelayedCharges::class)->callAction(TestAction::make('add_to_invoice')->table($charge),
+        data: ['invoice_id' => $this->draftInvoice->id])->assertHasNoActionErrors()->assertNotified('Charge added to draft invoice');
+    $line = $this->draftInvoice->items()->where('description', 'Synthetic service call')->sole();
+    expect($line->amount)->toBe('14.66')
+        ->and($this->draftInvoice->fresh()->total_amount)->toBe('54.66')
+        ->and($charge->fresh()->status)->toBe('invoiced')
+        ->and((int) $charge->fresh()->invoice_id)->toBe((int) $this->draftInvoice->id);
+    expect(fn () => $charge->addToInvoice($this->draftInvoice->id))->toThrow(DomainException::class, 'already been invoiced')
+        ->and($this->draftInvoice->items()->count())->toBe(2)->and(JournalEntry::count())->toBe(0);
+    Http::assertNothingSent();
+});
+
+it('does not convert a voided charge or rewrite a reviewed or unreconciled draft', function (string $state): void {
+    $charge = DelayedCharge::forceCreate(['team_id' => $this->chargeTeam->id, 'customer_id' => $this->independentCustomer->id,
+        'charge_date' => '2026-12-01', 'description' => 'Synthetic charge', 'quantity' => 1, 'unit_price' => '6.00']);
+    match ($state) {
+        'void' => $charge->void(),
+        'reviewed' => $this->draftInvoice->update(['approval_status' => 'approved']),
+        'unreconciled' => $this->draftInvoice->update(['total_amount' => '2.00']),
+    };
+    $before = $this->draftInvoice->fresh()->getRawOriginal();
+    expect(fn () => $charge->addToInvoice($this->draftInvoice->id))->toThrow(DomainException::class)
+        ->and($this->draftInvoice->items()->count())->toBe(0)
+        ->and($this->draftInvoice->fresh()->getRawOriginal())->toBe($before)
+        ->and($charge->fresh()->invoice_id)->toBeNull()->and(JournalEntry::count())->toBe(0);
+})->with(['void', 'reviewed', 'unreconciled']);
+
+it('lets a viewer read the delayed charge but not add it, edit it or void it', function (): void {
+    $charge = DelayedCharge::forceCreate(['team_id' => $this->chargeTeam->id, 'customer_id' => $this->independentCustomer->id,
+        'charge_date' => '2026-12-01', 'description' => 'Synthetic charge', 'quantity' => 1, 'unit_price' => '6.00']);
+    $viewer = User::factory()->create(['current_team_id' => $this->chargeTeam->id]);
+    $this->chargeTeam->users()->attach($viewer, ['role' => 'viewer']);
+    $this->actingAs($viewer->fresh());
+    Livewire::test(ListDelayedCharges::class)->assertCanSeeTableRecords([$charge])
+        ->assertActionHidden(TestAction::make('add_to_invoice')->table($charge))
+        ->assertActionHidden(TestAction::make('edit')->table($charge))
+        ->assertActionHidden(TestAction::make('void')->table($charge));
+    expect($charge->fresh()->status)->toBe('pending')->and($this->draftInvoice->items()->count())->toBe(0);
+});
+
+it('rolls the draft line back when the charge link cannot be persisted', function (): void {
+    $charge = DelayedCharge::forceCreate(['team_id' => $this->chargeTeam->id, 'customer_id' => $this->independentCustomer->id,
+        'charge_date' => '2026-12-01', 'description' => 'Synthetic charge', 'quantity' => 1, 'unit_price' => '6.00']);
+    $events = DelayedCharge::getEventDispatcher();
+    DelayedCharge::setEventDispatcher(clone $events);
+    try {
+        DelayedCharge::updating(fn (DelayedCharge $stored): ?bool => $stored->isDirty('invoice_id') ? false : null);
+        expect(fn () => $charge->addToInvoice($this->draftInvoice->id))->toThrow(DomainException::class, 'link could not be recorded')
+            ->and($this->draftInvoice->items()->count())->toBe(0)
+            ->and($this->draftInvoice->fresh()->total_amount)->toBe('0.00')
+            ->and($charge->fresh()->status)->toBe('pending')
+            ->and(JournalEntry::count())->toBe(0);
+    } finally {
+        DelayedCharge::setEventDispatcher($events);
+    }
+    Http::assertNothingSent();
+});

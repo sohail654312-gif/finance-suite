@@ -9,6 +9,7 @@ use DomainException;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 
+/** @property int|null $team_id */
 class Asset extends Model
 {
     use HasFactory;

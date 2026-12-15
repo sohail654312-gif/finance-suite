@@ -335,9 +335,9 @@ it('retains a delayed charge link to the original invoice after rejecting a dupl
     $teamId = $this->subledgerTeam->id;
     $customer = Customer::factory()->create(['team_id' => $teamId]);
     $account = Account::factory()->create(['team_id' => $teamId]);
-    $invoice = Invoice::factory()->create(['customer_id' => $customer->id, 'team_id' => $teamId]);
-    $second = Invoice::factory()->create(['customer_id' => $customer->id, 'team_id' => $teamId]);
-    $charge = DelayedCharge::create(['customer_id' => $customer->id, 'charge_date' => '2026-10-07', 'description' => 'Synthetic future support',
+    $invoice = Invoice::factory()->create(['customer_id' => $customer->id, 'team_id' => $teamId, 'total_amount' => '0.00', 'payment_status' => 'pending']);
+    $second = Invoice::factory()->create(['customer_id' => $customer->id, 'team_id' => $teamId, 'total_amount' => '0.00', 'payment_status' => 'pending']);
+    $charge = DelayedCharge::forceCreate(['team_id' => $teamId, 'customer_id' => $customer->id, 'charge_date' => '2026-10-07', 'description' => 'Synthetic future support',
         'account_id' => $account->id, 'quantity' => 3, 'unit_price' => '24.20']);
     expect($charge->isPending())->toBeTrue()->and($charge->account->id)->toBe($account->id);
     $charge->addToInvoice($invoice->id);
