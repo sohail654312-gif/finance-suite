@@ -9,6 +9,7 @@ use App\Models\User;
 use App\Services\TeamManagementService;
 use App\Services\WiseService;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Laravel\Sanctum\Sanctum;
@@ -318,3 +319,40 @@ it('rolls back the Wise snapshot when a provider response repeats the same profi
     expect(BankAccountBalance::count())->toBe(0)->and(Transaction::count())->toBe(0);
     Http::assertNothingSent();
 });
+
+it('never reports a Wise disconnect as complete when persisting it fails, and safely retries locally', function (): void {
+    $connection = wiseIntegrityConnection($this->wiseOwner);
+    $saved = $connection->fresh()->getRawOriginal();
+    $refuse = true;
+    Event::listen('eloquent.saving: '.BankConnection::class, function (BankConnection $row) use ($connection, &$refuse): ?bool {
+        return $refuse && $row->id === $connection->id && $row->isDirty('status') && $row->status === 'disconnected' ? false : null;
+    });
+    $url = '/api/wise/connections/'.$connection->id;
+    $this->deleteJson($url)->assertStatus(500)->assertJsonPath('message', 'Failed to remove connection');
+    expect($connection->fresh()->getRawOriginal())->toBe($saved)
+        ->and(Transaction::count())->toBe(0);
+    $refuse = false;
+    $this->deleteJson($url)->assertOk();
+    $disconnected = $connection->fresh()->getRawOriginal();
+    $this->travel(1)->minute();
+    $this->deleteJson($url)->assertOk();
+    expect($connection->fresh()->status)->toBe('disconnected')
+        ->and($connection->fresh()->getRawOriginal())->toBe($disconnected);
+    Http::assertNothingSent();
+});
+
+it('treats an unexpected Wise balance envelope or scalar row as unavailable, not a zero balance', function (array $response): void {
+    $connection = wiseIntegrityConnection($this->wiseOwner);
+    $this->wiseService->shouldReceive('getProfiles')->twice()->andReturn([['id' => 10, 'type' => 'business']]);
+    $this->wiseService->shouldReceive('getBalances')->twice()
+        ->andReturn([['id' => 21, 'currency' => 'GBP', 'amount' => ['value' => '18.20']]], $response);
+    $url = '/api/wise/connections/'.$connection->id.'/accounts';
+    $this->getJson($url)->assertOk()->assertJsonPath('accounts.0.current_balance', '18.20');
+    $this->getJson($url)->assertStatus(500)->assertJsonPath('message', 'Failed to get accounts');
+    expect(BankAccountBalance::sole()->current_balance)->toBe('18.20')
+        ->and(Transaction::count())->toBe(0);
+    Http::assertNothingSent();
+})->with([
+    'record envelope' => [['balances' => []]],
+    'non-record account' => [['missing account details']],
+]);

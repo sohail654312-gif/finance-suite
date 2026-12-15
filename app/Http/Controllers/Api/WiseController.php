@@ -20,6 +20,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use InvalidArgumentException;
 use LogicException;
+use RuntimeException;
 
 class WiseController extends Controller
 {
@@ -339,14 +340,23 @@ class WiseController extends Controller
     public function removeConnection(Request $request, BankConnection $connection): JsonResponse
     {
         try {
-            if ($connection->bank_id !== 'wise' || ! PersistedTeamAccess::canWriteRecord($connection)) {
+            $allowed = DB::transaction(function () use ($connection): bool {
+                $stored = BankConnection::query()->whereKey($connection->getKey())->lockForUpdate()->first();
+                if ($stored === null || $stored->bank_id !== 'wise' || ! PersistedTeamAccess::canWriteRecord($stored)) {
+                    return false;
+                }
+                if ($stored->status !== 'disconnected' && ! $stored->update(['status' => 'disconnected'])) {
+                    throw new RuntimeException('The Wise connection status could not be saved.');
+                }
+
+                return true;
+            });
+            if (! $allowed) {
                 return response()->json([
                     'success' => false,
                     'message' => 'Unauthorized',
                 ], 403);
             }
-
-            $connection->update(['status' => 'disconnected']);
 
             return response()->json([
                 'success' => true,
