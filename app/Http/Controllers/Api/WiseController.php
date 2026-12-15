@@ -10,14 +10,14 @@ use App\Models\BankConnection;
 use App\Models\BankFeedTransaction;
 use App\Models\Transaction;
 use App\Services\WiseService;
+use App\Support\PersistedTeamAccess;
+use App\Support\ProviderOAuthGrant;
 use DateTimeImmutable;
 use Exception;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Str;
 use InvalidArgumentException;
 use LogicException;
 
@@ -30,10 +30,9 @@ class WiseController extends Controller
      */
     public function redirectToWise(Request $request): JsonResponse
     {
-        try {
-            $state = Str::random(40);
-            Cache::put($this->stateCacheKey($request), $state, now()->addMinutes(10));
+        $state = ProviderOAuthGrant::issue($request, 'wise');
 
+        try {
             $authorizationUrl = $this->wiseService->getAuthorizationUrl($state);
 
             return response()->json([
@@ -69,19 +68,7 @@ class WiseController extends Controller
             ], 400);
         }
 
-        // Verify OAuth state (CSRF). Stashed in the cache under the authenticated
-        // user by redirectToWise() — api routes have no session store.
-        $expected = Cache::pull($this->stateCacheKey($request));
-        if ($expected === null || ! hash_equals($expected, $state ?? '')) {
-            Log::warning('Wise OAuth state mismatch', [
-                'user_id' => $request->user()?->id,
-            ]);
-
-            return response()->json([
-                'success' => false,
-                'message' => 'Invalid OAuth state',
-            ], 422);
-        }
+        $teamId = ProviderOAuthGrant::consume($request, 'wise', $state ?? '', invalidStatus: 422);
 
         DB::beginTransaction();
         try {
@@ -90,7 +77,7 @@ class WiseController extends Controller
 
             $connection = BankConnection::create([
                 'user_id' => $user->id,
-                'team_id' => $user->current_team_id,
+                'team_id' => $teamId,
                 'bank_id' => 'wise',
                 'institution_name' => 'Wise',
                 'wise_access_token' => $tokenData['access_token'],
@@ -132,10 +119,11 @@ class WiseController extends Controller
      */
     public function listConnections(Request $request): JsonResponse
     {
-        try {
-            $user = $request->user();
+        $teamId = PersistedTeamAccess::selectedTeamId();
+        abort_if($teamId === null, 403);
 
-            $connections = BankConnection::where('team_id', $user->current_team_id ?? -1)
+        try {
+            $connections = BankConnection::where('team_id', $teamId)
                 ->where('bank_id', 'wise')
                 ->select([
                     'id',
@@ -171,7 +159,7 @@ class WiseController extends Controller
     public function getAccounts(Request $request, BankConnection $connection): JsonResponse
     {
         try {
-            if ($connection->bank_id !== 'wise' || $connection->team_id !== ($request->user()->current_team_id ?? -1)) {
+            if ($connection->bank_id !== 'wise' || ! PersistedTeamAccess::canWriteRecord($connection)) {
                 return response()->json([
                     'success' => false,
                     'message' => 'Unauthorized',
@@ -253,7 +241,7 @@ class WiseController extends Controller
     public function syncTransactions(Request $request, BankConnection $connection): JsonResponse
     {
         try {
-            if ($connection->bank_id !== 'wise' || $connection->team_id !== ($request->user()->current_team_id ?? -1)) {
+            if ($connection->bank_id !== 'wise' || ! PersistedTeamAccess::canWriteRecord($connection)) {
                 return response()->json([
                     'success' => false,
                     'message' => 'Unauthorized',
@@ -324,7 +312,7 @@ class WiseController extends Controller
     public function removeConnection(Request $request, BankConnection $connection): JsonResponse
     {
         try {
-            if ($connection->bank_id !== 'wise' || $connection->team_id !== ($request->user()->current_team_id ?? -1)) {
+            if ($connection->bank_id !== 'wise' || ! PersistedTeamAccess::canWriteRecord($connection)) {
                 return response()->json([
                     'success' => false,
                     'message' => 'Unauthorized',
@@ -416,10 +404,5 @@ class WiseController extends Controller
             'bounced_back', 'funds_refunded', 'charged_back' => 'failed',
             default => 'pending',
         };
-    }
-
-    private function stateCacheKey(Request $request): string
-    {
-        return 'wise_oauth_state:'.$request->user()->id;
     }
 }

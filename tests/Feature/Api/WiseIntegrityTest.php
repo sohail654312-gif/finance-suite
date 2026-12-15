@@ -3,6 +3,7 @@
 use App\Models\BankAccountBalance;
 use App\Models\BankConnection;
 use App\Models\BankFeedTransaction;
+use App\Models\Team;
 use App\Models\Transaction;
 use App\Models\User;
 use App\Services\TeamManagementService;
@@ -37,7 +38,9 @@ function wiseIntegrityConnection(User $user, array $overrides = []): BankConnect
 it('binds a single-use Wise OAuth state to the authenticated user and encrypts tokens', function (): void {
     $this->wiseService->shouldReceive('getAuthorizationUrl')->once()->with(Mockery::on(fn ($state): bool => strlen($state) === 40))->andReturn('https://sandbox.example.test/authorize');
     $this->getJson('/api/wise/authorize')->assertOk()->assertJsonPath('authorization_url', 'https://sandbox.example.test/authorize');
-    $state = Cache::get('wise_oauth_state:'.$this->wiseOwner->id);
+    $grant = Cache::get('wise_oauth_state:'.$this->wiseOwner->id);
+    expect($grant['team_id'])->toBe((int) $this->wiseOwner->current_team_id);
+    $state = $grant['state'];
     $this->wiseService->shouldReceive('exchangeAuthorizationCode')->once()->with('synthetic-code')->andReturn(['access_token' => 'synthetic-access', 'refresh_token' => 'synthetic-refresh', 'expires_in' => 3600]);
     $response = $this->postJson('/api/wise/callback', ['code' => 'synthetic-code', 'state' => $state]);
     $response->assertCreated()->assertJsonPath('connection.status', 'active');
@@ -56,16 +59,17 @@ it('rejects missing codes, malformed OAuth inputs and another users state before
     $this->postJson('/api/wise/callback', [])->assertStatus(400);
     $this->postJson('/api/wise/callback', ['code' => ['invalid'], 'state' => 'state'])->assertUnprocessable();
     $this->postJson('/api/wise/callback', ['code' => 'code', 'state' => ['invalid']])->assertUnprocessable();
-    Cache::put('wise_oauth_state:'.$this->wiseOwner->id, 'owned-state');
+    $grant = ['state' => 'owned-state', 'team_id' => (int) $this->wiseOwner->current_team_id];
+    Cache::put('wise_oauth_state:'.$this->wiseOwner->id, $grant);
     $other = User::factory()->create();
     app(TeamManagementService::class)->createPersonalTeamForUser($other);
     Sanctum::actingAs($other->fresh());
     $this->postJson('/api/wise/callback', ['code' => 'code', 'state' => 'owned-state'])->assertUnprocessable();
-    expect(Cache::get('wise_oauth_state:'.$this->wiseOwner->id))->toBe('owned-state')->and(BankConnection::count())->toBe(0);
+    expect(Cache::get('wise_oauth_state:'.$this->wiseOwner->id))->toBe($grant)->and(BankConnection::count())->toBe(0);
 });
 
 it('rolls a failed Wise token exchange back without exposing provider secrets', function (): void {
-    Cache::put('wise_oauth_state:'.$this->wiseOwner->id, 'state');
+    Cache::put('wise_oauth_state:'.$this->wiseOwner->id, ['state' => 'state', 'team_id' => (int) $this->wiseOwner->current_team_id]);
     $this->wiseService->shouldReceive('exchangeAuthorizationCode')->once()->andThrow(new RuntimeException('private-provider-token'));
     Log::spy();
     $response = $this->postJson('/api/wise/callback', ['code' => 'code', 'state' => 'state']);
@@ -237,5 +241,36 @@ it('reports a Wise authorization outage without returning or logging the provide
         'exception_class' => RuntimeException::class,
     ]);
     expect(BankConnection::count())->toBe(0)->and(Transaction::count())->toBe(0);
+    Http::assertNothingSent();
+});
+
+it('requires a new Wise authorization after the account owner switches workspaces', function (): void {
+    $this->wiseService->shouldReceive('getAuthorizationUrl')->once()->andReturn('https://sandbox.example.test/authorize');
+    $this->wiseService->shouldNotReceive('exchangeAuthorizationCode');
+    $this->getJson('/api/wise/authorize')->assertOk();
+    $grant = Cache::get('wise_oauth_state:'.$this->wiseOwner->id);
+    $second = Team::forceCreate(['user_id' => $this->wiseOwner->id, 'name' => 'Synthetic second workspace', 'personal_team' => false]);
+    expect($this->wiseOwner->switchTeam($second))->toBeTrue();
+    $this->postJson('/api/wise/callback', ['code' => 'synthetic-code', 'state' => $grant['state']])->assertUnprocessable();
+    expect(BankConnection::count())->toBe(0);
+    Http::assertNothingSent();
+});
+
+it('preserves Wise read summaries for viewers without allowing account refresh or other changes', function (): void {
+    $connection = wiseIntegrityConnection($this->wiseOwner);
+    $team = Team::findOrFail($this->wiseOwner->current_team_id);
+    $viewer = User::factory()->create(['current_team_id' => $team->id]);
+    $team->users()->attach($viewer, ['role' => 'viewer']);
+    Sanctum::actingAs($viewer);
+    $this->wiseService->shouldNotReceive('getProfiles');
+    $this->wiseService->shouldNotReceive('getAuthorizationUrl');
+
+    $this->getJson('/api/wise/connections')->assertOk()->assertJsonPath('connections.0.id', $connection->id);
+    $this->getJson('/api/wise/authorize')->assertForbidden();
+    $this->getJson('/api/wise/connections/'.$connection->id.'/accounts')->assertForbidden();
+    $this->postJson('/api/wise/connections/'.$connection->id.'/sync')->assertForbidden();
+    $this->deleteJson('/api/wise/connections/'.$connection->id)->assertForbidden();
+    expect($connection->fresh()->status)->toBe('active')->and(Transaction::count())->toBe(0)
+        ->and(BankAccountBalance::count())->toBe(0);
     Http::assertNothingSent();
 });

@@ -23,13 +23,13 @@ final class ProviderOAuthGrant
         return $state;
     }
 
-    public static function consume(Request $request, string $provider, string $state): int
+    public static function consume(Request $request, string $provider, string $state, int $invalidStatus = 403): int
     {
         $teamId = PersistedTeamAccess::requireWritableTeamId();
         $grant = Cache::pull(self::key($request, $provider));
 
         abort_unless(is_array($grant) && ($grant['team_id'] ?? null) === $teamId
-            && is_string($grant['state'] ?? null) && hash_equals($grant['state'], $state), 403, 'Invalid OAuth state');
+            && is_string($grant['state'] ?? null) && hash_equals($grant['state'], $state), $invalidStatus, 'Invalid OAuth state');
 
         return $teamId;
     }
