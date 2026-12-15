@@ -64,13 +64,16 @@ class QuickBooksService
             'code' => $code,
             'redirect_uri' => $this->cfg['redirect_uri'],
         ]);
+        if ($tokens['refresh_token'] === null) {
+            throw new \RuntimeException('QuickBooks did not return a refresh credential.');
+        }
 
         return QboConnection::updateOrCreate(
             ['user_id' => $userId, 'realm_id' => $realmId, 'team_id' => $teamId],
             [
                 'access_token' => $tokens['access_token'],
                 'refresh_token' => $tokens['refresh_token'],
-                'token_expires_at' => now()->addSeconds((int) ($tokens['expires_in'] ?? 3600)),
+                'token_expires_at' => now()->addSeconds($tokens['expires_in']),
                 'status' => 'active',
             ],
         );
@@ -649,7 +652,7 @@ class QuickBooksService
         $connection->update([
             'access_token' => $tokens['access_token'],
             'refresh_token' => $tokens['refresh_token'] ?? $connection->refresh_token,
-            'token_expires_at' => now()->addSeconds((int) ($tokens['expires_in'] ?? 3600)),
+            'token_expires_at' => now()->addSeconds($tokens['expires_in']),
         ]);
 
         return $connection;
@@ -657,10 +660,22 @@ class QuickBooksService
 
     /**
      * @param  array<string, string>  $form
-     * @return array<string, mixed>
+     * @return array{access_token: string, refresh_token: ?string, expires_in: int}
      */
     private function requestTokens(array $form): array
     {
-        return $this->requestProviderTokens($this->cfg, $form);
+        $payload = $this->requestProviderTokens($this->cfg, $form);
+        $access = $payload['access_token'] ?? null;
+        $refresh = $payload['refresh_token'] ?? null;
+        $lifetime = $payload['expires_in'] ?? 3600;
+        $ttl = is_int($lifetime) || is_string($lifetime)
+            ? filter_var($lifetime, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]])
+            : false;
+        if (! is_string($access) || trim($access) === ''
+            || ($refresh !== null && (! is_string($refresh) || trim($refresh) === '')) || $ttl === false) {
+            throw new \RuntimeException('QuickBooks returned invalid OAuth credentials.');
+        }
+
+        return ['access_token' => $access, 'refresh_token' => $refresh, 'expires_in' => $ttl];
     }
 }

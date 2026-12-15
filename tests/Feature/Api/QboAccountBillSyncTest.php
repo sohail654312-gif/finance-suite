@@ -13,6 +13,7 @@ use App\Services\QuickBooksService;
 use App\Services\TeamManagementService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
 class QboAccountBillSyncTest extends TestCase
@@ -110,5 +111,74 @@ class QboAccountBillSyncTest extends TestCase
         $this->assertSame(1, $count);
         $this->assertDatabaseHas('bills', ['qbo_id' => '91', 'total_amount' => 250.00]);
         $this->assertDatabaseHas('vendors', ['name' => 'Acme Supplies']);
+    }
+
+    public function test_expired_connection_reuses_owned_vendor_after_a_successful_token_refresh(): void
+    {
+        Http::preventStrayRequests();
+        $connection = $this->connection();
+        $connection->update(['token_expires_at' => now()->subMinute()]);
+        $vendor = Vendor::factory()->create(['team_id' => $connection->team_id, 'qbo_id' => '200']);
+        Http::fake([
+            '*/oauth2/v1/tokens/bearer' => Http::response(['access_token' => 'synthetic-new-access', 'expires_in' => 180]),
+            '*/v3/company/*/query*' => Http::response(['QueryResponse' => ['Bill' => [
+                ['Id' => '301', 'TotalAmt' => '19.70', 'TxnDate' => '2026-06-01', 'VendorRef' => ['value' => '200']],
+            ]]]),
+        ]);
+
+        $this->assertSame(1, $this->service()->pullBills($connection));
+        $this->assertDatabaseHas('bills', ['qbo_id' => '301', 'vendor_id' => $vendor->getKey(), 'team_id' => $connection->team_id]);
+        $this->assertSame('synthetic-new-access', $connection->fresh()->access_token);
+        $this->assertSame('refresh-test-token', $connection->fresh()->refresh_token);
+        $this->assertTrue($connection->fresh()->token_expires_at->isFuture());
+        $this->assertNotNull($connection->fresh()->last_synced_at);
+        Http::assertSent(fn ($request) => ($request->data()['grant_type'] ?? null) === 'refresh_token' && ($request->data()['refresh_token'] ?? null) === 'refresh-test-token');
+        Http::assertSent(fn ($request) => str_contains($request->url(), '/query') && $request->hasHeader('Authorization', 'Bearer synthetic-new-access'));
+        Http::assertSentCount(2);
+    }
+
+    #[DataProvider('malformedCredentials')]
+    public function test_malformed_refresh_never_overwrites_credentials_or_starts_sync(array $payload): void
+    {
+        Http::preventStrayRequests();
+        $connection = $this->connection();
+        $connection->update(['token_expires_at' => now()->subMinute()]);
+        $stored = $connection->fresh()->getRawOriginal();
+        Http::fake(['*/oauth2/v1/tokens/bearer' => Http::response($payload)]);
+
+        try {
+            $this->service()->pullBills($connection);
+            $this->fail('Malformed credentials were accepted.');
+        } catch (\RuntimeException $error) {
+            $this->assertSame('QuickBooks returned invalid OAuth credentials.', $error->getMessage());
+        }
+        $this->assertSame($stored, $connection->fresh()->getRawOriginal());
+        $this->assertDatabaseCount('bills', 0);
+        Http::assertSentCount(1);
+    }
+
+    public static function malformedCredentials(): array
+    {
+        return [
+            'blank access token' => [['access_token' => '  ', 'expires_in' => 300]],
+            'invalid replacement refresh token' => [['access_token' => 'synthetic', 'refresh_token' => [], 'expires_in' => 300]],
+            'expired credentials' => [['access_token' => 'synthetic', 'expires_in' => 0]],
+            'fractional lifetime' => [['access_token' => 'synthetic', 'expires_in' => '1.5']],
+            'non numeric lifetime' => [['access_token' => 'synthetic', 'expires_in' => true]],
+        ];
+    }
+
+    public function test_callback_does_not_save_an_unrenewable_connection(): void
+    {
+        Http::preventStrayRequests();
+        Http::fake(['*/oauth2/v1/tokens/bearer' => Http::response(['access_token' => 'synthetic-access-only'])]);
+        try {
+            $this->service()->handleCallback($this->user->getKey(), 'synthetic-code', 'test-realm', $this->user->current_team_id);
+            $this->fail('An unrenewable connection was accepted.');
+        } catch (\RuntimeException $error) {
+            $this->assertSame('QuickBooks did not return a refresh credential.', $error->getMessage());
+        }
+        $this->assertDatabaseCount('qbo_connections', 0);
+        Http::assertSentCount(1);
     }
 }
