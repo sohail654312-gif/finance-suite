@@ -190,7 +190,18 @@ class HmrcVatReturnResource extends Resource
                     ->label('Calculate')
                     ->icon('heroicon-o-calculator')
                     ->action(function (HmrcVatReturn $record): void {
-                        $record->calculateFromTransactions();
+                        try {
+                            $record->calculateFromTransactions();
+                        } catch (\DomainException $error) {
+                            Notification::make()
+                                ->title('VAT return not calculated')
+                                ->body($error->getMessage())
+                                ->warning()
+                                ->send();
+
+                            return;
+                        }
+
                         Notification::make()
                             ->title('VAT return calculated')
                             ->success()

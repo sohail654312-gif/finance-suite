@@ -82,6 +82,38 @@ class HmrcVatReturn extends Model
      */
     public function calculateFromTransactions(): void
     {
+        if (! $this->exists || $this->isDirty()) {
+            throw new \DomainException('Save or reload the VAT draft before calculating it.');
+        }
+
+        $this->getConnection()->transaction(function (): void {
+            $stored = $this->newQuery()->whereKey($this->getRawOriginal($this->getKeyName()))->lockForUpdate()->first();
+            if ($stored === null || $stored->finalised
+                || (string) $stored->company_id !== (string) $this->getRawOriginal('company_id')
+                || (string) $stored->hmrc_submission_id !== (string) $this->getRawOriginal('hmrc_submission_id')) {
+                throw new \DomainException('VAT calculations require a current, editable draft.');
+            }
+
+            if ($stored->hmrc_submission_id !== null) {
+                $submission = $stored->hmrcSubmission()->lockForUpdate()->first();
+                if ($submission === null || (string) $submission->company_id !== (string) $stored->company_id || ! $submission->isEditable()) {
+                    throw new \DomainException('VAT calculations require an editable filing for the same company.');
+                }
+            }
+
+            $schema = $stored->getConnection()->getSchemaBuilder();
+            if (! $schema->hasColumns('invoices', ['company_id', 'invoice_date', 'tax_amount', 'subtotal_amount'])
+                || ! $schema->hasColumns('expenses', ['company_id', 'expense_date', 'tax_amount', 'amount'])) {
+                throw new \DomainException('VAT calculation requires verified company-scoped invoice and expense data.');
+            }
+
+            $stored->calculateStoredDraft();
+        });
+        $this->refresh();
+    }
+
+    private function calculateStoredDraft(): void
+    {
         // Box 1: VAT due on sales (output tax)
         $salesVat = Invoice::where('company_id', $this->company_id)
             ->whereBetween('invoice_date', [$this->period_from, $this->period_to])
