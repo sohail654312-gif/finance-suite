@@ -5,6 +5,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Document;
 
+use App\Models\Document;
 use App\Models\DocumentVersion;
 use App\Models\Invoice;
 use App\Services\DocumentService;
@@ -95,5 +96,42 @@ class DocumentServiceTest extends TestCase
         // A racing insert reusing version 1 must fail the (document_id, version_number) unique index.
         $this->expectException(QueryException::class);
         DocumentVersion::create(['document_id' => $doc->id, 'version_number' => 1, 'path' => 'dup', 'original_filename' => 'dup']);
+    }
+
+    public function test_failed_version_metadata_removes_only_new_synthetic_file(): void
+    {
+        $invoice = Invoice::factory()->create();
+        $service = app(DocumentService::class);
+        $document = $service->attach($invoice, UploadedFile::fake()->create('original-evidence.pdf', 10));
+        $prior = $document->currentVersion->fresh()->getRawOriginal();
+        $disk = Storage::disk(config('documents.disk'));
+        DocumentVersion::creating(static fn (DocumentVersion $version): ?bool => (int) $version->version_number === 2 ? false : null);
+
+        try {
+            $service->addVersion($document, UploadedFile::fake()->create('replacement-evidence.pdf', 12));
+            $this->fail('Refusal to save the new version must fail the upload.');
+        } catch (RuntimeException $error) {
+            $this->assertSame('Document version could not be recorded.', $error->getMessage());
+        }
+
+        $this->assertSame($prior, $document->fresh()->currentVersion->getRawOriginal());
+        $this->assertSame([$prior['path']], $disk->allFiles('documents'));
+        $this->assertDatabaseCount('document_versions', 1);
+    }
+
+    public function test_refused_document_header_never_stores_an_unassociated_file(): void
+    {
+        $invoice = Invoice::factory()->create();
+        Document::creating(static fn (): bool => false);
+        try {
+            app(DocumentService::class)->attach($invoice, UploadedFile::fake()->create('unassociated-evidence.pdf', 10));
+            $this->fail('A refused document header must not acknowledge an upload.');
+        } catch (RuntimeException $error) {
+            $this->assertSame('Document could not be recorded.', $error->getMessage());
+        }
+
+        $this->assertSame([], Storage::disk(config('documents.disk'))->allFiles('documents'));
+        $this->assertDatabaseCount('documents', 0);
+        $this->assertDatabaseCount('document_versions', 0);
     }
 }

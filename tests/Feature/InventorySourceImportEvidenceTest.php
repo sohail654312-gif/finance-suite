@@ -125,3 +125,44 @@ it('leaves an inactive item or a quantity outside the storage range unchanged', 
         ->and(InventoryCostLayer::count())->toBe(0)
         ->and($this->inventory->fresh()->current_quantity)->toBe($stock);
 })->with([[false, 0, 'active item'], [true, 2_147_483_647, 'outside the supported range']]);
+
+it('keeps every prior balance when creating a stock movement or its cost layer is refused', function (string $stage): void {
+    $source = stockImportTransaction($this);
+    $sourceBefore = $source->fresh()->getRawOriginal();
+    $itemBefore = $this->inventory->fresh()->getRawOriginal();
+    $expected = match ($stage) {
+        'movement' => 'stock movement could not be saved',
+        'purchase layer' => 'purchase cost layer could not be saved',
+    };
+    $type = $stage === 'movement' ? InventoryTransaction::class : InventoryCostLayer::class;
+    Event::listen('eloquent.creating: '.$type, static fn (): bool => false);
+
+    expect(fn () => app(InventoryService::class)->createInventoryTransaction($source, $this->inventory, 2, 7.25, 'purchase'))
+        ->toThrow(DomainException::class, $expected)
+        ->and(InventoryTransaction::count())->toBe(0)
+        ->and(InventoryCostLayer::count())->toBe(0)
+        ->and($source->fresh()->getRawOriginal())->toBe($sourceBefore)
+        ->and($this->inventory->fresh()->getRawOriginal())->toBe($itemBefore)
+        ->and(JournalEntry::count())->toBe(0);
+    Http::assertNothingSent();
+})->with(['movement', 'purchase layer']);
+
+it('restores the actual FIFO layer and inventory quantity if a computed sale cost cannot be saved', function (): void {
+    $this->inventory->update(['valuation_method' => 'fifo']);
+    $service = app(InventoryService::class);
+    $purchase = stockImportTransaction($this);
+    $service->createInventoryTransaction($purchase, $this->inventory, 4, 7.25, 'purchase');
+    $sale = stockImportTransaction($this, '2026-12-11');
+    $saleBefore = $sale->fresh()->getRawOriginal();
+    $layerBefore = InventoryCostLayer::sole()->getRawOriginal();
+    Event::listen('eloquent.updating: '.InventoryTransaction::class, static fn (InventoryTransaction $movement): ?bool => $movement->isDirty('cost_of_goods_sold') ? false : null);
+
+    expect(fn () => $service->createInventoryTransaction($sale, $this->inventory, 2, 9.50, 'sale'))
+        ->toThrow(DomainException::class, 'sale cost could not be saved')
+        ->and($this->inventory->fresh()->current_quantity)->toBe(4)
+        ->and(InventoryCostLayer::sole()->getRawOriginal())->toBe($layerBefore)
+        ->and(InventoryTransaction::sole()->transaction_type)->toBe('purchase')
+        ->and($sale->fresh()->getRawOriginal())->toBe($saleBefore)
+        ->and(JournalEntry::count())->toBe(0);
+    Http::assertNothingSent();
+});

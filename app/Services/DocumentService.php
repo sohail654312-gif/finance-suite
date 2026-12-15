@@ -31,6 +31,10 @@ class DocumentService
                 'retention_until' => $retentionUntil,
             ]);
 
+            if (! $document->exists) {
+                throw new RuntimeException('Document could not be recorded.');
+            }
+
             $this->addVersion($document, $file);
 
             return $document;
@@ -52,7 +56,7 @@ class DocumentService
                 $locked = Document::query()->lockForUpdate()->findOrFail($document->getKey());
                 $next = (int) $locked->versions()->max('version_number') + 1;
 
-                return $locked->versions()->create([
+                $version = $locked->versions()->create([
                     'version_number' => $next,
                     'path' => $path,
                     'original_filename' => $file->getClientOriginalName(),
@@ -60,6 +64,11 @@ class DocumentService
                     'size' => $file->getSize() ?: 0,
                     'uploaded_by' => auth()->id(),
                 ]);
+                if (! $version->exists) {
+                    throw new RuntimeException('Document version could not be recorded.');
+                }
+
+                return $version;
             });
         } catch (Throwable $error) {
             Storage::disk($document->disk)->delete($path);

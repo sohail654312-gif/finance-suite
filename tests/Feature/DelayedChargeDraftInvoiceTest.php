@@ -91,3 +91,36 @@ it('rolls the draft line back when the charge link cannot be persisted', functio
     }
     Http::assertNothingSent();
 });
+
+it('keeps an unreconciled charge and its intended invoice unchanged when the panel cannot verify totals', function (): void {
+    $charge = DelayedCharge::forceCreate([
+        'team_id' => $this->chargeTeam->id, 'customer_id' => $this->independentCustomer->id,
+        'charge_date' => '2026-12-01', 'description' => 'Synthetic unreconciled service',
+        'quantity' => 2, 'unit_price' => '7.33',
+    ]);
+    $this->draftInvoice->update(['total_amount' => '70.00']);
+    $before = $this->draftInvoice->fresh()->getRawOriginal();
+    Livewire::test(ListDelayedCharges::class)->callAction(TestAction::make('add_to_invoice')->table($charge),
+        data: ['invoice_id' => $this->draftInvoice->id])->assertNotified('Charge not added')->assertNotNotified('Charge added to draft invoice');
+    expect($charge->fresh()->isPending())->toBeTrue()
+        ->and($this->draftInvoice->fresh()->getRawOriginal())->toBe($before)
+        ->and($this->draftInvoice->items()->count())->toBe(0)
+        ->and(JournalEntry::count())->toBe(0);
+    Http::assertNothingSent();
+});
+
+it('does not claim a delayed charge was voided when the database does not accept the status update', function (): void {
+    $charge = DelayedCharge::forceCreate([
+        'team_id' => $this->chargeTeam->id, 'customer_id' => $this->independentCustomer->id,
+        'charge_date' => '2026-12-01', 'description' => 'Synthetic pending service',
+        'quantity' => 2, 'unit_price' => '7.33',
+    ]);
+    $before = $charge->fresh()->getRawOriginal();
+    DelayedCharge::updating(static fn (DelayedCharge $stored): ?bool => $stored->isDirty('status') ? false : null);
+    Livewire::test(ListDelayedCharges::class)
+        ->callAction(TestAction::make('void')->table($charge))->assertNotified('Charge not voided');
+    expect($charge->fresh()->getRawOriginal())->toBe($before)
+        ->and($this->draftInvoice->items()->count())->toBe(0)
+        ->and(JournalEntry::count())->toBe(0);
+    Http::assertNothingSent();
+});

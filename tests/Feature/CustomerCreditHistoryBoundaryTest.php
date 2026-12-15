@@ -7,6 +7,7 @@ use App\Models\CreditMemoApplication;
 use App\Models\CreditMemoItem;
 use App\Models\Customer;
 use App\Models\Invoice;
+use App\Models\TaxRate;
 use App\Models\Team;
 use App\Models\User;
 use App\Services\TeamManagementService;
@@ -372,4 +373,23 @@ it('does not create a new allocation against a void unused credit memo', functio
         ->and($memo->fresh()->status)->toBe('void')
         ->and($memo->fresh()->amount_applied)->toBe('0.00')
         ->and(CreditMemoApplication::count())->toBe(1);
+});
+
+it('records a synthetic compound credit calculation using only active ordinary rates from its own workspace', function (): void {
+    $teamId = $this->creditHistoryOwner->current_team_id;
+    $another = app(TeamManagementService::class)->createPersonalTeamForUser(User::factory()->create());
+    TaxRate::factory()->create(['team_id' => $teamId, 'rate' => '10.00', 'is_active' => true, 'is_compound' => false]);
+    TaxRate::factory()->create(['team_id' => $teamId, 'rate' => '80.00', 'is_active' => false, 'is_compound' => false]);
+    TaxRate::factory()->create(['team_id' => $another->getKey(), 'rate' => '90.00', 'is_active' => true, 'is_compound' => false]);
+    $rate = TaxRate::factory()->create(['team_id' => $teamId, 'rate' => '5.00', 'is_active' => true, 'is_compound' => true]);
+    $draft = new CreditMemo([
+        'team_id' => $teamId, 'customer_id' => $this->creditHistoryCustomer->getKey(),
+        'credit_memo_date' => '2026-12-12', 'tax_rate_id' => $rate->getKey(), 'total_amount' => '0.00',
+    ]);
+    expect($draft->saveOrIgnore())->toBeTrue();
+    $draft->items()->create(['description' => 'Synthetic configured rate check', 'quantity' => 1, 'unit_price' => '100.00']);
+    expect($draft->fresh()->subtotal_amount)->toBe('100.00')
+        ->and($draft->fresh()->tax_amount)->toBe('5.50')
+        ->and($draft->fresh()->total_amount)->toBe('105.50')
+        ->and($draft->applicationTotal())->toBe('0.00');
 });

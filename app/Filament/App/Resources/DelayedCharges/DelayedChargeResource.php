@@ -245,7 +245,11 @@ class DelayedChargeResource extends Resource
                     ->requiresConfirmation()
                     ->action(function (DelayedCharge $record): void {
                         abort_unless(self::canChange($record), 403);
-                        $record->void();
+                        try {
+                            $record->void();
+                        } catch (\DomainException $error) {
+                            Notification::make()->title('Charge not voided')->body($error->getMessage())->danger()->send();
+                        }
                     }),
             ])
             ->defaultSort('charge_date', 'desc');
