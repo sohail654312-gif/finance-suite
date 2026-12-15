@@ -203,7 +203,43 @@ final class BookConsolidationAcceptance
             DB::rollBack();
         }
 
-        expect($snapshot())->toBe($sourceBefore);
+        $rejectedScenarios = [
+            'Book preparation requires an unused draft group.' => function () use ($groupId): void {
+                ConsolidationGroup::findOrFail($groupId)->forceFill(['eliminations' => ['synthetic_reconciliation' => true]])->saveOrFail();
+            },
+            'Matching confirmation evidence is required.' => function () use ($confirmation): void {
+                DB::table($confirmation->getTable())->where($confirmation->getKeyName(), $confirmation->getKey())->delete();
+            },
+            'Exactly one unreversed intercompany journal is required in each book.' => function () use ($post, $draft, $a, $internalDate, $link, $owner): void {
+                $post($draft($a, 'A-DUPLICATE-PAIR', $internalDate, 'intercompany_ar', 'revenue', '125.03', $link), $owner);
+            },
+            'The posted intercompany journals do not match the selected transaction.' => static function () use ($aJournals): void {
+                DB::table('accounting_journal_entries')->where('id', $aJournals[2])->update(['entry_date' => '2026-06-25']);
+            },
+            'Intercompany lines must match receivable/revenue and expense/payable.' => static function () use ($aJournals): void {
+                DB::table('accounting_journal_lines')->where('journal_entry_id', $aJournals[2])->where('debit', '>', 0)->update(['debit' => '124.03']);
+                DB::table('accounting_journal_lines')->where('journal_entry_id', $aJournals[2])->where('credit', '>', 0)->update(['credit' => '124.03']);
+            },
+            'The source and consolidated trial balances must both balance.' => static function () use ($aJournals): void {
+                DB::table('accounting_journal_lines')->where('journal_entry_id', $aJournals[1])->where('debit', '>', 0)->update(['debit' => '300.09']);
+            },
+        ];
+        foreach ($rejectedScenarios as $message => $arrange) {
+            DB::beginTransaction();
+            try {
+                $arrange();
+                $beforeRejectedReport = $snapshot();
+                $beforeRejectedGroup = ConsolidationGroup::findOrFail($groupId)->getRawOriginal();
+                $test->postJson($groupPath.'/prepare', $selection)->assertUnprocessable()->assertJsonPath('errors.report.0', $message);
+                expect($snapshot())->toBe($beforeRejectedReport)
+                    ->and(ConsolidationGroup::findOrFail($groupId)->getRawOriginal())->toBe($beforeRejectedGroup);
+            } finally {
+                DB::rollBack();
+            }
+        }
+
+        expect($snapshot())->toBe($sourceBefore)
+            ->and(ConsolidationGroup::findOrFail($groupId)->getRawOriginal())->toBe($draftGroup);
 
         $prepared = $test->postJson($groupPath.'/prepare', $selection)->assertOk()->assertJsonPath('data.status', 'ready')->json('data');
         $report = $prepared['report'];
