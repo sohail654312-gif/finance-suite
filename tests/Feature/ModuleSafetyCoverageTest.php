@@ -4,12 +4,16 @@ declare(strict_types=1);
 
 use App\Models\Module;
 use App\Modules\Contracts\ModuleInterface;
+use App\Modules\Events\ModuleInstalled;
+use App\Modules\Events\ModuleUninstalled;
 use App\Modules\ModuleManager;
 use App\Modules\ModuleServiceProvider;
 use App\Modules\Support\ExternalModuleLoader;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Route;
@@ -421,4 +425,64 @@ it('logs a disabled optional discovery backend without stopping the host', funct
 
     (new ModuleServiceProvider($this->app))->register();
     Log::shouldHaveReceived('warning')->once()->with('Failed to load external modules: Synthetic discovery offline');
+});
+
+it('falls back to configured lifecycle state when the isolated registry storage cannot be opened', function (): void {
+    $name = 'Storage'.str_replace('-', '', (string) Str::uuid());
+    $path = $this->moduleSafetyRoot.'/Modules/'.$name;
+    $class = moduleSafetyFixture($path, 'App\\Modules\\'.$name, $name, ['enabled' => true]);
+    $default = DB::getDefaultConnection();
+    Log::spy();
+    try {
+        DB::setDefaultConnection('not-a-configured-module-test-db');
+        expect((new $class())->isEnabled())->toBeTrue();
+    } finally {
+        DB::setDefaultConnection($default);
+    }
+    Log::shouldHaveReceived('debug')->once()->with('Could not read module state from storage.', [
+        'module' => $name,
+        'exception_type' => InvalidArgumentException::class,
+    ]);
+});
+
+it('preserves the module state when optional assets or lifecycle notifications fail', function (): void {
+    $name = 'Lifecycle'.str_replace('-', '', (string) Str::uuid());
+    $path = $this->moduleSafetyRoot.'/Modules/'.$name;
+    $class = moduleSafetyFixture($path, 'App\\Modules\\'.$name, $name);
+    $module = new $class();
+    $this->moduleSafetyManager->register($module);
+    Artisan::shouldReceive('call')->once()->with('vendor:publish', ['--tag' => strtolower($name).'-assets', '--force' => true])->andReturn(1);
+    Event::listen(ModuleInstalled::class, function (ModuleInstalled $event) use ($name): void {
+        if ($event->name === $name) {
+            throw new RuntimeException('Synthetic installation notification did not finish');
+        }
+    });
+    Event::listen(ModuleUninstalled::class, function (ModuleUninstalled $event) use ($name): void {
+        if ($event->name === $name) {
+            throw new RuntimeException('Synthetic removal notification did not finish');
+        }
+    });
+    Log::spy();
+
+    expect($this->moduleSafetyManager->install($name))->toBeTrue()
+        ->and($module->operations)->toBe(['install', 'enable'])
+        ->and($module->isEnabled())->toBeTrue()
+        ->and($this->moduleSafetyManager->uninstall($name))->toBeTrue()
+        ->and($module->operations)->toBe(['install', 'enable', 'disable', 'uninstall'])
+        ->and($module->isEnabled())->toBeFalse();
+    Log::shouldHaveReceived('warning')->once()->with('Optional module assets were not published.', [
+        'module' => $name, 'exception_type' => RuntimeException::class,
+    ]);
+});
+
+it('does not run migration commands for a human label where a module key is expected', function (): void {
+    $className = 'Label'.str_replace('-', '', (string) Str::uuid());
+    $path = $this->moduleSafetyRoot.'/Modules/'.$className;
+    $class = moduleSafetyFixture($path, 'App\\Modules\\'.$className, $className);
+    File::put($path.'/module.json', json_encode(['name' => 'Synthetic human label'], JSON_THROW_ON_ERROR));
+    Artisan::shouldReceive('call')->never();
+    $module = new $class();
+    expect(fn () => $module->install())->toThrow(InvalidArgumentException::class, 'Invalid module name')
+        ->and(fn () => $module->uninstall())->toThrow(InvalidArgumentException::class, 'Invalid module name')
+        ->and($module->operations)->toBe([]);
 });

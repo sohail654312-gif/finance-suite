@@ -65,7 +65,7 @@ abstract class BaseModule implements ModuleInterface
                 return (bool) $record->enabled;
             }
         } catch (\Throwable $e) {
-            Log::debug("Could not read module state from DB for {$this->getName()}: ".$e->getMessage());
+            Log::debug('Could not read module state from storage.', ['module' => $this->getName(), 'exception_type' => $e::class]);
         }
 
         return $this->config['enabled'] ?? false;
@@ -138,7 +138,7 @@ abstract class BaseModule implements ModuleInterface
         try {
             $this->publishAssets();
         } catch (\Throwable $e) {
-            Log::warning("Asset publishing failed for module {$this->getName()}: ".$e->getMessage());
+            Log::warning('Optional module assets were not published.', ['module' => $this->getName(), 'exception_type' => $e::class]);
         }
 
         $this->onInstall();
@@ -267,10 +267,13 @@ abstract class BaseModule implements ModuleInterface
 
     protected function publishAssets(): void
     {
-        Artisan::call('vendor:publish', [
+        $status = Artisan::call('vendor:publish', [
             '--tag' => strtolower($this->name).'-assets',
             '--force' => true,
         ]);
+        if ($status !== 0) {
+            throw new RuntimeException('Optional module assets could not be published.');
+        }
     }
 
     protected function removeAssets(): void
