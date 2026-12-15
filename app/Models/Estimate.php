@@ -230,8 +230,12 @@ class Estimate extends Model implements Documentable
                 'payment_status' => 'pending',
                 'notes' => "Converted from Estimate {$estimate->estimate_number}",
             ]);
+            if (! $invoice->exists) {
+                throw new \DomainException('The estimate invoice draft could not be saved.');
+            }
+
             foreach ($items as $item) {
-                $invoice->items()->create([
+                $line = $invoice->items()->create([
                     'description' => $item->description,
                     'quantity' => $item->quantity,
                     'unit_price' => $item->unit_price,
@@ -239,6 +243,9 @@ class Estimate extends Model implements Documentable
                     'tax_amount' => $item->tax_amount,
                     'tax_rate_id' => $estimate->tax_rate_id ?? $item->tax_rate_id,
                 ]);
+                if (! $line->exists) {
+                    throw new \DomainException('An estimate invoice line could not be saved.');
+                }
             }
             $invoice->refresh();
             $gross = bcadd((string) $invoice->total_amount, (string) $invoice->items()->sum('tax_amount'), 2);
@@ -246,7 +253,9 @@ class Estimate extends Model implements Documentable
                 || bccomp($gross, (string) $estimate->total_amount, 2) !== 0) {
                 throw new \DomainException('Invoice totals must match the accepted estimate.');
             }
-            $estimate->update(['invoice_id' => $invoice->getKey()]);
+            if (! $estimate->update(['invoice_id' => $invoice->getKey()])) {
+                throw new \DomainException('The estimate invoice link could not be saved.');
+            }
             $this->refresh();
 
             return $invoice;

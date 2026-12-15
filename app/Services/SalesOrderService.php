@@ -35,8 +35,12 @@ class SalesOrderService
                 'total_amount' => $estimate->total_amount,
             ]);
 
+            if (! $order->exists) {
+                throw new \DomainException('The sales order could not be saved.');
+            }
+
             foreach ($estimate->items as $item) {
-                $order->items()->create([
+                $line = $order->items()->create([
                     'description' => $item->description,
                     'quantity' => $item->quantity,
                     'unit_price' => $item->unit_price,
@@ -44,6 +48,9 @@ class SalesOrderService
                     'tax_amount' => $item->tax_amount,
                     'tax_rate_id' => $item->tax_rate_id,
                 ]);
+                if (! $line->exists) {
+                    throw new \DomainException('A sales order line could not be saved.');
+                }
             }
 
             return $order;
@@ -77,8 +84,12 @@ class SalesOrderService
                 'payment_status' => 'pending',
             ]);
 
+            if (! $invoice->exists) {
+                throw new \DomainException('The sales order invoice draft could not be saved.');
+            }
+
             foreach ($order->items as $item) {
-                $invoice->items()->create([
+                $line = $invoice->items()->create([
                     // account_id rides along from the estimate; estimates carry none,
                     // so it is null and must be assigned before GL posting (see the
                     // pre-existing estimate->invoice path — same limitation).
@@ -90,6 +101,9 @@ class SalesOrderService
                     'tax_amount' => $item->tax_amount,
                     'tax_rate_id' => $item->tax_rate_id,
                 ]);
+                if (! $line->exists) {
+                    throw new \DomainException('A sales order invoice line could not be saved.');
+                }
             }
 
             if (! $order->update(['status' => 'invoiced'])) {
