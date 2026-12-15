@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+use App\Filament\App\Resources\Bills\Pages\EditBill;
+use App\Filament\App\Resources\Bills\RelationManagers\PaymentsRelationManager;
 use App\Models\Account;
 use App\Models\Bill;
 use App\Models\BillPayment;
@@ -14,10 +16,13 @@ use App\Services\BillPostingService;
 use App\Services\SupplierPaymentCorrectionPreview;
 use App\Services\TeamManagementService;
 use App\Services\TenantProvisioningService;
+use Filament\Actions\Testing\TestAction;
+use Filament\Facades\Filament;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Validation\ValidationException;
+use Livewire\Livewire;
 use Symfony\Component\HttpKernel\Exception\HttpException;
 
 beforeEach(function (): void {
@@ -183,4 +188,51 @@ it('uses persisted accounting membership and hides foreign payment existence', f
     app(TeamManagementService::class)->createPersonalTeamForUser($outsider);
     $this->actingAs($outsider->fresh());
     expect(fn () => $service->inspect($payment->getKey(), '2026-06-03'))->toThrow(ModelNotFoundException::class);
+});
+
+it('shows a date-specific read-only preview through the native bill payment history', function (): void {
+    $payment = correctionPreviewPayment($this->previewBill, '30.01');
+    $draft = correctionPreviewPayment($this->previewBill, '1.01', post: false);
+    Filament::setCurrentPanel(Filament::getPanel('app'));
+    Filament::setTenant(null);
+    $record = $this->previewBill->fresh();
+    $before = correctionPreviewState();
+    $action = TestAction::make('previewCorrection')->table($payment);
+
+    $page = Livewire::test(PaymentsRelationManager::class, ['ownerRecord' => $record, 'pageClass' => EditBill::class])
+        ->assertActionHidden(TestAction::make('previewCorrection')->table($draft))
+        ->assertActionVisible($action)
+        ->mountAction($action)
+        ->assertActionMounted($action)
+        ->assertMountedActionModalSee('Preview only — not posted or approved.')
+        ->assertMountedActionModalSee('Choose a proposed date to inspect the existing payment.');
+
+    $page->fillForm(['effective_date' => '2026-06-03'])
+        ->assertMountedActionModalSee('Current bill outstanding')
+        ->assertMountedActionModalSee('29.00')
+        ->assertMountedActionModalSee('Not recorded')
+        ->assertMountedActionModalSee('Open period unverified')
+        ->assertMountedActionModalSee('Unposted cash allocations');
+    $page->fillForm(['effective_date' => '2026-05-31'])
+        ->assertMountedActionModalSee('Period closed by native cutoff')
+        ->assertMountedActionModalDontSee('Open period unverified');
+
+    expect(correctionPreviewState())->toBe($before);
+});
+
+it('shows the unmodified outstanding of a single posted partial payment without inventing currency', function (): void {
+    $payment = correctionPreviewPayment($this->previewBill, '30.01');
+    Filament::setCurrentPanel(Filament::getPanel('app'));
+    Filament::setTenant(null);
+    $record = $this->previewBill->fresh();
+    $action = TestAction::make('previewCorrection')->table($payment);
+    $before = correctionPreviewState();
+
+    $page = Livewire::test(PaymentsRelationManager::class, ['ownerRecord' => $record, 'pageClass' => EditBill::class])
+        ->mountAction($action)->fillForm(['effective_date' => '2026-06-03']);
+    $page->assertMountedActionModalSee('30.01')
+        ->assertMountedActionModalSee('Transaction currency unrecorded')
+        ->assertMountedActionModalSee('No proposed posting or new balance is calculated here');
+    $page->fillForm(['effective_date' => null])->assertMountedActionModalSee('This date is not saved.');
+    expect(correctionPreviewState())->toBe($before);
 });
