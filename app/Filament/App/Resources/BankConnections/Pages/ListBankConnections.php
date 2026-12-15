@@ -11,9 +11,13 @@ use Filament\Actions;
 use Filament\Actions\Action;
 use Filament\Notifications\Notification;
 use Filament\Resources\Pages\ListRecords;
+use Illuminate\Support\Facades\Route;
+use RuntimeException;
 
 class ListBankConnections extends ListRecords
 {
+    private const PLAID_CONTINUATION = 'finance.plaid.link';
+
     #[\Override]
     protected static string $resource = BankConnectionResource::class;
 
@@ -28,18 +32,19 @@ class ListBankConnections extends ListRecords
                 ->label('Connect via Plaid')
                 ->icon('heroicon-o-link')
                 ->color('primary')
-                ->visible(fn (): bool => BankConnectionResource::canCreate() && ! config('finance-suite.demo'))
+                ->visible(fn (): bool => $this->canStartPlaidLink())
                 ->action(function () {
-                    abort_unless(BankConnectionResource::canCreate() && ! config('finance-suite.demo'), 403);
+                    abort_unless($this->canStartPlaidLink(), 403);
+                    session()->forget('plaid_link_token');
 
                     try {
-                        $plaidService = app(PlaidService::class);
-                        $userId = auth()->id();
+                        $response = app(PlaidService::class)->createLinkToken((int) auth()->id());
+                        $linkToken = $response['link_token'] ?? null;
+                        if (! is_string($linkToken) || trim($linkToken) === '' || strlen($linkToken) > 4096) {
+                            throw new RuntimeException('The bank provider did not supply a valid temporary link.');
+                        }
 
-                        $linkToken = $plaidService->createLinkToken($userId);
-
-                        // Store link token in session for the frontend to use
-                        session(['plaid_link_token' => $linkToken['link_token']]);
+                        session(['plaid_link_token' => $linkToken]);
 
                         Notification::make()
                             ->title('Ready to Connect')
@@ -47,9 +52,7 @@ class ListBankConnections extends ListRecords
                             ->info()
                             ->send();
 
-                        // Return redirect to a page that will initialize Plaid Link
-                        // This would typically be a custom Livewire component
-                        return redirect()->to('/app/plaid-connect');
+                        return redirect()->route(self::PLAID_CONTINUATION);
 
                     } catch (Exception $e) {
                         Notification::make()
@@ -63,5 +66,14 @@ class ListBankConnections extends ListRecords
                 ->modalDescription('You will be redirected to securely connect your bank account through Plaid.')
                 ->requiresConfirmation(),
         ];
+    }
+
+    private function canStartPlaidLink(): bool
+    {
+        // Optional host integration: don't request a token when this installation
+        // has no registered, operator-configured continuation for bank consent.
+        return Route::has(self::PLAID_CONTINUATION)
+            && ! config('finance-suite.demo')
+            && BankConnectionResource::canCreate();
     }
 }

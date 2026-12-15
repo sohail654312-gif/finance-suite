@@ -13,6 +13,7 @@ use App\Services\TeamManagementService;
 use Filament\Actions\Testing\TestAction;
 use Filament\Facades\Filament;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Route;
 use Livewire\Livewire;
 
 beforeEach(function (): void {
@@ -92,5 +93,39 @@ it('keeps the saved cursor and hides synchronization when a bank requires fresh 
         ->assertActionHidden(TestAction::make('sync_transactions')->table($this->connection));
     expect($this->connection->status)->toBe('requires_reauth')
         ->and($this->connection->plaid_cursor)->toBe('starting-cursor')->and(Transaction::count())->toBe(0);
+    Http::assertNothingSent();
+});
+
+it('does not invite an accountant into an unavailable Plaid continuation', function (): void {
+    $this->actingAs($this->panelOwner->fresh());
+    $this->mock(PlaidService::class)->shouldNotReceive('createLinkToken');
+    Livewire::test(ListBankConnections::class)
+        ->assertActionVisible('create')
+        ->assertActionHidden('connect_plaid');
+    expect(session()->has('plaid_link_token'))->toBeFalse();
+    Http::assertNothingSent();
+});
+
+it('accepts a synthetic temporary link only for a registered local continuation', function (): void {
+    $this->actingAs($this->panelOwner->fresh());
+    Route::get('/synthetic-plaid-consent', static fn (): string => 'No provider work')->name('finance.plaid.link');
+    Route::getRoutes()->refreshNameLookups();
+    $this->mock(PlaidService::class)->shouldReceive('createLinkToken')->once()->with($this->panelOwner->id)
+        ->andReturn(['link_token' => 'synthetic-plaid-link']);
+    Livewire::test(ListBankConnections::class)->assertActionVisible('connect_plaid')
+        ->callAction('connect_plaid')->assertNotified('Ready to Connect')->assertRedirect(route('finance.plaid.link'));
+    expect(session('plaid_link_token'))->toBe('synthetic-plaid-link')->and(BankConnection::count())->toBe(1);
+    Http::assertNothingSent();
+});
+
+it('clears temporary link state and reports failure when the synthetic provider reply is incomplete', function (): void {
+    $this->actingAs($this->panelOwner->fresh());
+    Route::get('/synthetic-plaid-consent', static fn (): string => 'No provider work')->name('finance.plaid.link');
+    Route::getRoutes()->refreshNameLookups();
+    session(['plaid_link_token' => 'stale-synthetic-link']);
+    $this->mock(PlaidService::class)->shouldReceive('createLinkToken')->once()->andReturn([]);
+    Livewire::test(ListBankConnections::class)
+        ->callAction('connect_plaid')->assertNotified('Connection Failed');
+    expect(session()->has('plaid_link_token'))->toBeFalse()->and(BankConnection::count())->toBe(1);
     Http::assertNothingSent();
 });
