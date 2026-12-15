@@ -15,6 +15,7 @@ use App\Models\SageConnection;
 use App\Models\Vendor;
 use App\Services\Concerns\RequestsProviderTokens;
 use App\Services\Concerns\ResolvesSyncedContacts;
+use DomainException;
 use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
@@ -404,30 +405,39 @@ class SageService
     {
         $rows = $this->client($connection)->get('/purchase_invoices')->throw()->json()['$items'] ?? [];
 
-        foreach ($rows as $row) {
-            $externalId = $row['id'] ?? null;
-            if ($externalId === null) {
-                continue;
+        return DB::transaction(function () use ($connection, $rows): int {
+            $reconciled = [];
+            foreach ($rows as $row) {
+                $externalId = $row['id'] ?? null;
+                if ($externalId === null) {
+                    continue;
+                }
+
+                $saved = Bill::updateOrCreate(
+                    ['sage_id' => (string) $externalId, 'team_id' => $connection->team_id],
+                    [
+                        'bill_number' => $row['reference'] ?? $row['displayed_as'] ?? 'SAGE-'.$externalId,
+                        'vendor_id' => $this->resolveVendorId($row['contact_id'] ?? null, $row['contact_name'] ?? null, $connection->team_id),
+                        'total_amount' => $row['total_amount'] ?? 0,
+                        'subtotal_amount' => $row['net_amount'] ?? $row['total_amount'] ?? 0,
+                        'tax_amount' => $row['tax_amount'] ?? 0,
+                        'bill_date' => $row['date'] ?? now()->toDateString(),
+                        'due_date' => $row['due_date'] ?? ($row['date'] ?? now()->toDateString()),
+                        'team_id' => $connection->team_id,
+                    ],
+                );
+                if (! $saved->exists || $saved->isDirty()) {
+                    throw new DomainException('The Sage bill could not be saved.');
+                }
+                $reconciled[(string) $externalId] = true;
             }
 
-            Bill::updateOrCreate(
-                ['sage_id' => (string) $externalId, 'team_id' => $connection->team_id],
-                [
-                    'bill_number' => $row['reference'] ?? $row['displayed_as'] ?? 'SAGE-'.$externalId,
-                    'vendor_id' => $this->resolveVendorId($row['contact_id'] ?? null, $row['contact_name'] ?? null, $connection->team_id),
-                    'total_amount' => $row['total_amount'] ?? 0,
-                    'subtotal_amount' => $row['net_amount'] ?? $row['total_amount'] ?? 0,
-                    'tax_amount' => $row['tax_amount'] ?? 0,
-                    'bill_date' => $row['date'] ?? now()->toDateString(),
-                    'due_date' => $row['due_date'] ?? ($row['date'] ?? now()->toDateString()),
-                    'team_id' => $connection->team_id,
-                ],
-            );
-        }
+            if (! $connection->update(['last_synced_at' => now()])) {
+                throw new DomainException('The Sage sync checkpoint could not be saved.');
+            }
 
-        $connection->update(['last_synced_at' => now()]);
-
-        return count($rows);
+            return count($reconciled);
+        });
     }
 
     public function pushPayment(Payment $payment, SageConnection $connection): Payment
@@ -451,35 +461,44 @@ class SageService
     {
         $rows = $this->client($connection)->get('/contact_payments')->throw()->json()['$items'] ?? [];
 
-        foreach ($rows as $row) {
-            $externalId = $row['id'] ?? null;
-            if ($externalId === null) {
-                continue;
+        return DB::transaction(function () use ($connection, $rows): int {
+            $reconciled = [];
+            foreach ($rows as $row) {
+                $externalId = $row['id'] ?? null;
+                if ($externalId === null) {
+                    continue;
+                }
+
+                $invoiceReference = $row['invoice_id'] ?? null;
+                if ((! is_string($invoiceReference) && ! is_int($invoiceReference)) || trim((string) $invoiceReference) === '') {
+                    continue;
+                }
+                $invoiceId = Invoice::where('sage_id', (string) $invoiceReference)->where('team_id', $connection->team_id)->value('id');
+                if ($invoiceId === null) {
+                    continue;
+                }
+
+                $saved = Payment::updateOrCreate(
+                    ['sage_id' => (string) $externalId, 'team_id' => $connection->team_id],
+                    [
+                        'invoice_id' => (int) $invoiceId,
+                        'payment_amount' => $row['total_amount'] ?? 0,
+                        'payment_date' => $row['date'] ?? now()->toDateString(),
+                        'team_id' => $connection->team_id,
+                    ],
+                );
+                if (! $saved->exists || $saved->isDirty()) {
+                    throw new DomainException('The Sage payment could not be saved.');
+                }
+                $reconciled[(string) $externalId] = true;
             }
 
-            $invoiceReference = $row['invoice_id'] ?? null;
-            if ((! is_string($invoiceReference) && ! is_int($invoiceReference)) || trim((string) $invoiceReference) === '') {
-                continue;
-            }
-            $invoiceId = Invoice::where('sage_id', (string) $invoiceReference)->where('team_id', $connection->team_id)->value('id');
-            if ($invoiceId === null) {
-                continue;
+            if (! $connection->update(['last_synced_at' => now()])) {
+                throw new DomainException('The Sage sync checkpoint could not be saved.');
             }
 
-            Payment::updateOrCreate(
-                ['sage_id' => (string) $externalId, 'team_id' => $connection->team_id],
-                [
-                    'invoice_id' => (int) $invoiceId,
-                    'payment_amount' => $row['total_amount'] ?? 0,
-                    'payment_date' => $row['date'] ?? now()->toDateString(),
-                    'team_id' => $connection->team_id,
-                ],
-            );
-        }
-
-        $connection->update(['last_synced_at' => now()]);
-
-        return count($rows);
+            return count($reconciled);
+        });
     }
 
     private function ledgerAccountType(string $accountType): string

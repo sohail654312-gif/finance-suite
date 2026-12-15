@@ -365,3 +365,47 @@ it('imports each bank transaction direction with stable identity and no posting 
         ->and($transactions->pluck('status')->unique()->all())->toBe(['pending'])
         ->and($transactions->where('reconciled', true))->toHaveCount(0);
 })->with(['sage', 'xero', 'qbo']);
+
+it('reports only distinct persisted Sage bill and payment references from a synthetic page', function (string $kind): void {
+    [$service, $connection, $teamId] = syncCoverageFixture('sage');
+    $invoice = Invoice::factory()->create(['team_id' => $teamId, 'sage_id' => 'synthetic-invoice']);
+    $vendor = Vendor::factory()->create(['team_id' => $teamId, 'sage_id' => 'synthetic-vendor']);
+    $row = ['id' => 'synthetic-record', 'invoice_id' => 'synthetic-invoice', 'contact_id' => 'synthetic-vendor',
+        'reference' => 'SAGE-DRAFT-SYNTHETIC', 'date' => '2026-12-14', 'total_amount' => '41.75'];
+    Http::fake(['https://provider.test/sage/*' => Http::response(['$items' => [
+        ['date' => '2026-12-14', 'total_amount' => '999.99'], $row, $row,
+    ]])]);
+    expect($service->{'pull'.$kind}($connection))->toBe(1)
+        ->and($connection->fresh()->last_synced_at)->not->toBeNull();
+    $model = $kind === 'Bills' ? Bill::class : Payment::class;
+    $local = $model::where('team_id', $teamId)->where('sage_id', 'synthetic-record')->sole();
+
+    if ($kind === 'Bills') {
+        expect($local->vendor_id)->toBe($vendor->getKey())
+            ->and((string) $local->total_amount)->toBe('41.75');
+    } else {
+        expect($local->invoice_id)->toBe($invoice->getKey())
+            ->and((string) $local->payment_amount)->toBe('41.75');
+    }
+    Http::assertSentCount(1);
+})->with(['Bills', 'Payments']);
+
+it('rolls back a Sage batch and keeps the prior checkpoint if a later document is not saved', function (string $kind): void {
+    [$service, $connection, $teamId] = syncCoverageFixture('sage');
+    Invoice::factory()->create(['team_id' => $teamId, 'sage_id' => 'synthetic-invoice']);
+    $connection->update(['last_synced_at' => '2026-12-11 11:22:33']);
+    $before = $connection->fresh()->getRawOriginal('last_synced_at');
+    $model = $kind === 'Bills' ? Bill::class : Payment::class;
+    $model::saving(static fn ($candidate): ?bool => $candidate->sage_id === 'refused-synthetic-row' ? false : null);
+    $row = ['invoice_id' => 'synthetic-invoice', 'contact_name' => 'Synthetic Vendor for Rollback',
+        'date' => '2026-12-14', 'total_amount' => '81.12'];
+    Http::fake(['https://provider.test/sage/*' => Http::response(['$items' => [
+        ['id' => 'first-synthetic-row', 'reference' => 'FIRST-SYNTHETIC'] + $row,
+        ['id' => 'refused-synthetic-row', 'reference' => 'REFUSED-SYNTHETIC'] + $row,
+    ]])]);
+
+    expect(fn () => $service->{'pull'.$kind}($connection))->toThrow(DomainException::class, 'could not be saved')
+        ->and($connection->fresh()->getRawOriginal('last_synced_at'))->toBe($before)
+        ->and($model::where('team_id', $teamId)->count())->toBe(0)
+        ->and(Vendor::where('team_id', $teamId)->count())->toBe(0);
+})->with(['Bills', 'Payments']);
