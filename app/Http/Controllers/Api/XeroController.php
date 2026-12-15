@@ -7,10 +7,10 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\XeroConnection;
 use App\Services\XeroService;
+use App\Support\PersistedTeamAccess;
+use App\Support\ProviderOAuthGrant;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Cache;
-use Illuminate\Support\Str;
 
 class XeroController extends Controller
 {
@@ -18,8 +18,7 @@ class XeroController extends Controller
 
     public function connect(Request $request): JsonResponse
     {
-        $state = Str::random(40);
-        Cache::put($this->stateCacheKey($request), $state, now()->addMinutes(10));
+        $state = ProviderOAuthGrant::issue($request, 'xero');
 
         return response()->json([
             'authorization_url' => $this->xero->getAuthorizationUrl($state),
@@ -28,25 +27,17 @@ class XeroController extends Controller
 
     public function callback(Request $request): JsonResponse
     {
-        $validated = $request->validate(['code' => ['required', 'string']]);
+        $validated = $request->validate(['code' => ['required', 'string'], 'state' => ['required', 'string']]);
 
-        // Verify OAuth state (CSRF / auth-code injection). Stashed in the cache
-        // under the authenticated user by connect() — api routes have no session.
-        $expected = Cache::pull($this->stateCacheKey($request));
-        abort_if($expected === null || ! hash_equals($expected, (string) $request->input('state')), 403, 'Invalid OAuth state');
-
-        $connection = $this->xero->handleCallback((int) $request->user()->id, $validated['code']);
-
-        // Connections are team-shared: stamp the acting team (no creating hook does it).
-        $connection->team_id = $request->user()->current_team_id;
-        $connection->save();
+        $teamId = ProviderOAuthGrant::consume($request, 'xero', $validated['state']);
+        $connection = $this->xero->handleCallback((int) $request->user()->id, $validated['code'], $teamId);
 
         return response()->json(['success' => true, 'tenant_id' => $connection->tenant_id]);
     }
 
     public function sync(Request $request, XeroConnection $connection): JsonResponse
     {
-        abort_unless($connection->team_id === ($request->user()->current_team_id ?? -1), 403);
+        abort_unless($connection->team_id === PersistedTeamAccess::requireWritableTeamId(), 403);
 
         $counts = $this->xero->sync($connection);
 
@@ -67,22 +58,17 @@ class XeroController extends Controller
     public function listConnections(Request $request): JsonResponse
     {
         return response()->json([
-            'connections' => XeroConnection::where('team_id', (int) ($request->user()->current_team_id ?? -1))
+            'connections' => XeroConnection::where('team_id', PersistedTeamAccess::selectedTeamId() ?? -1)
                 ->get(['id', 'tenant_id', 'status', 'last_synced_at']),
         ]);
     }
 
     public function removeConnection(Request $request, XeroConnection $connection): JsonResponse
     {
-        abort_unless($connection->team_id === ($request->user()->current_team_id ?? -1), 403);
+        abort_unless($connection->team_id === PersistedTeamAccess::requireWritableTeamId(), 403);
 
         $connection->delete();
 
         return response()->json(['success' => true]);
-    }
-
-    private function stateCacheKey(Request $request): string
-    {
-        return 'xero_oauth_state:'.$request->user()->id;
     }
 }

@@ -312,3 +312,37 @@ it('keeps optional purchase-order transactions and unlinks them safely when the 
     expect($transaction->fresh()->purchase_order_id)->toBeNull()
         ->and($transaction->fresh()->amount)->toBe('50.00');
 });
+
+it('lists only available open credit for the customer and the source invoice', function (): void {
+    $teamId = $this->subledgerTeam->id;
+    $customer = Customer::factory()->create(['team_id' => $teamId]);
+    $other = Customer::factory()->create(['team_id' => $teamId]);
+    $invoice = Invoice::factory()->create(['customer_id' => $customer->id, 'team_id' => $teamId, 'total_amount' => 100]);
+    $available = CreditMemo::create(['team_id' => $teamId, 'customer_id' => $customer->id, 'invoice_id' => $invoice->id,
+        'credit_memo_date' => '2026-10-07', 'total_amount' => 100, 'status' => 'open']);
+    $used = CreditMemo::create(['team_id' => $teamId, 'customer_id' => $customer->id, 'invoice_id' => $invoice->id,
+        'credit_memo_date' => '2026-10-07', 'total_amount' => 30, 'status' => 'open']);
+    $used->applyToInvoice($invoice->id, '30.00', '2026-10-07');
+    CreditMemo::create(['team_id' => $teamId, 'customer_id' => $other->id,
+        'credit_memo_date' => '2026-10-07', 'total_amount' => 100, 'status' => 'open']);
+
+    expect(CreditMemo::query()->open()->byCustomer($customer->id)->byInvoice($invoice->id)->sole()->getKey())->toBe($available->getKey())
+        ->and($used->fresh()->amount_remaining)->toBe('0.00')
+        ->and($available->fresh()->amount_remaining)->toBe('100.00');
+});
+
+it('retains a delayed charge link to the original invoice after rejecting a duplicate conversion', function (): void {
+    $teamId = $this->subledgerTeam->id;
+    $customer = Customer::factory()->create(['team_id' => $teamId]);
+    $account = Account::factory()->create(['team_id' => $teamId]);
+    $invoice = Invoice::factory()->create(['customer_id' => $customer->id, 'team_id' => $teamId]);
+    $second = Invoice::factory()->create(['customer_id' => $customer->id, 'team_id' => $teamId]);
+    $charge = DelayedCharge::create(['customer_id' => $customer->id, 'charge_date' => '2026-10-07', 'description' => 'Synthetic future support',
+        'account_id' => $account->id, 'quantity' => 3, 'unit_price' => '24.20']);
+    expect($charge->isPending())->toBeTrue()->and($charge->account->id)->toBe($account->id);
+    $charge->addToInvoice($invoice->id);
+    expect(fn () => $charge->addToInvoice($second->id))->toThrow(Exception::class, 'already been invoiced');
+    $charge->refresh();
+    expect($charge->isInvoiced())->toBeTrue()->and($charge->isPending())->toBeFalse()
+        ->and($charge->invoice->id)->toBe($invoice->id)->and($charge->amount)->toBe('72.60');
+});

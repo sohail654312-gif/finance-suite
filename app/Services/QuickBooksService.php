@@ -54,8 +54,11 @@ class QuickBooksService
     /**
      * Exchange an authorization code for tokens and persist the connection.
      */
-    public function handleCallback(int $userId, string $code, string $realmId): QboConnection
+    public function handleCallback(int $userId, string $code, string $realmId, int $teamId): QboConnection
     {
+        $existing = QboConnection::query()->where('user_id', $userId)->where('realm_id', $realmId)->first();
+        abort_if($existing !== null && (int) $existing->team_id !== $teamId, 409, 'This connection belongs to another workspace.');
+
         $tokens = $this->requestTokens([
             'grant_type' => 'authorization_code',
             'code' => $code,
@@ -63,7 +66,7 @@ class QuickBooksService
         ]);
 
         return QboConnection::updateOrCreate(
-            ['user_id' => $userId, 'realm_id' => $realmId],
+            ['user_id' => $userId, 'realm_id' => $realmId, 'team_id' => $teamId],
             [
                 'access_token' => $tokens['access_token'],
                 'refresh_token' => $tokens['refresh_token'],

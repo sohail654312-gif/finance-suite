@@ -76,7 +76,7 @@ class SageSyncTest extends TestCase
             'api.accounting.sage.com/v3.1/businesses' => Http::response(['$items' => [['id' => 'biz-xyz']]], 200),
         ]);
 
-        Cache::put('sage_oauth_state:'.$this->user->id, 'test-state', now()->addMinutes(10));
+        Cache::put('sage_oauth_state:'.$this->user->id, ['state' => 'test-state', 'team_id' => (int) $this->user->current_team_id], now()->addMinutes(10));
 
         $response = $this->actingAs($this->user)->getJson('/api/sage/callback?code=authcode&state=test-state');
 
@@ -86,7 +86,7 @@ class SageSyncTest extends TestCase
 
     public function test_callback_rejects_invalid_oauth_state(): void
     {
-        Cache::put('sage_oauth_state:'.$this->user->id, 'the-real-state', now()->addMinutes(10));
+        Cache::put('sage_oauth_state:'.$this->user->id, ['state' => 'the-real-state', 'team_id' => (int) $this->user->current_team_id], now()->addMinutes(10));
 
         $response = $this->actingAs($this->user)->getJson('/api/sage/callback?code=authcode&state=forged-state');
 

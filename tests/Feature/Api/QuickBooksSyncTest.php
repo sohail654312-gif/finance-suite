@@ -63,7 +63,7 @@ class QuickBooksSyncTest extends TestCase
             ], 200),
         ]);
 
-        Cache::put('qbo_oauth_state:'.$this->user->id, 'xyz', now()->addMinutes(10));
+        Cache::put('qbo_oauth_state:'.$this->user->id, ['state' => 'xyz', 'team_id' => (int) $this->user->current_team_id], now()->addMinutes(10));
 
         $response = $this->actingAs($this->user)
             ->getJson('/api/qbo/callback?code=auth_code_123&realmId=4620816365&state=xyz');
@@ -83,7 +83,7 @@ class QuickBooksSyncTest extends TestCase
 
     public function test_callback_rejects_invalid_oauth_state(): void
     {
-        Cache::put('qbo_oauth_state:'.$this->user->id, 'the-real-state', now()->addMinutes(10));
+        Cache::put('qbo_oauth_state:'.$this->user->id, ['state' => 'the-real-state', 'team_id' => (int) $this->user->current_team_id], now()->addMinutes(10));
 
         $response = $this->actingAs($this->user)
             ->getJson('/api/qbo/callback?code=auth_code_123&realmId=4620816365&state=forged-state');

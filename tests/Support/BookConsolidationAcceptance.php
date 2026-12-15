@@ -173,6 +173,38 @@ final class BookConsolidationAcceptance
             ->assertUnprocessable();
         expect(ConsolidationGroup::findOrFail($groupId)->getRawOriginal())->toBe($draftGroup)->and($snapshot())->toBe($sourceBefore);
 
+        // An unknown evidence reference must not freeze a draft as ready.
+        $test->postJson($groupPath.'/prepare', array_replace($selection, ['reconciliation_id' => 2000000000]))
+            ->assertUnprocessable()->assertJsonPath('errors.report.0', 'Intercompany evidence is unavailable for this selection.');
+
+        // Exercise normal, synthetic bookkeeping inputs in independent savepoints,
+        // then restore the original fixture for the successful acceptance path.
+        DB::beginTransaction();
+        try {
+            $post($draft($a, 'A-OTHER-AR', $end, 'intercompany_ar', 'revenue', '10.00'), $owner);
+            $beforeRejectedReport = $snapshot();
+            $test->postJson($groupPath.'/prepare', $selection)->assertUnprocessable()
+                ->assertJsonPath('errors.report.0', 'This report requires an open intercompany balance on dedicated accounts.');
+            expect($snapshot())->toBe($beforeRejectedReport)
+                ->and(ConsolidationGroup::findOrFail($groupId)->getRawOriginal())->toBe($draftGroup);
+        } finally {
+            DB::rollBack();
+        }
+
+        DB::beginTransaction();
+        try {
+            Account::findOrFail($b[2]['cash'])->update(['name' => 'Different synthetic cash mapping']);
+            $beforeRejectedReport = $snapshot();
+            $test->postJson($groupPath.'/prepare', $selection)->assertUnprocessable()
+                ->assertJsonPath('errors.report.0', 'The same account code has incompatible book mappings.');
+            expect($snapshot())->toBe($beforeRejectedReport)
+                ->and(ConsolidationGroup::findOrFail($groupId)->getRawOriginal())->toBe($draftGroup);
+        } finally {
+            DB::rollBack();
+        }
+
+        expect($snapshot())->toBe($sourceBefore);
+
         $prepared = $test->postJson($groupPath.'/prepare', $selection)->assertOk()->assertJsonPath('data.status', 'ready')->json('data');
         $report = $prepared['report'];
         $trial = collect($report['trial_balance']['accounts'])->keyBy('code');

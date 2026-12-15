@@ -25,19 +25,27 @@ class PaymentReminderNotification extends Notification implements ShouldQueue
 
     public function toSms($notifiable): string
     {
-        return 'Invoice #'.$this->invoice->id.' for $'
-            .number_format($this->invoice->getTotalWithTax(), 2).' is due '
-            .$this->invoice->invoice_date->format('Y-m-d').'.';
+        $dueDate = $this->invoice->due_date?->format('Y-m-d');
+        $message = 'Payment reminder for invoice #'.$this->invoice->id.'.';
+
+        return $dueDate === null ? $message : $message.' Due date: '.$dueDate.'.';
     }
 
     public function toMail($notifiable): MailMessage
     {
-        return (new MailMessage())
+        $message = (new MailMessage())
             ->subject('Payment Reminder - Invoice #'.$this->invoice->id)
             ->greeting('Hello '.$this->invoice->customer->customer_name)
-            ->line('This is a reminder that payment for Invoice #'.$this->invoice->id.' is overdue.')
-            ->line('Amount due: $'.number_format($this->invoice->getTotalWithTax(), 2))
-            ->line('Due date: '.$this->invoice->invoice_date->format('Y-m-d'))
+            ->line('This is a payment reminder for Invoice #'.$this->invoice->id.'.');
+
+        if ($this->invoice->due_date !== null) {
+            $message->line('Due date: '.$this->invoice->due_date->format('Y-m-d'));
+        }
+
+        // The invoice total alone is not sufficient evidence of a current
+        // balance or transaction currency. Present neither as a payment demand.
+        return $message
+            ->line('Please review the invoice for the current balance.')
             ->action('View Invoice', url('/invoices/'.$this->invoice->id))
             ->line('Thank you for your business!');
     }

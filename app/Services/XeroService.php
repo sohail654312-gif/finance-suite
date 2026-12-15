@@ -51,7 +51,7 @@ class XeroService
     /**
      * Exchange the code for tokens, resolve the Xero tenant, persist the connection.
      */
-    public function handleCallback(int $userId, string $code): XeroConnection
+    public function handleCallback(int $userId, string $code, int $teamId): XeroConnection
     {
         $tokens = $this->requestProviderTokens($this->cfg, [
             'grant_type' => 'authorization_code',
@@ -65,8 +65,15 @@ class XeroService
             ->throw()
             ->json()[0]['tenantId'] ?? null;
 
+        if (! is_string($tenantId) || $tenantId === '') {
+            throw new \RuntimeException('Provider did not return an organization identifier.');
+        }
+
+        $existing = XeroConnection::query()->where('user_id', $userId)->where('tenant_id', $tenantId)->first();
+        abort_if($existing !== null && (int) $existing->team_id !== $teamId, 409, 'This connection belongs to another workspace.');
+
         return XeroConnection::updateOrCreate(
-            ['user_id' => $userId, 'tenant_id' => $tenantId],
+            ['user_id' => $userId, 'tenant_id' => $tenantId, 'team_id' => $teamId],
             [
                 'access_token' => $tokens['access_token'],
                 'refresh_token' => $tokens['refresh_token'],

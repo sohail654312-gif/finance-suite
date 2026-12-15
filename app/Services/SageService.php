@@ -51,7 +51,7 @@ class SageService
     /**
      * Exchange the code for tokens, resolve the Sage business, persist the connection.
      */
-    public function handleCallback(int $userId, string $code): SageConnection
+    public function handleCallback(int $userId, string $code, int $teamId): SageConnection
     {
         $tokens = $this->requestProviderTokens($this->cfg, [
             'grant_type' => 'authorization_code',
@@ -65,8 +65,15 @@ class SageService
             ->throw()
             ->json()['$items'][0]['id'] ?? null;
 
+        if (! is_string($businessId) || $businessId === '') {
+            throw new \RuntimeException('Provider did not return an organization identifier.');
+        }
+
+        $existing = SageConnection::query()->where('user_id', $userId)->where('business_id', $businessId)->first();
+        abort_if($existing !== null && (int) $existing->team_id !== $teamId, 409, 'This connection belongs to another workspace.');
+
         return SageConnection::updateOrCreate(
-            ['user_id' => $userId, 'business_id' => $businessId],
+            ['user_id' => $userId, 'business_id' => $businessId, 'team_id' => $teamId],
             [
                 'access_token' => $tokens['access_token'],
                 'refresh_token' => $tokens['refresh_token'],
