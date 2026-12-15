@@ -11,6 +11,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\File;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Str;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
@@ -349,4 +350,75 @@ it('runs module shutdown before isolated storage cleanup and persists disabled s
     expect($this->moduleSafetyManager->uninstall($name))->toBeTrue()
         ->and($module->operations)->toBe(['disable', 'uninstall'])
         ->and($module->isEnabled())->toBeFalse();
+});
+
+it('keeps module discovery usable when one module manifest or constructor cannot load', function (): void {
+    $root = $this->moduleSafetyRoot.'/Modules';
+    $salt = str_replace('-', '', (string) Str::uuid());
+    $usable = 'Usable'.$salt;
+    $badFile = 'BadFile'.$salt;
+    $badConstructor = 'BadConstructor'.$salt;
+    $wrongType = 'WrongType'.$salt;
+    foreach ([$badFile, $badConstructor, $wrongType, 'Absent'.$salt] as $name) {
+        File::ensureDirectoryExists($root.'/'.$name);
+    }
+    moduleSafetyFixture($root.'/'.$usable, 'App\\Modules\\'.$usable, $usable);
+    File::put($root.'/'.$badFile.'/'.$badFile.'Module.php', '<?php throw new \RuntimeException("Synthetic module file did not load");');
+    File::put($root.'/'.$badConstructor.'/'.$badConstructor.'Module.php',
+        '<?php namespace App\\Modules\\'.$badConstructor.'; class '.$badConstructor.'Module { public function __construct() { throw new \RuntimeException("Synthetic constructor failed"); } }');
+    File::put($root.'/'.$wrongType.'/'.$wrongType.'Module.php', '<?php namespace App\\Modules\\'.$wrongType.'; class '.$wrongType.'Module {}');
+
+    $manager = new ModuleManager();
+    expect($manager->all()->keys()->all())->toBe([$usable])
+        ->and(Module::where('name', $usable)->exists())->toBeTrue()
+        ->and(Module::whereIn('name', [$badFile, $badConstructor, $wrongType])->exists())->toBeFalse();
+});
+
+it('registers a disabled module provider without mounting its optional routes', function (): void {
+    $name = 'Provider'.str_replace('-', '', (string) Str::uuid());
+    $dir = $this->moduleSafetyRoot.'/Modules/'.$name;
+    $tag = 'synthetic.module.registration.'.$name;
+    File::ensureDirectoryExists($dir.'/Providers');
+    File::ensureDirectoryExists($dir.'/routes');
+    $classFile = $dir.'/Providers/'.$name.'ServiceProvider.php';
+    File::put($classFile, '<?php namespace App\\Modules\\'.$name.'\\Providers; class '.$name.'ServiceProvider extends \\Illuminate\\Support\\ServiceProvider { public function register(): void { $this->app->instance('.var_export($tag, true).', "loaded"); } }');
+    require $classFile;
+    File::put($dir.'/routes/web.php', '<?php \Illuminate\Support\Facades\Route::get("/synthetic-disabled/'.$name.'", static fn () => "never");');
+    Module::create(['name' => $name, 'enabled' => false]);
+
+    (new ModuleServiceProvider($this->app))->register();
+    expect(app($tag))->toBe('loaded');
+    expect(fn () => Route::getRoutes()->match(Request::create('/synthetic-disabled/'.$name)))
+        ->toThrow(NotFoundHttpException::class);
+});
+
+it('boots without an internal modules directory and reads an explicitly configured external fixture', function (): void {
+    $name = 'InstalledFixture'.str_replace('-', '', (string) Str::uuid());
+    $root = $this->moduleSafetyRoot.'/external-startup';
+    moduleSafetyFixture($root.'/'.$name, 'Modules\\'.$name, $name);
+    $applicationRoot = base_path();
+    $testRoot = $this->moduleSafetyRoot;
+    try {
+        $this->app->setBasePath($testRoot.'/empty-base');
+        $this->app->useAppPath($testRoot.'/missing-app');
+        $this->app->instance(ModuleManager::class, $this->moduleSafetyManager);
+        config(['modules.load_composer_modules' => true, 'modules.external_paths' => [null, '', $root]]);
+        $provider = new ModuleServiceProvider($this->app);
+        $provider->register();
+        $provider->boot();
+        expect($this->moduleSafetyManager->get($name)?->getName())->toBe($name);
+    } finally {
+        $this->app->setBasePath($applicationRoot);
+        $this->app->useAppPath($testRoot);
+        $this->app->usePublicPath($testRoot.'/public');
+    }
+});
+
+it('logs a disabled optional discovery backend without stopping the host', function (): void {
+    Log::spy();
+    config(['modules.load_composer_modules' => true]);
+    $this->app->bind(ModuleManager::class, static fn (): never => throw new RuntimeException('Synthetic discovery offline'));
+
+    (new ModuleServiceProvider($this->app))->register();
+    Log::shouldHaveReceived('warning')->once()->with('Failed to load external modules: Synthetic discovery offline');
 });
