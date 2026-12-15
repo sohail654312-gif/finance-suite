@@ -199,10 +199,14 @@ class ApprovalService
                 || ! $this->canAct($fresh, $user)) {
                 throw new ApprovalDeniedException('User may not act on this approval step or the submitted document has changed.');
             }
-            $fresh->forceFill(['status' => $approve ? ApprovalStep::STATUS_APPROVED : ApprovalStep::STATUS_REJECTED,
-                'decided_by' => $user->getKey(), 'decided_at' => now(), 'reason' => $reason])->save();
+            if (! $fresh->forceFill(['status' => $approve ? ApprovalStep::STATUS_APPROVED : ApprovalStep::STATUS_REJECTED,
+                'decided_by' => $user->getKey(), 'decided_at' => now(), 'reason' => $reason])->save()) {
+                throw new ApprovalDeniedException('The reviewer decision could not be recorded.');
+            }
             if (! $approve) {
-                $request->forceFill(['status' => ApprovalRequest::STATUS_REJECTED])->save();
+                if (! $request->forceFill(['status' => ApprovalRequest::STATUS_REJECTED])->save()) {
+                    throw new ApprovalDeniedException('The rejected review could not be recorded.');
+                }
                 $request->steps()->whereKeyNot($fresh->getKey())->whereIn('status', [ApprovalStep::STATUS_PENDING, ApprovalStep::STATUS_ESCALATED])
                     ->update(['status' => ApprovalStep::STATUS_REJECTED]);
                 $source->markRejected($reason);
@@ -212,13 +216,17 @@ class ApprovalService
             $next = $request->steps()->where('position', '>', $fresh->position)->orderBy('position')->lockForUpdate()->first();
             if ($next instanceof ApprovalStep) {
                 $rule = $request->rule;
-                $next->forceFill(['deadline_at' => $rule->deadline_days ? now()->addDays($rule->deadline_days) : null])->save();
-                $request->forceFill(['current_step' => $next->position])->save();
+                if (! $next->forceFill(['deadline_at' => $rule->deadline_days ? now()->addDays($rule->deadline_days) : null])->save()
+                    || ! $request->forceFill(['current_step' => $next->position])->save()) {
+                    throw new ApprovalDeniedException('The next review step could not be recorded.');
+                }
                 ApprovalRequestedNotification::dispatchToRole($next, (int) $request->team_id);
 
                 return;
             }
-            $request->forceFill(['status' => ApprovalRequest::STATUS_APPROVED])->save();
+            if (! $request->forceFill(['status' => ApprovalRequest::STATUS_APPROVED])->save()) {
+                throw new ApprovalDeniedException('The completed review could not be recorded.');
+            }
             $this->assertApproved($source);
             $source->markApproved();
         });

@@ -41,9 +41,11 @@ trait Approvable
             $reviewer = $request?->status === ApprovalRequest::STATUS_APPROVED
                 ? $request->steps()->where('status', ApprovalStep::STATUS_APPROVED)->orderByDesc('position')->value('decided_by')
                 : auth()->id();
-            $source->forceFill([
+            if (! $source->forceFill([
                 'approval_status' => 'approved', 'approved_by' => $reviewer, 'approved_at' => now(),
-            ])->save();
+            ])->save()) {
+                throw new ApprovalDeniedException('The approved document could not be recorded.');
+            }
             event(new ApprovableApproved($source));
         });
         $this->refresh();
@@ -51,10 +53,12 @@ trait Approvable
 
     public function markRejected(?string $reason): void
     {
-        $this->forceFill([
+        if (! $this->forceFill([
             'approval_status' => 'rejected',
             'rejection_reason' => $reason,
-        ])->save();
+        ])->save()) {
+            throw new ApprovalDeniedException('The rejected document could not be recorded.');
+        }
 
         event(new ApprovableRejected($this, $reason));
     }
