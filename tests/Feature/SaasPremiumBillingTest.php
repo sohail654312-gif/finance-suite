@@ -139,3 +139,38 @@ it('only applies a billing event to the team that owns the Stripe customer', fun
         ->and($team->fresh()->premium_last_event_id)->toBe('evt_failed')
         ->and($otherTeam->fresh()->premium_status)->toBe('active');
 });
+
+it('shows the billing overview to active workspace members without initiating any paid action for them', function (): void {
+    Http::preventStrayRequests();
+    config(['premium.enabled' => true, 'premium.secret' => 'synthetic-stripe-secret']);
+    [, $team] = premiumTeam();
+    $team->forceFill(['stripe_customer_id' => 'cus_synthetic_owned'])->save();
+    $member = User::factory()->create(['current_team_id' => $team->id]);
+    $team->users()->attach($member, ['role' => 'accountant', 'effective_until' => now()->addMinute()]);
+    $this->actingAs($member->fresh());
+
+    $this->get(route('billing.premium'))->assertOk()->assertSee('Only the workspace owner')
+        ->assertDontSee('Start monthly trial')->assertDontSee('Manage billing securely in Stripe');
+    $this->post(route('billing.premium.checkout'), ['interval' => 'month'])->assertForbidden();
+    $this->post(route('billing.premium.portal'))->assertForbidden();
+    $this->get(route('billing.premium.success'))->assertForbidden();
+    $this->travel(2)->minutes();
+    $this->get(route('billing.premium'))->assertForbidden();
+    Http::assertNothingSent();
+});
+
+it('lets the active owner open the mocked billing portal without changing the current entitlement', function (): void {
+    Http::preventStrayRequests();
+    config(['premium.enabled' => true, 'premium.secret' => 'synthetic-stripe-secret']);
+    [$owner, $team] = premiumTeam();
+    $team->forceFill(['stripe_customer_id' => 'cus_synthetic_owned', 'premium_status' => 'active',
+        'premium_current_period_ends_at' => now()->addDays(5)])->save();
+    $before = $team->fresh()->getRawOriginal();
+    Http::fake(['https://api.stripe.com/v1/billing_portal/sessions' => Http::response(['url' => 'https://billing.stripe.test/session'])]);
+    $this->actingAs($owner);
+    $this->get(route('billing.premium'))->assertOk()->assertSee('Manage billing securely in Stripe');
+    $this->post(route('billing.premium.portal'))->assertRedirect('https://billing.stripe.test/session');
+    expect($team->fresh()->getRawOriginal())->toBe($before)->and($team->fresh()->hasPremiumAccess())->toBeTrue();
+    Http::assertSentCount(1);
+    Http::assertSent(fn (ClientRequest $request): bool => ($request->data()['customer'] ?? null) === 'cus_synthetic_owned');
+});

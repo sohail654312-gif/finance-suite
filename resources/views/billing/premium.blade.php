@@ -8,6 +8,7 @@
         <p class="text-sm font-semibold uppercase tracking-[0.2em] text-cyan-300">Accounting ERP Premium</p>
         <h1 class="mt-4 text-4xl font-bold tracking-tight">More control for every close.</h1>
         <p class="mt-4 max-w-2xl text-slate-300">Start a 14-day trial for this team. Choose monthly or yearly billing, manage payment details securely in Stripe, and keep your financial operations moving.</p>
+        @if ($canManageBilling)
         <div class="mt-10 grid gap-4 sm:grid-cols-2">
             <form method="POST" action="{{ route('billing.premium.checkout') }}" class="rounded-2xl bg-white/10 p-6">
                 @csrf
@@ -29,6 +30,9 @@
                 @csrf
                 <button type="submit" class="text-sm font-semibold text-cyan-300 underline underline-offset-4">Manage billing securely in Stripe</button>
             </form>
+        @endif
+        @else
+            <p class="mt-6 text-slate-300">Only the workspace owner can start a trial or manage payment details.</p>
         @endif
     </div>
 </div>

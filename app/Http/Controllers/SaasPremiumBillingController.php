@@ -6,6 +6,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Team;
 use App\Services\SaasPremiumBillingService;
+use App\Support\PersistedTeamAccess;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -15,14 +16,17 @@ final class SaasPremiumBillingController extends Controller
 {
     public function show(Request $request): View
     {
-        abort_unless(config('premium.enabled', false), 404);
+        $team = $this->team($request);
 
-        return view('billing.premium', ['team' => $this->team($request)]);
+        return view('billing.premium', [
+            'team' => $team,
+            'canManageBilling' => (int) $team->user_id === (int) $request->user()?->getKey(),
+        ]);
     }
 
     public function checkout(Request $request, SaasPremiumBillingService $billing): RedirectResponse
     {
-        $team = $this->team($request);
+        $team = $this->team($request, ownerOnly: true);
         $interval = (string) $request->validate(['interval' => ['required', 'in:month,year,monthly,yearly']])['interval'];
         $session = $billing->createCheckoutSession($team, $interval, route('billing.premium.success'), route('billing.premium'));
 
@@ -31,14 +35,16 @@ final class SaasPremiumBillingController extends Controller
 
     public function portal(Request $request, SaasPremiumBillingService $billing): RedirectResponse
     {
-        $team = $this->team($request);
+        $team = $this->team($request, ownerOnly: true);
         $session = $billing->createPortalSession($team, route('billing.premium'));
 
         return redirect()->away((string) $session['url']);
     }
 
-    public function success(): RedirectResponse
+    public function success(Request $request): RedirectResponse
     {
+        $this->team($request, ownerOnly: true);
+
         return redirect()->route('billing.premium')->with('status', 'Your Premium workspace is being activated.');
     }
 
@@ -49,11 +55,13 @@ final class SaasPremiumBillingController extends Controller
         return response()->noContent();
     }
 
-    private function team(Request $request): Team
+    private function team(Request $request, bool $ownerOnly = false): Team
     {
-        $team = Team::query()->find($request->user()?->current_team_id);
-        abort_unless($team instanceof Team && $request->user()->belongsToTeam($team), 403);
         abort_unless(config('premium.enabled', false), 404);
+        $teamId = PersistedTeamAccess::selectedTeamId();
+        $team = $teamId === null ? null : Team::query()->find($teamId);
+        abort_unless($team instanceof Team, 403);
+        abort_if($ownerOnly && (int) $team->user_id !== (int) $request->user()?->getKey(), 403);
 
         return $team;
     }
