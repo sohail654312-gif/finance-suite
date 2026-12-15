@@ -24,8 +24,6 @@ class RecurringExpenseTest extends TestCase
     {
         parent::setUp();
 
-        // Freeze time on a mid-month day: addMonth() overflows on month-end
-        // dates (Jan 31 -> Mar 3), which would make occurrence counts flaky.
         Carbon::setTestNow('2026-06-15');
     }
 
@@ -150,5 +148,19 @@ class RecurringExpenseTest extends TestCase
         foreach ($children as $child) {
             $this->assertSame(7, (int) $child->team_id);
         }
+    }
+
+    public function test_yearly_leap_day_and_weekly_period_retain_their_original_calendar(): void
+    {
+        Carbon::setTestNow('2028-02-29');
+        $annual = $this->template(['recurrence_frequency' => 'yearly', 'recurrence_start' => '2024-02-29']);
+        $weekly = $this->template(['recurrence_frequency' => 'weekly', 'recurrence_start' => '2028-02-15', 'recurrence_end' => '2028-02-22']);
+        $this->assertSame(5, $annual->generateDue());
+        $this->assertSame(2, $weekly->generateDue());
+        $this->assertSame(0, $weekly->fresh()->generateDue());
+        $records = fn ($template): array => Expense::where('team_id', $template->team_id)
+            ->where('is_recurring', false)->orderBy('date')->get()->map(fn ($row): string => $row->date->toDateString())->all();
+        $this->assertSame(['2024-02-29', '2025-02-28', '2026-02-28', '2027-02-28', '2028-02-29'], $records($annual));
+        $this->assertSame(['2028-02-15', '2028-02-22'], $records($weekly));
     }
 }

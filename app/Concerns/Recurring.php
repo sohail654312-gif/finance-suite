@@ -99,10 +99,18 @@ trait Recurring
         return match ($this->recurrence_frequency) {
             'daily' => $from->copy()->addDay(),
             'weekly' => $from->copy()->addWeek(),
-            'monthly' => $from->copy()->addMonth(),
-            'yearly' => $from->copy()->addYear(),
+            'monthly' => $this->anchoredOccurrence($from->copy()->startOfMonth()->addMonth()),
+            'yearly' => $this->anchoredOccurrence($from->copy()->startOfYear()->addYear()->month(($this->recurrence_start ?? $from)->month)),
             default => $from->copy(),
         };
+    }
+
+    private function anchoredOccurrence(Carbon $period): Carbon
+    {
+        // Clamp short months, but use the original anchor again in longer months.
+        $day = $this->recurrence_start?->day ?? $period->day;
+
+        return $period->day(min($day, $period->daysInMonth));
     }
 
     /**

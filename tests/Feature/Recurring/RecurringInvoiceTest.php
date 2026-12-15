@@ -11,7 +11,10 @@ use App\Models\Team;
 use Carbon\Carbon;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Notification;
+use PHPUnit\Framework\Attributes\DataProvider;
+use RuntimeException;
 use Tests\TestCase;
 
 class RecurringInvoiceTest extends TestCase
@@ -22,10 +25,6 @@ class RecurringInvoiceTest extends TestCase
     {
         parent::setUp();
 
-        // Freeze on a day-of-month <= 28 so subMonthsNoOverflow(3) and the
-        // trait's monthly addMonth stepping are exact inverses; otherwise the
-        // catch-up count is date-dependent (short-month overflow), which would
-        // make assertSame() flaky day to day.
         Carbon::setTestNow('2026-06-15');
     }
 
@@ -145,5 +144,62 @@ class RecurringInvoiceTest extends TestCase
         // Drafts: nothing posted to the GL and nobody emailed/notified.
         $this->assertSame(0, JournalEntry::count());
         Notification::assertNothingSent();
+    }
+
+    public function test_month_end_recurrence_returns_to_original_day_without_posting(): void
+    {
+        Carbon::setTestNow('2026-04-30');
+        $template = $this->makeTemplate(['recurrence_start' => '2026-01-31']);
+        $this->assertSame(4, $template->generateDue());
+        $this->assertSame(['2026-01-31', '2026-02-28', '2026-03-31', '2026-04-30'],
+            $this->children($template)->map(fn ($invoice): string => $invoice->invoice_date->toDateString())->all());
+        $this->assertSame(0, $template->fresh()->generateDue());
+        $this->assertSame(0, JournalEntry::count());
+    }
+
+    #[DataProvider('occurrenceWriteStages')]
+    public function test_failed_occurrence_rolls_back_its_lines_and_template_cursor(string $stage, string $error): void
+    {
+        $template = $this->makeTemplate(['recurrence_start' => today()]);
+        $refuse = true;
+        Event::listen('eloquent.saving: '.Invoice::class, function (Invoice $invoice) use ($template, $stage, &$refuse): ?bool {
+            if (! $refuse) {
+                return null;
+            }
+
+            return match ($stage) {
+                'draft' => ! $invoice->exists ? false : null,
+                'cursor' => $invoice->getKey() === $template->getKey() && $invoice->isDirty('last_generated') ? false : null,
+                default => null,
+            };
+        });
+        Event::listen('eloquent.creating: '.InvoiceItem::class, function (InvoiceItem $item) use ($template, $stage, &$refuse): ?bool {
+            return $refuse && $stage === 'line' && $item->invoice_id !== $template->getKey() ? false : null;
+        });
+
+        try {
+            $template->generateDue();
+            $this->fail('The test should refuse the draft write.');
+        } catch (RuntimeException $failure) {
+            $this->assertSame($error, $failure->getMessage());
+        }
+
+        $this->assertSame(1, Invoice::count());
+        $this->assertSame(2, InvoiceItem::count());
+        $this->assertNull($template->fresh()->last_generated);
+        $refuse = false;
+        $this->assertSame(1, $template->fresh()->generateDue());
+        $this->assertSame(4, InvoiceItem::count());
+        $this->assertSame(0, $template->fresh()->generateDue());
+        $this->assertSame(0, JournalEntry::count());
+    }
+
+    public static function occurrenceWriteStages(): array
+    {
+        return [
+            ['draft', 'The recurring draft could not be saved.'],
+            ['line', 'A recurring draft line could not be saved.'],
+            ['cursor', 'The recurring template cursor could not be saved.'],
+        ];
     }
 }
