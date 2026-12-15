@@ -9,8 +9,10 @@ use App\Models\ApprovalRule;
 use App\Models\Bill;
 use App\Models\Invoice;
 use App\Models\JournalEntry;
+use App\Models\OutboundPayment;
 use App\Models\User;
 use App\Notifications\ApprovalRequestedNotification;
+use App\Services\ApprovalCandidateSnapshot;
 use App\Services\ApprovalService;
 use App\Services\TeamManagementService;
 use Illuminate\Support\Facades\DB;
@@ -197,4 +199,53 @@ it('denies an unsaved bill edit and retains the original reviewable evidence', f
     expect($this->approvalRequest->fresh()->status)->toBe('approved')
         ->and($this->approvalBill->fresh()->approved_by)->toBe($this->approvalChecker->getKey())
         ->and(JournalEntry::query()->count())->toBe(0);
+});
+
+it('does not authorize a completed legacy header when its independent approval step is missing', function (): void {
+    $service = app(ApprovalService::class);
+    $service->approve($this->approvalStep, $this->approvalChecker);
+    // A disposable fixture for an imported, incomplete historical chain.
+    DB::table('approval_steps')->where('id', $this->approvalStep->id)->delete();
+    $before = $this->approvalRequest->fresh()->getRawOriginal();
+
+    expect(fn () => $service->assertApproved($this->approvalBill->fresh()))->toThrow(ApprovalDeniedException::class, 'The approval chain is incomplete.')
+        ->and($this->approvalRequest->fresh()->getRawOriginal())->toBe($before)
+        ->and($this->approvalBill->fresh()->journal_entry_id)->toBeNull()
+        ->and(JournalEntry::count())->toBe(0);
+});
+
+it('does not decide an approval once its reviewable source has been deleted', function (): void {
+    $this->approvalBill->delete();
+    $service = app(ApprovalService::class);
+    expect($service->canAct($this->approvalStep, $this->approvalChecker))->toBeFalse()
+        ->and(fn () => $service->approve($this->approvalStep, $this->approvalChecker))
+        ->toThrow(ApprovalDeniedException::class, 'The approval source no longer exists.')
+        ->and($this->approvalStep->fresh()->status)->toBe('pending')
+        ->and($this->approvalRequest->fresh()->status)->toBe('pending')
+        ->and(JournalEntry::count())->toBe(0);
+});
+
+it('requires a persisted supported source and recorded payout currency before generating approval evidence', function (): void {
+    $service = app(ApprovalService::class);
+    $snapshots = app(ApprovalCandidateSnapshot::class);
+    $invalid = (new OutboundPayment())->setRawAttributes(['currency' => 'unrecorded'], sync: true);
+
+    expect(fn () => $service->assertApproved(new Bill()))->toThrow(ApprovalDeniedException::class, 'Approval requires a persisted document.')
+        ->and(fn () => $snapshots->currency($invalid))->toThrow(ApprovalDeniedException::class, 'The payment requires its persisted ISO currency.')
+        ->and(fn () => $snapshots->amount($this->approvalChecker))->toThrow(ApprovalDeniedException::class)
+        ->and(fn () => $snapshots->capture($this->approvalChecker, $this->approvalPolicy))->toThrow(ApprovalDeniedException::class)
+        ->and(ApprovalRequest::count())->toBe(1)->and(JournalEntry::count())->toBe(0);
+});
+
+it('requires re-review when a formerly authorized reviewer is no longer in the workspace', function (): void {
+    $service = app(ApprovalService::class);
+    $service->approve($this->approvalStep, $this->approvalChecker);
+    $before = $this->approvalRequest->fresh()->getRawOriginal();
+    $this->approvalTeam->users()->detach($this->approvalChecker);
+
+    expect(fn () => $service->assertApproved($this->approvalBill->fresh()))
+        ->toThrow(ApprovalDeniedException::class, 'The approval chain requires independent authorized reviewers.')
+        ->and($this->approvalRequest->fresh()->getRawOriginal())->toBe($before)
+        ->and($this->approvalStep->fresh()->status)->toBe('approved')
+        ->and(JournalEntry::count())->toBe(0);
 });
