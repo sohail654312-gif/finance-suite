@@ -236,3 +236,51 @@ it('shows the unmodified outstanding of a single posted partial payment without 
     $page->fillForm(['effective_date' => null])->assertMountedActionModalSee('This date is not saved.');
     expect(correctionPreviewState())->toBe($before);
 });
+
+it('flags incomplete source-bill evidence in an imported supplier payment preview without modifying the source', function (): void {
+    $payment = correctionPreviewPayment($this->previewBill, '30.01');
+    $another = app(TeamManagementService::class)->createPersonalTeamForUser(User::factory()->create());
+    $differentVendor = Vendor::factory()->create(['team_id' => $another->id]);
+    // Disposable legacy fixture only: the original supplier cannot be verified.
+    DB::table('bills')->where('bill_id', $this->previewBill->getKey())->update([
+        'vendor_id' => $differentVendor->getKey(), 'journal_entry_id' => null, 'status' => 'draft',
+    ]);
+    $before = correctionPreviewState();
+
+    $preview = app(SupplierPaymentCorrectionPreview::class)->inspect($payment->getKey(), '2026-06-03');
+    expect($preview['kind'])->toBe('preview')->and($preview['bill_journal'])->toBe('missing')
+        ->and($preview['reason_codes'])->toContain('bill_journal_missing', 'bill_vendor_link_unverified', 'bill_status_unsupported')
+        ->and(correctionPreviewState())->toBe($before);
+    Http::assertNothingSent();
+});
+
+it('does not verify a balanced supplier payment journal if its posting lines do not support the native payment', function (bool $split): void {
+    $payment = correctionPreviewPayment($this->previewBill, '30.01', post: false);
+    $accounts = Account::where('team_id', $this->previewTeam->id)->whereIn('account_number', [1000, 2000, 5100])
+        ->get()->keyBy('account_number');
+    $journal = JournalEntry::factory()->create(['team_id' => $this->previewTeam->id, 'entry_date' => '2026-06-02',
+        'entry_type' => 'general', 'reference_number' => 'bill-payment:'.$payment->getKey()]);
+    if ($split) {
+        $journal->lines()->createMany([
+            ['account_id' => $accounts[2000]->id, 'debit_amount' => '15.00', 'credit_amount' => '0.00'],
+            ['account_id' => $accounts[5100]->id, 'debit_amount' => '15.01', 'credit_amount' => '0.00'],
+            ['account_id' => $accounts[1000]->id, 'debit_amount' => '0.00', 'credit_amount' => '30.01'],
+        ]);
+    } else {
+        $journal->lines()->createMany([
+            ['account_id' => $accounts[5100]->id, 'debit_amount' => '30.01', 'credit_amount' => '0.00'],
+            ['account_id' => $accounts[1000]->id, 'debit_amount' => '0.00', 'credit_amount' => '30.01'],
+        ]);
+    }
+    // Simulate an already imported posting in the isolated accounting fixture.
+    $journal->post();
+    DB::table('bill_payments')->where('payment_id', $payment->getKey())->update(['journal_entry_id' => $journal->getKey()]);
+    $before = correctionPreviewState();
+
+    $preview = app(SupplierPaymentCorrectionPreview::class)->inspect($payment->getKey(), '2026-06-03');
+    expect($journal->fresh()->isBalanced())->toBeTrue()
+        ->and($preview['payment_journal'])->toBe('inconsistent')
+        ->and($preview['reason_codes'])->toContain('payment_journal_inconsistent')
+        ->and(correctionPreviewState())->toBe($before);
+    Http::assertNothingSent();
+})->with(['split posting' => true, 'wrong account' => false]);
