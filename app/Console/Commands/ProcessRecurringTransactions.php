@@ -31,7 +31,7 @@ class ProcessRecurringTransactions extends Command
                     Log::error('Recurring generation failed for template.', [
                         'model' => $template::class,
                         'id' => $template->getKey(),
-                        'error' => $e->getMessage(),
+                        'exception_type' => $e::class,
                     ]);
                 }
             });

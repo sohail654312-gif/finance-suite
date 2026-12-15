@@ -7,8 +7,8 @@ namespace App\Concerns;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use RuntimeException;
 
 /**
  * Shared recurrence engine for Invoice / Bill / Expense.
@@ -36,42 +36,54 @@ trait Recurring
      */
     public function generateDue(): int
     {
-        if (! $this->is_recurring || $this->recurrence_start === null) {
+        if (! $this->exists) {
             return 0;
         }
-
-        if (! in_array($this->recurrence_frequency, ['daily', 'weekly', 'monthly', 'yearly'], true)) {
-            return 0;
-        }
-
-        $cursor = $this->last_generated
-            ? $this->nextRecurringDate($this->last_generated)
-            : $this->recurrence_start->copy();
 
         $today = today();
-        $end = $this->recurrence_end;
         $count = 0;
 
-        while ($cursor->lte($today) && ($end === null || $cursor->lte($end))) {
-            if ($count >= $this->recurringSafetyCap) {
-                Log::warning('Recurring safety cap hit; remaining occurrences resume next run.', [
-                    'model' => static::class,
-                    'id' => $this->getKey(),
-                    'cap' => $this->recurringSafetyCap,
-                ]);
-                break;
-            }
+        while (true) {
+            // A second worker may already have advanced this template. Use its
+            // persisted cursor under the same lock as the child and line writes.
+            [$capped, $generated] = $this->getConnection()->transaction(function () use ($today, $count): array {
+                $template = $this->newQuery()->whereKey($this->getKey())->lockForUpdate()->first();
+                if ($template === null || ! $template->is_recurring || $template->recurrence_start === null
+                    || ! in_array($template->recurrence_frequency, ['daily', 'weekly', 'monthly', 'yearly'], true)) {
+                    return [false, null];
+                }
 
-            // One occurrence + its last_generated advance are atomic: if item
-            // cloning throws, the child rolls back and last_generated stays put,
-            // so the next run regenerates cleanly — no orphan, no duplicate.
-            DB::transaction(function () use ($cursor): void {
-                $this->makeRecurringOccurrence($cursor);
-                $this->last_generated = $cursor->copy();
-                $this->save();
+                $cursor = $template->last_generated
+                    ? $template->nextRecurringDate($template->last_generated)
+                    : $template->recurrence_start->copy();
+                if ($cursor->gt($today) || ($template->recurrence_end !== null && $cursor->gt($template->recurrence_end))) {
+                    return [false, null];
+                }
+                if ($count >= $this->recurringSafetyCap) {
+                    return [true, null];
+                }
+
+                $template->makeRecurringOccurrence($cursor);
+                $template->last_generated = $cursor->copy();
+                if (! $template->save()) {
+                    throw new RuntimeException('The recurring template cursor could not be saved.');
+                }
+
+                return [false, $cursor];
             });
 
-            $cursor = $this->nextRecurringDate($cursor);
+            if ($generated === null) {
+                if ($capped) {
+                    Log::warning('Recurring safety cap hit; remaining occurrences resume next run.', [
+                        'model' => static::class,
+                        'id' => $this->getKey(),
+                        'cap' => $this->recurringSafetyCap,
+                    ]);
+                }
+                break;
+            }
+            $this->last_generated = $generated;
+            $this->syncOriginalAttribute('last_generated');
             $count++;
         }
 
@@ -99,7 +111,12 @@ trait Recurring
      */
     protected function makeRecurringOccurrence(Carbon $date): static
     {
-        $child = $this->replicate();
+        // A draft is a new source document, not a second identity for a
+        // prior journal, provider document, or reminder delivery history.
+        $child = $this->replicate([
+            'journal_entry_id', 'qbo_id', 'qbo_sync_token', 'xero_id', 'sage_id',
+            'reminders_sent', 'last_reminder_sent_at',
+        ])->setConnection($this->getConnectionName());
 
         // A generated occurrence is not itself a template.
         $child->is_recurring = false;
@@ -123,7 +140,9 @@ trait Recurring
             $child->{$key} = $value;
         }
 
-        $child->save();
+        if (! $child->save()) {
+            throw new RuntimeException('The recurring draft could not be saved.');
+        }
 
         // Clone line items (replicate copies attributes, not relations).
         $itemsRelation = $this->recurringItemsRelation();
@@ -135,9 +154,11 @@ trait Recurring
             /** @var iterable<Model> $items */
             $items = $this->{$itemsRelation};
             foreach ($items as $item) {
-                $copy = $item->replicate();
+                $copy = $item->replicate()->setConnection($item->getConnectionName());
                 $copy->{$foreignKey} = $child->getKey();
-                $copy->save();
+                if (! $copy->save()) {
+                    throw new RuntimeException('A recurring draft line could not be saved.');
+                }
             }
         }
 
