@@ -4,7 +4,9 @@ namespace Tests\Feature\Api;
 
 use App\Models\BankConnection;
 use App\Models\Currency;
+use App\Models\Team;
 use App\Models\User;
+use App\Services\PlaidService;
 use App\Services\TeamManagementService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
@@ -139,7 +141,7 @@ class PlaidControllerTest extends TestCase
 
     public function test_failed_provider_disconnect_does_not_change_connection_state(): void
     {
-        $connection = BankConnection::factory()->create(['team_id' => $this->user->current_team_id, 'status' => 'active']);
+        $connection = BankConnection::factory()->create(['bank_id' => 'plaid', 'team_id' => $this->user->current_team_id, 'status' => 'active']);
         Http::fake(['sandbox.plaid.com/item/remove' => Http::response(['error' => 'private-provider-detail'], 400)]);
 
         $this->actingAs($this->user)->deleteJson("/api/plaid/connections/{$connection->id}")
@@ -305,6 +307,7 @@ class PlaidControllerTest extends TestCase
     public function test_remove_connection_disconnects_bank(): void
     {
         $connection = BankConnection::factory()->create([
+            'bank_id' => 'plaid',
             'team_id' => $this->user->current_team_id,
             'plaid_access_token' => 'access-test-token',
             'status' => 'active',
@@ -327,7 +330,8 @@ class PlaidControllerTest extends TestCase
 
         $this->assertDatabaseHas('bank_connections', [
             'id' => $connection->id,
-            'status' => 'disconnected',
+            'status' => 'disconnected', 'plaid_access_token' => null, 'plaid_item_id' => null,
+            'plaid_institution_id' => null, 'plaid_cursor' => null,
         ]);
     }
 
@@ -391,6 +395,7 @@ class PlaidControllerTest extends TestCase
     public function test_create_link_token_supports_update_mode_for_reauthentication(): void
     {
         $connection = BankConnection::factory()->create([
+            'bank_id' => 'plaid',
             'team_id' => $this->user->current_team_id,
             'plaid_access_token' => 'access-test-token',
             'status' => 'requires_reauth',
@@ -464,5 +469,53 @@ class PlaidControllerTest extends TestCase
                 'success' => false,
                 'message' => 'Missing OAuth state ID',
             ]);
+    }
+
+    public function test_recheck_blocks_expired_accounting_membership_before_provider_activity(): void
+    {
+        $team = Team::findOrFail($this->user->current_team_id);
+        $member = User::factory()->create(['current_team_id' => $team->id]);
+        $team->users()->attach($member, ['role' => 'accountant', 'effective_until' => now()]);
+        Http::fake();
+        $this->actingAs($member)->postJson('/api/plaid/create-link-token')->assertForbidden();
+        Http::assertNothingSent();
+    }
+
+    public function test_demo_disables_provider_linking_balance_refresh_and_disconnect(): void
+    {
+        config(['finance-suite.demo' => true]);
+        Http::fake();
+        $this->actingAs($this->user)->postJson('/api/plaid/create-link-token')->assertStatus(409);
+        $this->postJson('/api/plaid/store-connection')->assertStatus(409);
+        $connection = BankConnection::factory()->create(['bank_id' => 'plaid', 'team_id' => $this->user->current_team_id]);
+        $this->getJson("/api/plaid/connections/{$connection->id}/balances")->assertStatus(409);
+        $this->deleteJson("/api/plaid/connections/{$connection->id}")->assertStatus(409);
+        Http::assertNothingSent();
+    }
+
+    public function test_unconfirmed_provider_removal_retains_local_connection_evidence(): void
+    {
+        $connection = BankConnection::factory()->create(['bank_id' => 'plaid', 'team_id' => $this->user->current_team_id,
+            'status' => 'active', 'plaid_access_token' => 'synthetic-retained-token', 'plaid_cursor' => 'synthetic-cursor']);
+        $before = $connection->fresh()->getRawOriginal();
+        $service = $this->mock(PlaidService::class);
+        $service->shouldReceive('removeItem')->once()->with('synthetic-retained-token')->andReturn(false);
+        Http::preventStrayRequests();
+
+        $this->actingAs($this->user)->deleteJson("/api/plaid/connections/{$connection->id}")
+            ->assertStatus(500)->assertJsonPath('message', 'Failed to remove connection.');
+        $this->assertSame($before, $connection->fresh()->getRawOriginal());
+        Http::assertNothingSent();
+    }
+
+    public function test_an_ordinary_manual_connection_is_not_offered_for_plaid_reauthorization_or_balance_fetch(): void
+    {
+        $connection = BankConnection::factory()->create(['bank_id' => 'manual-clearing-bank',
+            'team_id' => $this->user->current_team_id, 'status' => 'active', 'plaid_access_token' => null, 'plaid_item_id' => null]);
+        Http::fake();
+        $this->actingAs($this->user)->postJson('/api/plaid/create-link-token', ['connection_id' => $connection->id])->assertNotFound();
+        $this->getJson("/api/plaid/connections/{$connection->id}/balances")->assertNotFound();
+        $this->deleteJson("/api/plaid/connections/{$connection->id}")->assertNotFound();
+        Http::assertNothingSent();
     }
 }

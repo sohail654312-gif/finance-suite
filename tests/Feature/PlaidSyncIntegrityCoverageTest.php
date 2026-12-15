@@ -135,12 +135,15 @@ it('denies foreign and revoked identities before requesting provider data', func
         if ($actor === 'revoked') {
             $this->plaidTeam->users()->detach($other->id);
         }
+        if ($actor === 'expired') {
+            $this->plaidTeam->users()->updateExistingPivot($other->id, ['effective_until' => now()]);
+        }
     }
     $this->actingAs($other->fresh());
     expect(fn () => executePlaidSync($this->plaidConnection))->toThrow(AuthorizationException::class);
     Http::assertNothingSent();
     expect(Transaction::count())->toBe(0);
-})->with(['foreign', 'viewer', 'revoked']);
+})->with(['foreign', 'viewer', 'revoked', 'expired']);
 
 it('permits current accounting members to synchronize the selected shared connection', function (string $role): void {
     $member = User::factory()->create();

@@ -299,12 +299,7 @@ class BankConnectionResource extends Resource
 
     private static function canManagePlaid(BankConnection $record): bool
     {
-        $hasPlaidProvider = $record->bank_id === 'plaid'
-            || ($record->plaid_institution_id !== null && $record->bank_id === $record->plaid_institution_id
-                && ! in_array($record->bank_id, ['wise', 'revolut'], true));
-
-        return $hasPlaidProvider && filled($record->plaid_item_id)
-            && (int) Filament::getTenant()?->getKey() === (int) $record->team_id
+        return $record->hasPlaidLink() && (int) Filament::getTenant()?->getKey() === (int) $record->team_id
             && PersistedTeamAccess::canWriteRecord($record) && filled($record->getRawOriginal('plaid_access_token'));
     }
 

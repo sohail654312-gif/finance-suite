@@ -76,6 +76,16 @@ class BankConnection extends Model
         });
     }
 
+    public function hasPlaidLink(): bool
+    {
+        $provider = $this->bank_id;
+        $institution = $this->plaid_institution_id;
+        $legacy = is_string($institution) && $institution !== '' && $provider === $institution
+            && ! in_array($provider, ['wise', 'revolut'], true);
+
+        return ($provider === 'plaid' || $legacy) && filled($this->plaid_item_id);
+    }
+
     public function user()
     {
         return $this->belongsTo(User::class);

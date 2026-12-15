@@ -11,6 +11,7 @@ use App\Models\Team;
 use App\Models\Transaction;
 use App\Models\User;
 use App\Services\PlaidService;
+use App\Support\PersistedTeamAccess;
 use DateTimeImmutable;
 use Exception;
 use Illuminate\Auth\Access\AuthorizationException;
@@ -266,19 +267,13 @@ class SyncPlaidTransactionsJob implements ShouldQueue
 
     protected function assertConnectionAuthority(BankConnection $connection): void
     {
-        // Older links use the institution ID as the bank ID. Require matching
-        // Plaid metadata and never accept a connection for another provider.
-        $hasPlaidInstitution = is_string($connection->plaid_institution_id)
-            && $connection->plaid_institution_id !== ''
-            && $connection->bank_id === $connection->plaid_institution_id;
-        if (in_array($connection->bank_id, ['revolut', 'wise'], true)
-            || ($connection->bank_id !== 'plaid' && ! $hasPlaidInstitution)
-            || ! is_string($connection->plaid_item_id) || $connection->plaid_item_id === '') {
+        if (! $connection->hasPlaidLink()) {
             throw new AuthorizationException('Plaid synchronization requires a Plaid connection.');
         }
-        $team = Team::find($connection->team_id);
+        $team = Team::whereKey($connection->team_id)->where('status', 'active')->first();
         $owner = User::find($connection->user_id);
-        if ($team === null || $owner === null || ! $owner->belongsToTeam($team)) {
+        if ($team === null || $owner === null || ((int) $team->user_id !== (int) $owner->getKey()
+            && ! PersistedTeamAccess::activeMemberships((int) $owner->getKey())->where('team_id', $team->id)->exists())) {
             throw new AuthorizationException('Plaid connection must retain an authorized company identity.');
         }
         $actor = auth()->user();
@@ -291,7 +286,7 @@ class SyncPlaidTransactionsJob implements ShouldQueue
             $actor = $owner;
         }
         if ((int) $team->user_id !== (int) $actor->getKey()
-            && ! DB::table('team_user')->where('team_id', $team->id)->where('user_id', $actor->getKey())
+            && ! PersistedTeamAccess::activeMemberships((int) $actor->getKey())->where('team_id', $team->id)
                 ->whereIn('role', ['admin', 'accountant'])->exists()) {
             throw new AuthorizationException('Plaid synchronization requires a current accounting role.');
         }

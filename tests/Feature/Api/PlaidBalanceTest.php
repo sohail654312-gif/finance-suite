@@ -26,6 +26,7 @@ class PlaidBalanceTest extends TestCase
         app(TeamManagementService::class)->createPersonalTeamForUser($this->user);
         $this->user = $this->user->fresh();
         $this->connection = BankConnection::factory()->create([
+            'bank_id' => 'plaid',
             'team_id' => $this->user->current_team_id,
             'plaid_access_token' => 'access-test-token',
             'status' => 'active',
