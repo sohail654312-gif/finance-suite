@@ -332,7 +332,7 @@ class WiseServiceTest extends TestCase
         Http::assertSent(fn ($request): bool => str_contains((string) $request->url(), 'limit=100'));
     }
 
-    public function test_get_transfers_updates_last_synced_at(): void
+    public function test_reading_transfers_does_not_claim_a_completed_import(): void
     {
         Http::fake([
             'api.sandbox.transferwise.tech/v1/transfers*' => Http::response([], 200),
@@ -348,7 +348,7 @@ class WiseServiceTest extends TestCase
         $this->service->getTransfers($connection, 12345);
 
         $connection->refresh();
-        $this->assertNotNull($connection->last_synced_at);
+        $this->assertNull($connection->last_synced_at);
     }
 
     public function test_service_uses_production_base_url_when_configured(): void

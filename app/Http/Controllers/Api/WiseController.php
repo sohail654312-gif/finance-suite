@@ -14,6 +14,7 @@ use App\Support\PersistedTeamAccess;
 use App\Support\ProviderOAuthGrant;
 use DateTimeImmutable;
 use Exception;
+use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -21,6 +22,7 @@ use Illuminate\Support\Facades\Log;
 use InvalidArgumentException;
 use LogicException;
 use RuntimeException;
+use Throwable;
 
 class WiseController extends Controller
 {
@@ -210,7 +212,7 @@ class WiseController extends Controller
                 'message' => 'Accounts synced successfully',
                 'accounts' => $syncedAccounts,
             ]);
-        } catch (\Throwable $e) {
+        } catch (Throwable $e) {
             Log::error('Failed to get Wise accounts', [
                 'connection_id' => $connection->id,
                 'exception_class' => $e::class,
@@ -283,45 +285,59 @@ class WiseController extends Controller
                 ], 400);
             }
 
-            // Determine date range: sync from last sync or last 90 days
-            $createdDateStart = $connection->last_synced_at
-                ? $connection->last_synced_at->toIso8601String()
-                : now()->subDays(90)->toIso8601String();
-
-            DB::beginTransaction();
-            try {
-                $profiles = $this->wiseService->getProfiles($connection);
-                $processedCount = 0;
-
-                foreach ($profiles as $profile) {
-                    $profileId = $profile['id'];
-                    $transfers = $this->wiseService->getTransfers(
-                        $connection,
-                        $profileId,
-                        $createdDateStart
-                    );
-
-                    foreach ($transfers as $wiseTransfer) {
-                        $this->processWiseTransfer($wiseTransfer, $connection);
-                        $processedCount++;
-                    }
+            $processedCount = DB::transaction(function () use ($connection): int {
+                $stored = BankConnection::query()->whereKey($connection->getKey())->lockForUpdate()->firstOrFail();
+                if ($stored->bank_id !== 'wise' || ! PersistedTeamAccess::canWriteRecord($stored)) {
+                    throw new AuthorizationException('The selected workspace cannot synchronize this connection.');
+                }
+                if ($stored->status !== 'active') {
+                    throw new LogicException('The Wise connection must remain active during synchronization.');
                 }
 
-                DB::commit();
+                $syncStarted = now();
+                $createdDateStart = $stored->last_synced_at?->toIso8601String()
+                    ?? $syncStarted->copy()->subDays(90)->toIso8601String();
+                $profiles = $this->wiseService->getProfiles($stored);
+                if ($profiles === [] || ! array_is_list($profiles)) {
+                    throw new InvalidArgumentException('Wise synchronization requires a list of verified profiles.');
+                }
 
-                return response()->json([
-                    'success' => true,
-                    'message' => 'Transactions synced successfully',
-                    'summary' => [
-                        'total_processed' => $processedCount,
-                    ],
-                    'last_synced_at' => $connection->fresh()->last_synced_at,
-                ]);
-            } catch (Exception $e) {
-                DB::rollBack();
-                throw $e;
-            }
-        } catch (Exception $e) {
+                $seenProfiles = [];
+                $processed = 0;
+                foreach ($profiles as $profile) {
+                    $profileId = is_array($profile) ? self::snapshotId($profile['id'] ?? null) : null;
+                    if ($profileId === null || isset($seenProfiles[$profileId])) {
+                        throw new InvalidArgumentException('Wise transfer profiles require distinct identities.');
+                    }
+                    $seenProfiles[$profileId] = true;
+                    $transfers = $this->wiseService->getTransfers($stored, $profileId, $createdDateStart);
+                    if (! array_is_list($transfers) || count($transfers) >= WiseService::DEFAULT_TRANSFER_LIMIT) {
+                        throw new InvalidArgumentException('Wise transfer evidence may be incomplete; the last verified sync was kept.');
+                    }
+                    foreach ($transfers as $wiseTransfer) {
+                        if (! is_array($wiseTransfer)) {
+                            throw new InvalidArgumentException('Wise transfer data must be a record.');
+                        }
+                        $this->processWiseTransfer($wiseTransfer, $stored);
+                        $processed++;
+                    }
+                }
+                if (! $stored->update(['last_synced_at' => $syncStarted])) {
+                    throw new RuntimeException('The Wise synchronization checkpoint could not be saved.');
+                }
+
+                return $processed;
+            });
+
+            return response()->json([
+                'success' => true,
+                'message' => 'Transactions synced successfully',
+                'summary' => ['total_processed' => $processedCount],
+                'last_synced_at' => $connection->fresh()->last_synced_at,
+            ]);
+        } catch (AuthorizationException) {
+            return response()->json(['success' => false, 'message' => 'Unauthorized'], 403);
+        } catch (Throwable $e) {
             Log::error('Failed to sync Wise transactions', [
                 'connection_id' => $connection->id,
                 'exception_class' => $e::class,
@@ -415,18 +431,21 @@ class WiseController extends Controller
             if ($transaction->reconciled && $transaction->isDirty()) {
                 throw new LogicException('Reconciled Wise transfers require review before correction.');
             }
-            $transaction->save();
+            if (! $transaction->save()) {
+                throw new RuntimeException('The Wise transfer could not be updated.');
+            }
         }
 
-        BankFeedTransaction::updateOrCreate(
-            [
-                'transaction_id' => $transaction->getKey(),
-                'bank_connection_id' => $connection->id,
-            ],
-            [
-                'raw_data' => $wiseTransfer,
-            ]
-        );
+        if (! $transaction->exists) {
+            throw new RuntimeException('The Wise transfer could not be saved.');
+        }
+        $feed = BankFeedTransaction::firstOrNew([
+            'transaction_id' => $transaction->getKey(),
+            'bank_connection_id' => $connection->id,
+        ]);
+        if (! $feed->fill(['raw_data' => $wiseTransfer])->save()) {
+            throw new RuntimeException('The Wise bank feed evidence could not be saved.');
+        }
     }
 
     /**

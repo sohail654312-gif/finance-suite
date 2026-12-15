@@ -143,7 +143,12 @@ it('rolls partial Wise balance imports back when a later profile fails', functio
 it('maps Wise transfer lifecycle honestly and keeps repeat imports idempotent', function (string $status, string $expected): void {
     $connection = wiseIntegrityConnection($this->wiseOwner, ['last_synced_at' => '2026-10-01 00:00:00']);
     $this->wiseService->shouldReceive('getProfiles')->twice()->andReturn([['id' => 10]]);
-    $this->wiseService->shouldReceive('getTransfers')->twice()->with(Mockery::type(BankConnection::class), 10, Mockery::on(fn ($date): bool => str_starts_with($date, '2026-10-01')))->andReturn([array_replace($this->wiseTransfer, ['status' => $status])]);
+    $this->travelTo(new DateTimeImmutable('2026-10-08T12:00:00Z'));
+    $row = array_replace($this->wiseTransfer, ['status' => $status]);
+    $this->wiseService->shouldReceive('getTransfers')->once()->ordered()
+        ->with(Mockery::type(BankConnection::class), 10, Mockery::on(fn ($date): bool => str_starts_with($date, '2026-10-01')))->andReturn([$row]);
+    $this->wiseService->shouldReceive('getTransfers')->once()->ordered()
+        ->with(Mockery::type(BankConnection::class), 10, Mockery::on(fn ($date): bool => str_starts_with($date, '2026-10-08')))->andReturn([$row]);
     for ($attempt = 0; $attempt < 2; $attempt++) {
         $this->postJson('/api/wise/connections/'.$connection->id.'/sync')->assertOk()->assertJsonPath('summary.total_processed', 1);
     }
@@ -356,3 +361,40 @@ it('treats an unexpected Wise balance envelope or scalar row as unavailable, not
     'record envelope' => [['balances' => []]],
     'non-record account' => [['missing account details']],
 ]);
+
+it('keeps the last verified checkpoint and rolls earlier profile writes back if later evidence is incomplete', function (string $state): void {
+    $this->travelTo(new DateTimeImmutable('2026-10-08T12:00:00Z'));
+    $connection = wiseIntegrityConnection($this->wiseOwner, ['last_synced_at' => '2026-10-01 00:00:00']);
+    $this->wiseService->shouldReceive('getProfiles')->once()->andReturn([['id' => 10], ['id' => 11]]);
+    $good = [$this->wiseTransfer];
+    $bad = $state === 'bounded page'
+        ? array_fill(0, WiseService::DEFAULT_TRANSFER_LIMIT, $this->wiseTransfer)
+        : ['non-record'];
+    $this->wiseService->shouldReceive('getTransfers')->twice()->andReturn($good, $bad);
+
+    $this->postJson('/api/wise/connections/'.$connection->id.'/sync')->assertStatus(500)->assertJsonPath('message', 'Failed to sync transactions');
+    expect($connection->fresh()->last_synced_at->toDateString())->toBe('2026-10-01')
+        ->and(Transaction::count())->toBe(0)
+        ->and(BankFeedTransaction::count())->toBe(0);
+    Http::assertNothingSent();
+})->with(['bounded page', 'missing record']);
+
+it('updates the sync checkpoint only after a complete import and never after a failed checkpoint write', function (): void {
+    $this->travelTo(new DateTimeImmutable('2026-10-08T12:00:00Z'));
+    $connection = wiseIntegrityConnection($this->wiseOwner, ['last_synced_at' => '2026-10-01 00:00:00']);
+    $this->wiseService->shouldReceive('getProfiles')->twice()->andReturn([['id' => 10]]);
+    $this->wiseService->shouldReceive('getTransfers')->twice()->andReturn([$this->wiseTransfer]);
+    $reject = true;
+    Event::listen('eloquent.saving: '.BankConnection::class, function (BankConnection $candidate) use (&$reject): ?bool {
+        return $reject && $candidate->isDirty('last_synced_at') ? false : null;
+    });
+
+    $url = '/api/wise/connections/'.$connection->id.'/sync';
+    $this->postJson($url)->assertStatus(500);
+    expect($connection->fresh()->last_synced_at->toDateString())->toBe('2026-10-01')->and(Transaction::count())->toBe(0);
+    $reject = false;
+    $this->postJson($url)->assertOk()->assertJsonPath('summary.total_processed', 1);
+    expect($connection->fresh()->last_synced_at->toIso8601String())->toBe('2026-10-08T12:00:00+00:00')
+        ->and(Transaction::count())->toBe(1)->and(BankFeedTransaction::count())->toBe(1);
+    Http::assertNothingSent();
+});

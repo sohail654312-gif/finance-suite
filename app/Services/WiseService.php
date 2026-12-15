@@ -13,6 +13,8 @@ use Illuminate\Support\Facades\Log;
 
 class WiseService
 {
+    public const DEFAULT_TRANSFER_LIMIT = 20;
+
     protected string $clientId;
 
     protected string $clientSecret;
@@ -232,7 +234,7 @@ class WiseService
         int $profileId,
         ?string $createdDateStart = null,
         ?string $createdDateEnd = null,
-        int $limit = 20,
+        int $limit = self::DEFAULT_TRANSFER_LIMIT,
         string $status = 'outgoing_payment_sent'
     ): array {
         try {
@@ -262,8 +264,9 @@ class WiseService
 
             if ($response->successful()) {
                 $transfers = $response->json();
-
-                $connection->update(['last_synced_at' => now()]);
+                if (! is_array($transfers) || ! array_is_list($transfers)) {
+                    throw new Exception('Wise transfer snapshots must be a list.');
+                }
 
                 return $transfers;
             }
