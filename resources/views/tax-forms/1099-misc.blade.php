@@ -15,6 +15,7 @@
     <div class="form-header">
         <h1>Form 1099-MISC</h1>
         <h2>Miscellaneous Income</h2>
+        <p><strong>DRAFT - NOT FOR FILING</strong></p>
         <p>Tax Year: {{ $form->tax_year }}</p>
     </div>
 

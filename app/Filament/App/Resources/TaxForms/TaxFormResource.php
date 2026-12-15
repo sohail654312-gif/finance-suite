@@ -84,7 +84,8 @@ class TaxFormResource extends Resource
             ->recordActions([
                 EditAction::make(),
                 Action::make('generate_pdf')
-                    ->label('Generate PDF')
+                    ->label('Download draft PDF')
+                    ->visible(fn (TaxForm $record): bool => $record->supportsDraftPdf())
                     ->icon('heroicon-o-document-arrow-down')
                     ->action(fn (TaxForm $record) => $record->generatePDF()),
             ]);

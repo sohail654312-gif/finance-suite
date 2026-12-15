@@ -503,3 +503,39 @@ it('leaves cash and the AP ledger unchanged by a supported supplier credit alloc
         ->and($this->nativeBill->fresh()->amount_due)->toBe('5.14')
         ->and(JournalEntry::query()->count())->toBe(2);
 });
+
+it('rolls back the current synthetic bill journal and expense balances if posting linkage cannot be persisted', function (): void {
+    Http::preventStrayRequests();
+    $balance = fn (): array => Account::where('team_id', $this->payableTeam->getKey())->orderBy('id')->pluck('balance', 'id')->all();
+    $billBefore = $this->nativeBill->fresh()->getRawOriginal();
+    $balancesBefore = $balance();
+    $lineBefore = $this->nativeBillLine->fresh()->getRawOriginal();
+    Bill::updating(static fn (Bill $bill): ?bool => $bill->isDirty('journal_entry_id') ? false : null);
+
+    expect(fn () => app(BillPostingService::class)->post($this->nativeBill))
+        ->toThrow(DomainException::class, 'ledger link could not be persisted')
+        ->and($this->nativeBill->fresh()->getRawOriginal())->toBe($billBefore)
+        ->and($this->nativeBillLine->fresh()->getRawOriginal())->toBe($lineBefore)
+        ->and($balance())->toBe($balancesBefore)
+        ->and(JournalEntry::count())->toBe(0)
+        ->and(JournalEntryLine::count())->toBe(0);
+    Http::assertNothingSent();
+});
+
+it('does not link an unfinished journal to a changed or unchanged synthetic payable record', function (bool $unsavedFormEdit): void {
+    Http::preventStrayRequests();
+    $before = $this->nativeBill->fresh()->getRawOriginal();
+    $draft = JournalEntry::factory()->create([
+        'team_id' => $this->payableTeam->getKey(), 'user_id' => $this->payableOwner->getKey(),
+        'reference_number' => 'bill:'.$this->nativeBill->getKey(), 'entry_type' => 'general',
+    ]);
+    if ($unsavedFormEdit) {
+        $this->nativeBill->notes = 'Synthetic uncommitted text';
+    }
+    expect(fn () => $this->nativeBill->recordLedgerPosting($draft))
+        ->toThrow(DomainException::class, $unsavedFormEdit ? 'unchanged persisted payable source' : 'own posted journal')
+        ->and($this->nativeBill->fresh()->getRawOriginal())->toBe($before)
+        ->and($draft->fresh()->is_posted)->toBeFalse()
+        ->and(JournalEntryLine::count())->toBe(0);
+    Http::assertNothingSent();
+})->with([true, false]);

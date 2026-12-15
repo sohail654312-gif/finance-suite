@@ -6,6 +6,7 @@ namespace App\Models;
 
 use App\Traits\IsTenantModel;
 use Barryvdh\DomPDF\Facade\Pdf;
+use DomainException;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 
@@ -43,14 +44,32 @@ class TaxForm extends Model
         return $this->belongsTo(Customer::class);
     }
 
+    public function supportsDraftPdf(): bool
+    {
+        return $this->draftPdfView() !== null;
+    }
+
+    private function draftPdfView(): ?string
+    {
+        return match (strtoupper((string) $this->form_type)) {
+            '1099-MISC' => 'tax-forms.1099-misc',
+            default => null,
+        };
+    }
+
     public function generatePDF()
     {
+        $view = $this->draftPdfView();
+        if ($view === null || $this->customer === null) {
+            throw new DomainException('A draft PDF is not available for this form.');
+        }
+
         $data = [
             'form' => $this,
             'customer' => $this->customer,
         ];
 
-        $pdf = Pdf::loadView('tax-forms.'.strtolower($this->form_type), $data);
+        $pdf = Pdf::loadView($view, $data);
 
         return $pdf->download($this->form_type.'_'.$this->tax_year.'.pdf');
     }
