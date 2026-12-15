@@ -8,6 +8,7 @@ use App\Models\Account;
 use App\Models\Invoice;
 use App\Models\JournalEntry;
 use App\Models\Payment;
+use App\Support\PersistedTeamAccess;
 use Illuminate\Support\Facades\DB;
 use RuntimeException;
 
@@ -38,6 +39,11 @@ class PaymentPostingService
             $teamId = (int) $source->team_id;
             if ($teamId < 1) {
                 throw new RuntimeException('Payment must belong to a team.');
+            }
+            // Authenticated workflows require current accounting membership.
+            // The explicit operator CLI has no web route or signed-in actor.
+            if (auth()->check() || request()->route() !== null) {
+                abort_unless(PersistedTeamAccess::selectedTeamId(write: true) === $teamId, 403);
             }
             $invoice = $source->invoice()->lockForUpdate()->first();
             if (! $invoice instanceof Invoice || (int) $invoice->team_id !== $teamId) {
