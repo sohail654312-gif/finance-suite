@@ -13,6 +13,7 @@ use App\Models\Currency;
 use App\Models\JournalEntry;
 use App\Models\User;
 use App\Models\Vendor;
+use App\Services\ApprovalService;
 use App\Services\BillPostingService;
 use App\Services\TeamManagementService;
 use App\Services\TenantProvisioningService;
@@ -192,4 +193,56 @@ it('keeps a historical bill currency neutral while its dated posted control stil
         ->assertJsonPath('payables.variance', '0.00');
     expect($bill->fresh()->getRawOriginal())->toBe($source)
         ->and($journal->fresh()->load('lines')->toArray())->toBe($posted)->and(BillPayment::count())->toBe(0);
+});
+
+it('keeps the bill draft unchanged when submitting for review does not complete', function (): void {
+    Http::preventStrayRequests();
+    $bill = Bill::factory()->create(['team_id' => $this->billUiTeam->id, 'vendor_id' => $this->billUiVendor->getKey(),
+        'status' => 'draft', 'approval_status' => 'pending']);
+    $before = $bill->fresh()->getRawOriginal();
+    $this->mock(ApprovalService::class, function ($service): void {
+        $service->shouldReceive('submit')->once()->andThrow(new RuntimeException('Synthetic approval service unavailable'));
+    });
+
+    Livewire::test(ListBills::class)->callAction(TestAction::make('submitForApproval')->table($bill))
+        ->assertNotified('Cannot submit bill');
+    expect($bill->fresh()->getRawOriginal())->toBe($before)
+        ->and($bill->approvalRequest()->count())->toBe(0)
+        ->and(JournalEntry::count())->toBe(0);
+    Http::assertNothingSent();
+});
+
+it('shows a refused payable posting without silently guessing a cash summary or tax treatment', function (string $issue): void {
+    Http::preventStrayRequests();
+    $bill = Bill::factory()->create(['team_id' => $this->billUiTeam->id, 'vendor_id' => $this->billUiVendor->getKey(), 'status' => 'open']);
+    $bill->items()->create(['account_id' => $this->billUiExpense->getKey(), 'description' => 'Synthetic supplier item', 'quantity' => 1, 'unit_price' => '60.15']);
+    $bill->refresh()->forceFill(match ($issue) {
+        'cash summary' => ['amount_paid' => '5.00'],
+        'tax amount' => ['tax_amount' => '2.00'],
+        'source total' => ['total_amount' => '60.16'],
+    })->save();
+    $before = $bill->fresh()->getRawOriginal();
+    $entries = JournalEntry::count();
+    $balances = Account::where('team_id', $this->billUiTeam->id)->orderBy('id')->pluck('balance', 'id')->all();
+
+    Livewire::test(ListBills::class)->callAction(TestAction::make('postToLedger')->table($bill))
+        ->assertNotified('Cannot post bill');
+    expect($bill->fresh()->getRawOriginal())->toBe($before)
+        ->and(BillPayment::count())->toBe(0)
+        ->and(JournalEntry::count())->toBe($entries)
+        ->and(Account::where('team_id', $this->billUiTeam->id)->orderBy('id')->pluck('balance', 'id')->all())->toBe($balances);
+    Http::assertNothingSent();
+})->with(['cash summary', 'tax amount', 'source total']);
+
+it('opens an approved draft payable without posting or sending a payment', function (): void {
+    Http::preventStrayRequests();
+    $bill = Bill::factory()->create(['team_id' => $this->billUiTeam->id, 'vendor_id' => $this->billUiVendor->getKey(),
+        'status' => 'draft', 'approval_status' => 'pending', 'due_date' => '2026-07-01']);
+    $bill->approve();
+    expect($bill->fresh()->status)->toBe('open')
+        ->and($bill->fresh()->approval_status)->toBe('approved')
+        ->and($bill->fresh()->journal_entry_id)->toBeNull()
+        ->and(BillPayment::count())->toBe(0)
+        ->and(JournalEntry::count())->toBe(0);
+    Http::assertNothingSent();
 });
