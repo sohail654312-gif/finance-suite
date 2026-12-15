@@ -19,14 +19,18 @@ use App\Models\JournalEntry;
 use App\Models\Payment;
 use App\Models\User;
 use App\Services\ApprovalService;
+use App\Services\BankLedgerReconciliation;
 use App\Services\BankStatementImportService;
 use App\Services\BillPaymentPostingService;
 use App\Services\FinancialStatementService;
+use App\Services\GeneralLedgerService;
 use App\Services\InvoicePostingService;
+use App\Services\NativeControlReconciliationService;
 use App\Services\PaymentPostingService;
 use Carbon\Carbon;
 use DateTimeImmutable;
 use DomainException;
+use Filament\Actions\Testing\TestAction;
 use Filament\Facades\Filament;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -36,7 +40,8 @@ use Tests\TestCase;
 
 final class ReleaseCandidateLifecycle
 {
-    public static function run(TestCase $test): void
+    /** @return array{team: int, reviewer: int, statement: int, payment: int} */
+    public static function run(TestCase $test): array
     {
         Http::preventStrayRequests();
         $test->travelTo(new DateTimeImmutable('2026-12-31T12:00:00Z'));
@@ -126,6 +131,13 @@ final class ReleaseCandidateLifecycle
             'accounts' => 'id', 'bills' => 'bill_id', 'bill_payments' => 'payment_id', 'approval_steps' => 'id', 'audit_logs' => 'id',
         ])->map(fn (string $key, string $table): array => DB::table($table)->orderBy($key)->get()->map(fn (object $row): array => (array) $row)->all())->all();
         $before = $state();
+        $preview = TestAction::make('previewCorrection')->table($payment);
+        $payments()->mountAction($preview)->fillForm(['effective_date' => '2026-12-20'])
+            ->assertMountedActionModalSee('Preview only — not posted or approved.')
+            ->assertMountedActionModalSee('69999.83')
+            ->assertMountedActionModalSee('Transaction currency unrecorded');
+        expect($state())->toBe($before);
+
         $login = function (User $user, array $abilities = ['general-ledger:read']) use ($test): void {
             Auth::forgetGuards();
             $test->withToken($user->createToken('synthetic-rc-report', $abilities)->plainTextToken);
@@ -180,5 +192,43 @@ final class ReleaseCandidateLifecycle
         expect(fn () => $pendingAtClose->post())->toThrow(DomainException::class, 'books are closed')
             ->and(fn () => $paymentJournal->update(['memo' => 'Synthetic revision']))->toThrow(DomainException::class, 'immutable')
             ->and($state())->toBe($before);
+
+        return ['team' => $team->getKey(), 'reviewer' => $reviewer->getKey(), 'statement' => $statement->getKey(),
+            'payment' => $payment->getKey()];
+    }
+
+    /** @param array{team: int, reviewer: int, statement: int, payment: int} $ids */
+    public static function restoredEvidence(TestCase $test, array $ids): array
+    {
+        $test->flushHeaders();
+        Auth::forgetGuards();
+        $test->actingAs(User::query()->findOrFail($ids['reviewer']));
+        $digests = [];
+        // This helper inspects only the dedicated, entirely synthetic pilot database.
+        foreach ([
+            'invoices' => (new Invoice())->getKeyName(), 'payments' => 'payment_id', 'bills' => 'bill_id', 'bill_payments' => 'payment_id',
+            'bank_statements' => 'id', 'transactions' => 'transaction_id', 'journal_entries' => 'id', 'journal_entry_lines' => 'id',
+            'approval_requests' => 'id', 'approval_steps' => 'id', 'audit_logs' => 'id',
+        ] as $table => $key) {
+            $rows = DB::table($table)->orderBy($key)->get();
+            $digests[$table] = ['count' => $rows->count(), 'sha256' => hash('sha256', $rows->toJson(JSON_THROW_ON_ERROR))];
+        }
+        $payment = BillPayment::query()->findOrFail($ids['payment']);
+        $bill = $payment->bill;
+        $reports = app(FinancialStatementService::class)->withTeam($ids['team']);
+        $through = Carbon::parse('2026-12-20');
+
+        // Compare serialized report values and exact cents, not Collection object identity.
+        return json_decode(json_encode([
+            'digests' => $digests,
+            'links' => ['payment' => $payment->getKey(), 'bill' => $bill->getKey(), 'journal' => $payment->journal_entry_id,
+                'recorder' => $payment->requested_by, 'reviewer' => $payment->approved_by],
+            'bank' => app(BankLedgerReconciliation::class)->review($ids['statement']),
+            'controls' => app(NativeControlReconciliationService::class)->snapshot('2026-12-20'),
+            'trial' => app(GeneralLedgerService::class)->getTrialBalance('2026-12-20')->sortBy('account_id')->values()->all(),
+            'income' => $reports->profitAndLoss(Carbon::parse('2026-12-01'), $through),
+            'sheet' => $reports->balanceSheet($through),
+            'cash_flow' => $reports->cashFlowStatement(Carbon::parse('2026-12-01'), $through),
+        ], JSON_THROW_ON_ERROR), true, flags: JSON_THROW_ON_ERROR);
     }
 }
