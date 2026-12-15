@@ -585,3 +585,39 @@ it('keeps source evidence unchanged if a synthetic payment is started after its 
         ->and(JournalEntry::count())->toBe(0);
     Http::assertNothingSent();
 });
+
+it('checks a synthetic recorded cash allocation before posting only its open bill', function (): void {
+    Http::preventStrayRequests();
+    $receipt = $this->nativeBill->recordPayment(['payment_date' => '2026-06-02', 'amount' => '30.15']);
+    $receiptBefore = $receipt->fresh()->getRawOriginal();
+    $book = app(BillPostingService::class)->post($this->nativeBill);
+
+    expect($book->is_posted)->toBeTrue()
+        ->and($book->lines()->where('credit_amount', '>', 0)->sole()->credit_amount)->toBe('60.15')
+        ->and($this->nativeBill->fresh()->amount_paid)->toBe('30.15')
+        ->and($this->nativeBill->fresh()->amount_due)->toBe('30.00')
+        ->and($receipt->fresh()->getRawOriginal())->toBe($receiptBefore)
+        ->and($receipt->fresh()->journal_entry_id)->toBeNull()
+        ->and(JournalEntry::count())->toBe(1);
+    Http::assertNothingSent();
+});
+
+it('does not report an unrelated draft journal as a successful previous synthetic bill posting', function (): void {
+    Http::preventStrayRequests();
+    $posted = app(BillPostingService::class)->post($this->nativeBill);
+    $unposted = JournalEntry::factory()->create([
+        'team_id' => $this->payableTeam->getKey(), 'user_id' => $this->payableOwner->getKey(),
+        'entry_date' => '2026-06-01', 'entry_type' => 'general',
+        'reference_number' => 'bill:'.$this->nativeBill->getKey(),
+    ]);
+    // A synthetic imported link is evidence to review, not permission to post again.
+    DB::table('bills')->where('bill_id', $this->nativeBill->getKey())->update(['journal_entry_id' => $unposted->getKey()]);
+    $before = $this->nativeBill->fresh()->getRawOriginal();
+    expect(fn () => app(BillPostingService::class)->post($this->nativeBill))
+        ->toThrow(DomainException::class, 'Bill linked to an invalid journal entry')
+        ->and($this->nativeBill->fresh()->getRawOriginal())->toBe($before)
+        ->and($posted->fresh()->is_posted)->toBeTrue()
+        ->and($unposted->fresh()->is_posted)->toBeFalse()
+        ->and(JournalEntry::count())->toBe(2);
+    Http::assertNothingSent();
+});

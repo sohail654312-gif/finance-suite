@@ -147,3 +147,36 @@ it('rebuilds a changed receipt and requires fresh independent journal approval',
         ->and($first->fresh()->is_posted)->toBeFalse()
         ->and(Account::where('team_id', $this->nativePostingTeam->getKey())->where('account_number', 1000)->sole()->balance)->toBe('50.02');
 });
+
+it('preserves the originally recorded header and provenance of a synthetic generated journal under ordinary edit attempts', function (string $field, string $replacement, string $message): void {
+    $invoice = Invoice::factory()->create(['team_id' => $this->nativePostingTeam->getKey(), 'total_amount' => '100.01']);
+    ApprovalRule::create(['team_id' => $this->nativePostingTeam->getKey(), 'approvable_type' => 'JournalEntry',
+        'min_amount' => '0.00', 'steps' => ['manager'], 'is_active' => true]);
+    $draft = app(InvoicePostingService::class)->submitJournalForApproval($invoice);
+    $before = $draft->fresh()->getRawOriginal();
+    $draft->setAttribute($field, $replacement);
+
+    expect(fn () => $draft->save())->toThrow(DomainException::class, $message)
+        ->and($draft->fresh()->getRawOriginal())->toBe($before)
+        ->and($invoice->fresh()->journal_entry_id)->toBeNull()
+        ->and(JournalEntry::where('is_posted', true)->count())->toBe(0);
+})->with([
+    ['memo', 'Ordinary revised draft description', 'generated journal header is immutable'],
+    ['generated_fingerprint', 'accidental-local-placeholder', 'journal provenance is immutable'],
+]);
+
+it('requires a new generated review to be submitted from its source, not an earlier journal draft', function (): void {
+    $invoice = Invoice::factory()->create(['team_id' => $this->nativePostingTeam->getKey(), 'total_amount' => '100.01']);
+    ApprovalRule::create(['team_id' => $this->nativePostingTeam->getKey(), 'approvable_type' => 'JournalEntry',
+        'min_amount' => '0.00', 'steps' => ['manager'], 'is_active' => true]);
+    $service = app(InvoicePostingService::class);
+    $previous = $service->submitJournalForApproval($invoice);
+    $invoice->update(['total_amount' => '105.02']);
+    $new = $service->submitJournalForApproval($invoice);
+    $before = $previous->approvalRequest()->sole()->getRawOriginal();
+
+    expect($previous->getKey())->not->toBe($new->getKey())
+        ->and(fn () => $previous->submitForApproval())->toThrow(ApprovalDeniedException::class, 'Submit a new review from the source document')
+        ->and($previous->approvalRequest()->sole()->getRawOriginal())->toBe($before)
+        ->and(JournalEntry::where('is_posted', true)->count())->toBe(0);
+});

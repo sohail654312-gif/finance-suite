@@ -82,6 +82,15 @@ it('records a synthetic checkout once and refuses stale or malformed events with
     expect(fn () => $hook(['type' => 'checkout.session.completed']))->toThrow(RuntimeException::class, 'Malformed Stripe webhook payload.');
     expect(fn () => $this->billing->handleWebhook('{}', null))->toThrow(RuntimeException::class, 'Invalid Stripe webhook signature.');
     expect($this->team->fresh()->stripe_subscription_id)->toBeNull();
+    $missingCustomer = $event;
+    unset($missingCustomer['data']['object']['customer']);
+    $invalidWorkspace = $event;
+    $invalidWorkspace['data']['object']['metadata'] = ['team_id' => 'synthetic-provider-not-configured'];
+    foreach ([$missingCustomer, $invalidWorkspace] as $incomplete) {
+        $hook($incomplete);
+        expect($this->team->fresh()->stripe_subscription_id)->toBeNull()
+            ->and($this->team->fresh()->premium_last_event_id)->toBeNull();
+    }
     $hook($event);
     $state = $this->team->fresh()->getRawOriginal();
     $this->travel(1)->day();

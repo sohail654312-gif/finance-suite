@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Exceptions\ApprovalDeniedException;
 use App\Filament\App\Pages\PendingApprovals;
 use App\Filament\App\Resources\Invoices\Pages\ListInvoices;
+use App\Models\Account;
 use App\Models\ApprovalRequest;
 use App\Models\ApprovalRule;
 use App\Models\ApprovalStep;
@@ -140,3 +141,16 @@ it('leaves the existing synthetic review untouched when a decision cannot finish
     ['request approve', 'The completed review could not be recorded.'],
     ['source approve', 'The approved document could not be recorded.'],
 ]);
+
+it('does not create an approval request for a synthetic reference record without a financial approval workflow', function (): void {
+    $account = Account::factory()->create(['team_id' => $this->reviewTeam->getKey()]);
+    $before = $account->fresh()->getRawOriginal();
+
+    expect(fn () => app(ApprovalService::class)->submit($account))
+        ->toThrow(ApprovalDeniedException::class, 'does not support approval')
+        ->and($account->fresh()->getRawOriginal())->toBe($before)
+        ->and(ApprovalRequest::count())->toBe(0)
+        ->and(ApprovalStep::count())->toBe(0);
+    Notification::assertNothingSent();
+    Http::assertNothingSent();
+});
