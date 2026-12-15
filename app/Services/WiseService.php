@@ -73,7 +73,7 @@ class WiseService
                 ]);
 
             if ($response->successful()) {
-                return $response->json();
+                return $this->tokenPayload($response->json());
             }
 
             throw new Exception('Failed to exchange authorization code');
@@ -101,7 +101,7 @@ class WiseService
                 ]);
 
             if ($response->successful()) {
-                return $response->json();
+                return $this->tokenPayload($response->json());
             }
 
             throw new Exception('Failed to refresh access token');
@@ -111,6 +111,23 @@ class WiseService
             ]);
             throw $e;
         }
+    }
+
+    /** @return array{access_token: string, refresh_token: ?string, expires_in: ?int} */
+    private function tokenPayload(mixed $payload): array
+    {
+        $access = is_array($payload) ? ($payload['access_token'] ?? null) : null;
+        $refresh = is_array($payload) ? ($payload['refresh_token'] ?? null) : null;
+        $lifetime = is_array($payload) ? ($payload['expires_in'] ?? null) : null;
+        $expires = is_string($lifetime) || is_int($lifetime)
+            ? filter_var($lifetime, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]])
+            : ($lifetime === null ? null : false);
+        if (! is_string($access) || trim($access) === ''
+            || ($refresh !== null && (! is_string($refresh) || trim($refresh) === '')) || $expires === false) {
+            throw new Exception('Wise returned invalid OAuth credentials.');
+        }
+
+        return ['access_token' => $access, 'refresh_token' => $refresh, 'expires_in' => $expires];
     }
 
     /**
@@ -133,7 +150,12 @@ class WiseService
             ]);
         }
 
-        return $connection->wise_access_token;
+        $access = $connection->wise_access_token;
+        if (! is_string($access) || trim($access) === '') {
+            throw new Exception('An active Wise access credential is required.');
+        }
+
+        return $access;
     }
 
     /**
