@@ -299,3 +299,32 @@ it('rolls item and application writes back when their memo summary save is cance
         CreditMemo::setEventDispatcher($dispatcher);
     }
 })->with(['item', 'application']);
+
+it('does not allow a membership outside its effective window to change a customer credit history', function (string $window): void {
+    $team = Team::findOrFail($this->creditHistoryOwner->current_team_id);
+    $member = User::factory()->create(['current_team_id' => $team->getKey()]);
+    $team->users()->attach($member, [
+        'role' => 'accountant',
+        'status' => $window === 'inactive' ? 'inactive' : 'active',
+        'effective_from' => $window === 'future' ? now()->addDay() : now()->subDay(),
+        'effective_until' => $window === 'expired' ? now() : now()->addDay(),
+    ]);
+    $this->actingAs($member->fresh());
+    if ($window === 'active') {
+        $this->creditHistoryMemo->applyToInvoice($this->creditHistoryInvoice->getKey(), '10.00');
+        expect($this->creditHistoryMemo->fresh()->amount_applied)->toBe('50.00');
+        $this->travel(2)->days();
+    }
+    expect(fn () => $this->creditHistoryMemo->applyToInvoice($this->creditHistoryInvoice->getKey(), '10.00'))
+        ->toThrow(DomainException::class, 'current accounting team role')
+        ->and($this->creditHistoryMemo->fresh()->amount_applied)->toBe($window === 'active' ? '50.00' : '40.00')
+        ->and($this->creditHistoryMemo->applications()->count())->toBe($window === 'active' ? 2 : 1);
+})->with(['active', 'inactive', 'future', 'expired']);
+
+it('preserves customer credit when its workspace is inactive even for the owner', function (): void {
+    Team::findOrFail($this->creditHistoryOwner->current_team_id)->forceFill(['status' => 'inactive'])->save();
+    expect(fn () => $this->creditHistoryMemo->applyToInvoice($this->creditHistoryInvoice->getKey(), '5.00'))
+        ->toThrow(DomainException::class, 'persisted selected team')
+        ->and($this->creditHistoryMemo->fresh()->amount_applied)->toBe('40.00')
+        ->and($this->creditHistoryMemo->applications()->count())->toBe(1);
+});

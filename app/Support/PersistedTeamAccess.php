@@ -6,6 +6,7 @@ namespace App\Support;
 
 use App\Models\Team;
 use App\Models\User;
+use Illuminate\Database\ConnectionInterface;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
@@ -67,11 +68,11 @@ final class PersistedTeamAccess
             ->exists();
     }
 
-    public static function activeMemberships(?int $actorId = null): Builder
+    public static function activeMemberships(?int $actorId = null, ?ConnectionInterface $connection = null): Builder
     {
         $now = now();
 
-        return DB::table('team_user')->where('status', 'active')
+        return ($connection ?? DB::connection())->table('team_user')->where('status', 'active')
             ->when($actorId !== null, fn (Builder $query): Builder => $query->where('user_id', $actorId))
             ->where(fn (Builder $query): Builder => $query->whereNull('effective_from')->orWhere('effective_from', '<=', $now))
             ->where(fn (Builder $query): Builder => $query->whereNull('effective_until')->orWhere('effective_until', '>', $now));

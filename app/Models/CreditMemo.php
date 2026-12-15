@@ -6,6 +6,7 @@ namespace App\Models;
 
 use App\Concerns\HasDocuments;
 use App\Contracts\Documentable;
+use App\Support\PersistedTeamAccess;
 use App\Traits\IsTenantModel;
 use DomainException;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -194,12 +195,12 @@ class CreditMemo extends Model implements Documentable
         $actor = $identity instanceof User ? (new User())->setConnection($this->getConnectionName())->newQuery()
             ->whereKey($identity->getKey())->lockForUpdate()->first() : null;
         $teamId = (int) $this->team_id;
-        $team = (new Team())->setConnection($this->getConnectionName())->newQuery()->whereKey($teamId)->lockForUpdate()->first();
+        $team = (new Team())->setConnection($this->getConnectionName())->newQuery()->whereKey($teamId)->where('status', 'active')->lockForUpdate()->first();
         if ($teamId < 1 || $actor === null || $team === null || (int) $actor->current_team_id !== $teamId) {
             throw new DomainException('Credit memo changes require the persisted selected team.');
         }
         if ((int) $team->user_id !== (int) $actor->getKey()
-            && $this->getConnection()->table('team_user')->where('team_id', $teamId)->where('user_id', $actor->getKey())
+            && PersistedTeamAccess::activeMemberships((int) $actor->getKey(), $this->getConnection())->where('team_id', $teamId)
                 ->whereIn('role', ['admin', 'accountant'])->lockForUpdate()->first() === null) {
             throw new DomainException('Credit memo changes require a current accounting team role.');
         }

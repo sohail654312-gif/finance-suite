@@ -322,3 +322,34 @@ it('rolls back credit allocation when the authoritative summary save is cancelle
         VendorCredit::setEventDispatcher($dispatcher);
     }
 });
+
+it('permits only a currently active accountant to apply vendor credit and preserves balances after expiry', function (string $window): void {
+    $team = Team::findOrFail($this->creditActor->current_team_id);
+    $member = User::factory()->create(['current_team_id' => $team->getKey()]);
+    $team->users()->attach($member, [
+        'role' => 'accountant',
+        'status' => $window === 'inactive' ? 'inactive' : 'active',
+        'effective_from' => $window === 'future' ? now()->addDay() : now()->subDay(),
+        'effective_until' => $window === 'expired' ? now() : now()->addDay(),
+    ]);
+    $this->actingAs($member->fresh());
+
+    if ($window === 'active') {
+        $this->credit->applyToBill($this->creditBill->getKey(), '10.00');
+        expect($this->credit->fresh()->amount_remaining)->toBe('90.00');
+        $this->travel(2)->days();
+    }
+    expect(fn () => $this->credit->applyToBill($this->creditBill->getKey(), '10.00'))
+        ->toThrow(DomainException::class, 'current accounting team role')
+        ->and($this->credit->fresh()->amount_remaining)->toBe($window === 'active' ? '90.00' : '100.00')
+        ->and($this->credit->applications()->count())->toBe($window === 'active' ? 1 : 0);
+})->with(['active', 'inactive', 'future', 'expired']);
+
+it('preserves vendor credit when its workspace is inactive even for the owner', function (): void {
+    $this->credit->applyToBill($this->creditBill->getKey(), '10.00');
+    Team::findOrFail($this->creditActor->current_team_id)->forceFill(['status' => 'inactive'])->save();
+    expect(fn () => $this->credit->applyToBill($this->creditBill->getKey(), '5.00'))
+        ->toThrow(DomainException::class, 'persisted selected team')
+        ->and($this->credit->fresh()->amount_applied)->toBe('10.00')
+        ->and($this->credit->applications()->count())->toBe(1);
+});
