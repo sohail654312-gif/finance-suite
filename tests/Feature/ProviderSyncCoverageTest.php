@@ -8,6 +8,7 @@ use App\Models\CreditMemo;
 use App\Models\Customer;
 use App\Models\Estimate;
 use App\Models\Invoice;
+use App\Models\JournalEntry;
 use App\Models\Payment;
 use App\Models\QboConnection;
 use App\Models\SageConnection;
@@ -408,4 +409,45 @@ it('rolls back a Sage batch and keeps the prior checkpoint if a later document i
         ->and($connection->fresh()->getRawOriginal('last_synced_at'))->toBe($before)
         ->and($model::where('team_id', $teamId)->count())->toBe(0)
         ->and(Vendor::where('team_id', $teamId)->count())->toBe(0);
+})->with(['Bills', 'Payments']);
+
+it('keeps the configured chart type in a synthetic Sage mapping preview without posting to an account', function (string $accountType, string $providerType): void {
+    [$service, $connection, $teamId] = syncCoverageFixture('sage');
+    $account = Account::factory()->create([
+        'team_id' => $teamId, 'account_type' => $accountType, 'normal_balance' => 'credit', 'balance' => '0.00',
+        'account_name' => 'Synthetic chart reference',
+    ]);
+    Http::fake(['https://provider.test/sage/ledger_accounts' => Http::response(['ledger_account' => ['id' => 'synthetic-chart-reference']])]);
+    $localBefore = $account->fresh()->getRawOriginal('balance');
+
+    $service->pushAccount($account, $connection);
+
+    Http::assertSent(fn (Request $request): bool => $request->method() === 'POST'
+        && $request['ledger_account']['ledger_account_type_id'] === $providerType
+        && $request['ledger_account']['name'] === 'Synthetic chart reference');
+    Http::assertSentCount(1);
+    expect($account->fresh()->sage_id)->toBe('synthetic-chart-reference')
+        ->and($account->fresh()->getRawOriginal('balance'))->toBe($localBefore)
+        ->and(JournalEntry::count())->toBe(0);
+})->with([
+    ['liability', 'liability'], ['equity', 'equity'], ['revenue', 'income'],
+]);
+
+it('rolls back Sage evidence when the commit checkpoint itself cannot be saved', function (string $kind): void {
+    [$service, $connection, $teamId] = syncCoverageFixture('sage');
+    Invoice::factory()->create(['team_id' => $teamId, 'sage_id' => 'synthetic-invoice']);
+    $connection->update(['last_synced_at' => '2026-12-01 01:00:00']);
+    $before = $connection->fresh()->getRawOriginal('last_synced_at');
+    SageConnection::updating(static fn (SageConnection $row): ?bool => $row->isDirty('last_synced_at') ? false : null);
+    Http::fake(['https://provider.test/sage/*' => Http::response(['$items' => [[
+        'id' => 'synthetic-document', 'invoice_id' => 'synthetic-invoice', 'contact_name' => 'Synthetic provider record',
+        'date' => '2026-12-14', 'total_amount' => '17.25',
+    ]]])]);
+
+    $model = $kind === 'Bills' ? Bill::class : Payment::class;
+    expect(fn () => $service->{'pull'.$kind}($connection))->toThrow(DomainException::class, 'sync checkpoint could not be saved')
+        ->and($connection->fresh()->getRawOriginal('last_synced_at'))->toBe($before)
+        ->and($model::where('team_id', $teamId)->count())->toBe(0)
+        ->and(Vendor::where('team_id', $teamId)->count())->toBe(0)
+        ->and(JournalEntry::count())->toBe(0);
 })->with(['Bills', 'Payments']);

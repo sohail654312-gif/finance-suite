@@ -7,6 +7,7 @@ use App\Services\WiseService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 use Tests\TestCase;
 
 class WiseServiceTest extends TestCase
@@ -448,5 +449,30 @@ class WiseServiceTest extends TestCase
         $result = $this->service->verifyWebhookSignature($bodyJson, $signature, $publicKeyPem);
 
         $this->assertTrue($result);
+    }
+
+    public function test_read_rejects_a_synthetic_nonlist_and_does_not_move_the_verified_cursor(): void
+    {
+        Http::preventStrayRequests();
+        Http::fake([
+            'api.sandbox.transferwise.tech/v1/transfers*' => Http::response(['transfers' => [], 'note' => 'synthetic-private-detail']),
+        ]);
+        Log::spy();
+        $connection = BankConnection::factory()->create([
+            'bank_id' => 'wise', 'status' => 'active', 'wise_access_token' => 'synthetic-draft-reader',
+            'wise_token_expires_at' => now()->addHour(), 'last_synced_at' => '2026-11-01 01:00:00',
+        ]);
+        $before = $connection->fresh()->getRawOriginal();
+        try {
+            $this->service->getTransfers($connection, 12345);
+            $this->fail('A nonlist cannot be acknowledged as verified transfer data.');
+        } catch (\Exception $error) {
+            $this->assertSame('Wise transfer snapshots must be a list.', $error->getMessage());
+        }
+        Log::shouldHaveReceived('error')->once()->with('Wise get transfers failed', [
+            'connection_id' => $connection->id, 'profile_id' => 12345, 'exception_class' => \Exception::class,
+        ]);
+        $this->assertSame($before, $connection->fresh()->getRawOriginal());
+        Http::assertSentCount(1);
     }
 }

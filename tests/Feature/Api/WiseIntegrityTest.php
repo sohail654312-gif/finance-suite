@@ -3,6 +3,7 @@
 use App\Models\BankAccountBalance;
 use App\Models\BankConnection;
 use App\Models\BankFeedTransaction;
+use App\Models\JournalEntry;
 use App\Models\Team;
 use App\Models\Transaction;
 use App\Models\User;
@@ -396,5 +397,69 @@ it('updates the sync checkpoint only after a complete import and never after a f
     $this->postJson($url)->assertOk()->assertJsonPath('summary.total_processed', 1);
     expect($connection->fresh()->last_synced_at->toIso8601String())->toBe('2026-10-08T12:00:00+00:00')
         ->and(Transaction::count())->toBe(1)->and(BankFeedTransaction::count())->toBe(1);
+    Http::assertNothingSent();
+});
+
+it('does not advance the Wise transfer cursor when there is no verified list of profiles', function (array $profiles): void {
+    $connection = wiseIntegrityConnection($this->wiseOwner, ['last_synced_at' => '2026-10-01 00:00:00']);
+    $before = $connection->fresh()->getRawOriginal();
+    $this->wiseService->shouldReceive('getProfiles')->once()->andReturn($profiles);
+    $this->wiseService->shouldNotReceive('getTransfers');
+
+    $this->postJson('/api/wise/connections/'.$connection->id.'/sync')
+        ->assertStatus(500)->assertJsonPath('message', 'Failed to sync transactions');
+    expect($connection->fresh()->getRawOriginal())->toBe($before)
+        ->and(Transaction::count())->toBe(0)
+        ->and(BankFeedTransaction::count())->toBe(0);
+    Http::assertNothingSent();
+})->with([[[]], [['profiles' => []]]]);
+
+it('retains earlier Wise evidence and the verified checkpoint when local transfer or bank-feed persistence is declined', function (string $refused): void {
+    $this->travelTo(new DateTimeImmutable('2026-10-08T12:00:00Z'));
+    $connection = wiseIntegrityConnection($this->wiseOwner, ['last_synced_at' => '2026-10-01 00:00:00']);
+    $url = '/api/wise/connections/'.$connection->id.'/sync';
+    $existing = $refused === 'existing transfer';
+    $row = array_replace($this->wiseTransfer, ['sourceValue' => '33.50']);
+    if ($existing) {
+        $this->wiseService->shouldReceive('getProfiles')->twice()->andReturn([['id' => 10]]);
+        $this->wiseService->shouldReceive('getTransfers')->twice()->andReturn([$this->wiseTransfer], [$row]);
+        $this->postJson($url)->assertOk();
+        $this->travelTo(new DateTimeImmutable('2026-10-09T12:00:00Z'));
+        Transaction::updating(static fn (): bool => false);
+    } else {
+        $this->wiseService->shouldReceive('getProfiles')->once()->andReturn([['id' => 10]]);
+        $this->wiseService->shouldReceive('getTransfers')->once()->andReturn([$row]);
+        match ($refused) {
+            'new transfer' => Transaction::creating(static fn (): bool => false),
+            'bank feed' => BankFeedTransaction::creating(static fn (): bool => false),
+        };
+    }
+    $snapshot = fn (): array => [
+        $connection->fresh()->getRawOriginal(),
+        Transaction::query()->orderBy('transaction_id')->get()->map->getRawOriginal()->all(),
+        BankFeedTransaction::query()->orderBy('id')->get()->map->getRawOriginal()->all(),
+    ];
+    $before = $snapshot();
+    $this->postJson($url)->assertStatus(500)->assertJsonPath('message', 'Failed to sync transactions');
+    expect($snapshot())->toBe($before)->and(JournalEntry::count())->toBe(0);
+    Http::assertNothingSent();
+})->with(['new transfer', 'existing transfer', 'bank feed']);
+
+it('does not report a successful Wise list or echo private synthetic storage diagnostics when the list is unavailable', function (): void {
+    wiseIntegrityConnection($this->wiseOwner);
+    Log::spy();
+    $dispatcher = BankConnection::getEventDispatcher();
+    BankConnection::setEventDispatcher(clone $dispatcher);
+    try {
+        BankConnection::retrieved(static fn () => throw new RuntimeException('Private synthetic storage diagnostics'));
+        $this->getJson('/api/wise/connections')->assertStatus(500)->assertExactJson([
+            'success' => false, 'message' => 'Failed to retrieve connections',
+        ]);
+    } finally {
+        BankConnection::setEventDispatcher($dispatcher);
+    }
+    Log::shouldHaveReceived('error')->once()->with('Failed to list Wise connections', [
+        'user_id' => $this->wiseOwner->id, 'exception_class' => RuntimeException::class,
+    ]);
     Http::assertNothingSent();
 });
