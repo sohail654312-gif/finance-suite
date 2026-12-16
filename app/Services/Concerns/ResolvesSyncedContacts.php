@@ -68,10 +68,11 @@ trait ResolvesSyncedContacts
 
     private function providerLabel(string $tag): string
     {
-        return [
+        return match ($tag) {
             'qbo' => 'QuickBooks Online',
             'xero' => 'Xero',
             'sage' => 'Sage',
-        ][$tag] ?? ucfirst($tag);
+            default => ucfirst($tag),
+        };
     }
 }

@@ -6,6 +6,7 @@ use App\Models\User;
 use App\Services\GeneralLedgerService;
 use App\Services\TeamManagementService;
 use App\Support\PersistedTeamAccess;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 
 beforeEach(function (): void {
@@ -50,4 +51,16 @@ it('supports active viewer and owner roles without letting inactive workspaces e
     expect(PersistedTeamAccess::selectedTeamId())->toBeNull()
         ->and(PersistedTeamAccess::authorizedTeamIds())->toBe([])
         ->and(app(GeneralLedgerService::class)->getWorkspaceKeyMetrics($id))->toBeNull();
+});
+
+it('clears workspace visibility when the signed-in accounting session ends', function (): void {
+    $id = (int) $this->workspace->getKey();
+    expect(PersistedTeamAccess::authorizedTeamIds())->toBe([$id])
+        ->and(PersistedTeamAccess::canReadTeam($id))->toBeTrue();
+    Auth::guard('web')->logout();
+
+    expect(PersistedTeamAccess::authorizedTeamIds())->toBe([])
+        ->and(PersistedTeamAccess::authorizedTeamIds(write: true))->toBe([])
+        ->and(PersistedTeamAccess::selectedTeamId())->toBeNull()
+        ->and(PersistedTeamAccess::canReadTeam($id))->toBeFalse();
 });

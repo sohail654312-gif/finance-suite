@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Api\WiseController;
 use App\Models\BankAccountBalance;
 use App\Models\BankConnection;
 use App\Models\BankFeedTransaction;
@@ -9,6 +10,7 @@ use App\Models\Transaction;
 use App\Models\User;
 use App\Services\TeamManagementService;
 use App\Services\WiseService;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Http;
@@ -506,3 +508,33 @@ it('does not advance local sync or keep a partial import when the provider repea
         ->and(JournalEntry::query()->count())->toBe(0);
     Http::assertNothingSent();
 });
+
+it('rechecks provider and active status on the locked connection before requesting a transfer snapshot', function (string $change, int $status): void {
+    $connection = wiseIntegrityConnection($this->wiseOwner, ['last_synced_at' => '2026-10-01 00:00:00'])->refresh();
+    $before = $connection->getRawOriginal();
+    $this->wiseService->shouldNotReceive('getProfiles');
+    $this->wiseService->shouldNotReceive('getTransfers');
+    $events = BankConnection::getEventDispatcher();
+    BankConnection::setEventDispatcher(clone $events);
+    try {
+        BankConnection::retrieved(static function (BankConnection $locked) use ($change): void {
+            if ($change === 'no longer Wise') {
+                $locked->bank_id = 'revolut';
+            } else {
+                $locked->status = 'inactive';
+            }
+        });
+        // Supply the earlier read at the controller boundary, then let the
+        // production flow fetch its own locked record. No actual sync occurs.
+        $response = app(WiseController::class)
+            ->syncTransactions(Request::create('/synthetic/wisesync', 'POST'), $connection);
+        expect($response->getStatusCode())->toBe($status)
+            ->and($response->getData(true)['success'])->toBeFalse();
+    } finally {
+        BankConnection::setEventDispatcher($events);
+    }
+    expect($connection->fresh()->getRawOriginal())->toBe($before)
+        ->and(Transaction::query()->count())->toBe(0)
+        ->and(BankFeedTransaction::query()->count())->toBe(0);
+    Http::assertNothingSent();
+})->with([['no longer Wise', 403], ['no longer active', 500]]);

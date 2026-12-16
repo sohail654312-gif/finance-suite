@@ -16,6 +16,7 @@ use App\Services\ApprovalCandidateSnapshot;
 use App\Services\ApprovalService;
 use App\Services\TeamManagementService;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Notification;
 use Spatie\Permission\Models\Role;
 
@@ -261,4 +262,14 @@ it('does not send an approval request for a step already decided', function (): 
     Notification::fake();
     ApprovalRequestedNotification::dispatchToRole($this->approvalStep, $this->approvalTeam->id);
     Notification::assertNothingSent();
+});
+
+it('exposes the amount of an unsent provider instruction for legacy review without making a request', function (): void {
+    Http::preventStrayRequests();
+    $instruction = new OutboundPayment(['amount' => '124.25',
+        'status' => OutboundPayment::STATUS_PENDING_APPROVAL]);
+    expect($instruction->approvalAmount())->toBe(124.25)
+        ->and($instruction->status)->toBe('pending_approval')
+        ->and($instruction->sent_at)->toBeNull()->and($instruction->exists)->toBeFalse();
+    Http::assertNothingSent();
 });

@@ -177,6 +177,18 @@ final class BookConsolidationAcceptance
         $test->postJson($groupPath.'/prepare', array_replace($selection, ['reconciliation_id' => 2000000000]))
             ->assertUnprocessable()->assertJsonPath('errors.report.0', 'Intercompany evidence is unavailable for this selection.');
 
+        $account = Account::findOrFail($b[2]['capital']);
+        $scopes = $account->getAllGlobalScopes();
+        try {
+            Account::addGlobalScope('unavailableAccount', fn ($query) => $query->whereKeyNot($account->getKey()));
+            $test->postJson($groupPath.'/prepare', $selection)->assertUnprocessable()
+                ->assertJsonPath('errors.report.0', 'A posted line has an invalid book account.');
+        } finally {
+            $account->setAllGlobalScopes($scopes);
+        }
+        expect($snapshot())->toBe($sourceBefore)
+            ->and(ConsolidationGroup::findOrFail($groupId)->getRawOriginal())->toBe($draftGroup);
+
         // Exercise normal, synthetic bookkeeping inputs in independent savepoints,
         // then restore the original fixture for the successful acceptance path.
         DB::beginTransaction();

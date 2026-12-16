@@ -144,3 +144,14 @@ it('queues only active matching realms after verifying QBO signatures', function
     Bus::assertDispatchedTimes(SyncAccountingProviderConnectionJob::class, 1);
     $this->postJson('/api/webhooks/qbo', [], ['intuit-signature' => 'invalid'])->assertUnauthorized();
 });
+
+it('does not queue a connection check when the mock QBO relay has not provided authentication metadata', function (): void {
+    Http::preventStrayRequests();
+    Bus::fake();
+    config()->set('services.qbo.webhook_verifier_token', null);
+
+    $this->postJson('/api/webhooks/qbo', ['eventNotifications' => []])
+        ->assertUnauthorized()->assertJsonPath('success', false);
+    Bus::assertNothingDispatched();
+    Http::assertNothingSent();
+});

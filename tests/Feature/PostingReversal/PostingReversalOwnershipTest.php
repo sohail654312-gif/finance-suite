@@ -118,3 +118,21 @@ it('denies a payment reversal whose linked invoice belongs to another tenant', f
         ->and($payment->fresh()->journal_entry_id)->toBe($ownJournal->id)
         ->and($foreignInvoice->fresh()->payment_status)->toBe('pending');
 });
+
+it('keeps invoice and ledger evidence unchanged if a retained link points at a journal unavailable in the current projection', function (): void {
+    [$team, $invoice, $journal] = reversalOwnershipInvoice();
+    $before = [$invoice->fresh()->getRawOriginal(), $journal->fresh()->getRawOriginal()];
+    $accountBalances = Account::query()->where('team_id', $team->getKey())->orderBy('id')->pluck('balance', 'id')->all();
+    $scopes = (new JournalEntry())->getAllGlobalScopes();
+    try {
+        JournalEntry::addGlobalScope('temporary-synthetic-projection', static fn ($query) => $query->whereKeyNot($journal->getKey()));
+        expect(fn () => app(PostingReversalService::class)->reverseInvoice($invoice))
+            ->toThrow(RuntimeException::class, 'Linked journal entry is missing.');
+    } finally {
+        JournalEntry::setAllGlobalScopes($scopes);
+    }
+
+    expect([$invoice->fresh()->getRawOriginal(), $journal->fresh()->getRawOriginal()])->toBe($before)
+        ->and($journal->reversal()->exists())->toBeFalse()
+        ->and(Account::query()->where('team_id', $team->getKey())->orderBy('id')->pluck('balance', 'id')->all())->toBe($accountBalances);
+});

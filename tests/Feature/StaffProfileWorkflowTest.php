@@ -57,3 +57,7 @@ it('does not claim a native staff profile change was saved when persistence decl
         ->and($owner->fresh()->getRawOriginal())->toBe($before);
     Notification::assertNothingSent();
 });
+
+it('keeps the existing native profile page discoverable in account navigation', function (): void {
+    expect(UpdateProfileInformationPage::shouldRegisterNavigation())->toBeTrue();
+});

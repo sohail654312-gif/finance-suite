@@ -10,6 +10,7 @@ use App\Models\ApprovalRequest;
 use App\Models\ApprovalRule;
 use App\Models\ApprovalStep;
 use App\Models\JournalEntry;
+use App\Models\JournalEntryLine;
 use App\Models\Team;
 use App\Models\User;
 use App\Services\ApprovalService;
@@ -285,4 +286,29 @@ it('bars a pending review after a policy-free reversal has already posted', func
         ->and($this->original->reversal()->sole()->getKey())->toBe($reversal->getKey())
         ->and($this->debit->fresh()->balance)->toBe('0.00')
         ->and($this->credit->fresh()->balance)->toBe('0.00');
+});
+
+it('never opens review for a compensating draft if the stored lines disagree with the prepared balanced journal', function (): void {
+    adjustingReversalRule($this->team);
+    $before = $this->original->fresh()->getRawOriginal();
+    $linesBefore = $this->original->lines()->orderBy('id')->get()->map->getRawOriginal()->all();
+    $events = JournalEntryLine::getEventDispatcher();
+    JournalEntryLine::setEventDispatcher(clone $events);
+    try {
+        JournalEntryLine::creating(static function (JournalEntryLine $line): void {
+            // Simulate a local storage adapter changing one candidate amount.
+            if ($line->journalEntry()->value('generated_source') !== null && (float) $line->credit_amount > 0) {
+                $line->credit_amount = '10.02';
+            }
+        });
+        expect(fn () => $this->original->submitReversalForApproval())
+            ->toThrow(ApprovalDeniedException::class, 'The proposed reversal must be balanced before review.');
+    } finally {
+        JournalEntryLine::setEventDispatcher($events);
+    }
+
+    expect($this->original->fresh()->getRawOriginal())->toBe($before)
+        ->and($this->original->lines()->orderBy('id')->get()->map->getRawOriginal()->all())->toBe($linesBefore)
+        ->and(JournalEntry::query()->count())->toBe(1)
+        ->and(ApprovalRequest::query()->count())->toBe(0);
 });

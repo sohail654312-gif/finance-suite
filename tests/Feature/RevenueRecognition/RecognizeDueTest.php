@@ -16,6 +16,7 @@ use App\Services\InvoicePostingService;
 use App\Services\RevenueRecognitionService;
 use Carbon\Carbon;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
@@ -96,6 +97,48 @@ class RecognizeDueTest extends TestCase
         $this->assertSame(0, app(RevenueRecognitionService::class)->recognizeDue($stale));
         $this->assertSame(0, $schedule->entries()->where('recognized', true)->count());
         $this->assertDatabaseCount('journal_entries', 1);
+    }
+
+    #[DataProvider('changedReadbackStates')]
+    public function test_later_recorded_schedule_changes_take_precedence_over_pending_revenue_work(string $state): void
+    {
+        Carbon::setTestNow('2026-02-01');
+        [$schedule, $deferred, $revenue] = $this->schedule();
+        $period = $schedule->entries()->orderBy('period_number')->firstOrFail();
+        $reads = 0;
+        $events = RevenueSchedule::getEventDispatcher();
+        RevenueSchedule::setEventDispatcher(clone $events);
+        try {
+            RevenueSchedule::retrieved(static function (RevenueSchedule $row) use (&$reads, $state, $period): void {
+                $reads++;
+                if ($state === 'paused schedule' && $reads === 1) {
+                    // Simulate a saved operator edit immediately after the first snapshot.
+                    DB::table($row->getTable())->where('id', $row->getKey())->update(['status' => 'paused']);
+                } elseif ($state === 'postponed period' && $reads === 2) {
+                    // Once selected as due, a period is still read back before posting.
+                    DB::table($period->getTable())->where('id', $period->getKey())->update(['recognition_date' => '2026-04-30']);
+                }
+            });
+
+            $this->assertSame(0, app(RevenueRecognitionService::class)->recognizeDue($schedule));
+        } finally {
+            RevenueSchedule::setEventDispatcher($events);
+        }
+
+        $this->assertGreaterThanOrEqual(2, $reads);
+        $this->assertSame($state === 'paused schedule' ? 'paused' : 'active', $schedule->fresh()->status);
+        if ($state === 'postponed period') {
+            $this->assertSame('2026-04-30', $period->fresh()->recognition_date->toDateString());
+        }
+        $this->assertDatabaseCount('journal_entries', 1);
+        $this->assertSame(0, $schedule->entries()->where('recognized', true)->count());
+        $this->assertSame('1200.00', (string) $deferred->fresh()->balance);
+        $this->assertSame('0.00', (string) $revenue->fresh()->balance);
+    }
+
+    public static function changedReadbackStates(): array
+    {
+        return [['paused schedule'], ['postponed period']];
     }
 
     public function test_a_refused_recognition_link_rolls_back_the_synthetic_journal_and_balances(): void

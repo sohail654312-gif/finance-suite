@@ -7,6 +7,7 @@ use App\Models\User;
 use App\Services\TeamManagementService;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Route;
+use Illuminate\Support\Facades\Route as Routes;
 use Spatie\Permission\Models\Permission;
 use Spatie\Permission\Models\Role;
 use Symfony\Component\HttpFoundation\Response;
@@ -55,3 +56,28 @@ it('checks the historical staff component without installing it into the applica
         });
     }
 })->with(['guest', 'admin', 'ordinary user', 'no workspace', 'may view reports', 'no report permission']);
+
+it('takes a member back to the current workspace when a normally reachable historical bookmark belongs to a previous workspace', function (): void {
+    $user = User::factory()->create();
+    $teams = app(TeamManagementService::class);
+    $current = $teams->createPersonalTeamForUser($user);
+    $previous = $teams->createPersonalTeamForUser(User::factory()->create());
+    $previous->users()->attach($user, ['role' => 'accountant']);
+    setPermissionsTeamId($current->getKey());
+    $user->assignRole(Role::findOrCreate('accountant', 'web'));
+    $this->actingAs($user->fresh());
+
+    Routes::get('/test-only/legacy-staff/{tenant}', static fn (): Response => response('legacy landing'))->name('staff.dashboard');
+    Routes::getRoutes()->refreshNameLookups();
+    $route = new Route('GET', '/test-only/legacy-staff/{tenant}/reports', static fn (): Response => response('stale report'));
+    $route->name('reports.summary');
+    $request = Request::create('/test-only/legacy-staff/'.$previous->getKey().'/reports');
+    $route->bind($request);
+    $request->setRouteResolver(static fn (): Route => $route);
+
+    $response = app(TeamsPermission::class)->handle($request, static fn (): Response => response('stale report'));
+
+    expect($response->getStatusCode())->toBe(302)
+        ->and($response->headers->get('Location'))->toBe(route('staff.dashboard', ['tenant' => $current->getKey()]))
+        ->and($user->fresh()->current_team_id)->toBe($current->getKey());
+});

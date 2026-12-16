@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Listeners\RequireJournalApprovalForPosting;
 use App\Models\User;
 use App\Services\TeamManagementService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -12,6 +13,7 @@ use Liberu\Accounting\Core\Models\LegalEntity;
 use Liberu\Accounting\GeneralLedger\Actions\CreateJournal;
 use Liberu\Accounting\GeneralLedger\Actions\PostJournal as PostLedgerJournal;
 use Liberu\Accounting\GeneralLedger\Enums\JournalStatus;
+use Liberu\Accounting\GeneralLedger\Events\AuthorizingJournalPost;
 use Liberu\Accounting\GeneralLedger\Exceptions\InvalidJournal;
 use Liberu\Accounting\GeneralLedger\Models\JournalEntry;
 use Liberu\Accounting\JournalApprovals\Actions\DecideJournal;
@@ -311,4 +313,27 @@ it('rejects a selected-team change between the ownership lookup and the locked d
     expect($changed)->toBeTrue()
         ->and($approval->fresh()->status)->toBe(ApprovalStatus::Pending)
         ->and($approval->decisions()->count())->toBe(0);
+});
+
+it('refuses a journal approval when the book currency cannot be verified', function (): void {
+    [, $journal] = protectedLedgerJournal();
+    protectJournal($journal);
+    $approval = submitLedgerApproval($journal);
+    $reviewer = authenticatedApprovalReviewer($journal);
+    $approval = app(DecideJournal::class)->handle($approval, (string) $reviewer->getKey(), true);
+
+    $entityId = $journal->book()->firstOrFail()->legal_entity_id;
+    $entity = new LegalEntity();
+    $scopes = $entity->getAllGlobalScopes();
+    try {
+        LegalEntity::addGlobalScope('unavailableCurrency', fn ($query) => $query->whereKeyNot($entityId));
+        $authorization = new AuthorizingJournalPost($journal);
+        expect(fn () => app(RequireJournalApprovalForPosting::class)->handle($authorization))
+            ->toThrow(InvalidJournal::class, 'does not match the posting candidate');
+    } finally {
+        $entity->setAllGlobalScopes($scopes);
+    }
+
+    expect($journal->refresh()->status)->toBe(JournalStatus::Draft)
+        ->and($approval->refresh()->status)->toBe(ApprovalStatus::Approved);
 });

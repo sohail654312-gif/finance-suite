@@ -41,3 +41,23 @@ it('imports chart rows through the real action, reports invalid rows and exports
 
     Livewire::test(ListChartOfAccounts::class)->callAction('exportAccounts')->assertFileDownloaded('chart-of-accounts.csv');
 });
+
+it('reads the revenue and expense section labels and does not seed a chart before a panel tenant is selected', function (): void {
+    $owner = User::factory()->create();
+    $team = app(TeamManagementService::class)->createPersonalTeamForUser($owner);
+    $records = collect(['revenue', 'expense'])->map(fn (string $type): Account => Account::factory()->create([
+        'team_id' => $team->getKey(), 'account_name' => 'Synthetic chart '.$type, 'account_type' => $type,
+        'normal_balance' => $type === 'revenue' ? 'credit' : 'debit',
+    ]));
+    $before = Account::query()->orderBy('id')->get()->map->getRawOriginal()->all();
+    $this->actingAs($owner->fresh());
+    Filament::setCurrentPanel(Filament::getPanel('app'));
+    Filament::setTenant(null, isQuiet: true);
+
+    Livewire::test(ListChartOfAccounts::class)->assertCanSeeTableRecords($records->all())
+        ->assertSee('Synthetic chart revenue')->assertSee('Synthetic chart expense')
+        ->callAction('provisionChart')->assertHasNoActionErrors()->assertNotNotified('Chart already exists; nothing added.');
+
+    expect(Account::query()->orderBy('id')->get()->map->getRawOriginal()->all())->toBe($before)
+        ->and(JournalEntry::query()->count())->toBe(0);
+});

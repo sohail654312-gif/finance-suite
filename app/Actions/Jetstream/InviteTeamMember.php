@@ -61,17 +61,19 @@ class InviteTeamMember implements InvitesTeamMembers
      */
     protected function rules(Team $team): array
     {
-        return array_filter([
+        $rules = [
             'email' => [
                 'required', 'email',
                 Rule::unique(Jetstream::teamInvitationModel())->where(function (Builder $query) use ($team): void {
                     $query->where('team_id', $team->id);
                 }),
             ],
-            'role' => Jetstream::hasRoles()
-                            ? ['required', 'string', new Role()]
-                            : null,
-        ]);
+        ];
+        if (Jetstream::hasRoles()) {
+            $rules['role'] = ['required', 'string', new Role()];
+        }
+
+        return $rules;
     }
 
     /**

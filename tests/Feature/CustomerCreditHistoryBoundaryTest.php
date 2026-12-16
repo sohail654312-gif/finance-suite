@@ -393,3 +393,14 @@ it('records a synthetic compound credit calculation using only active ordinary r
         ->and($draft->fresh()->total_amount)->toBe('105.50')
         ->and($draft->applicationTotal())->toBe('0.00');
 });
+
+it('recalculates a stored customer credit in local maintenance without a browser identity', function (): void {
+    auth()->forgetGuards();
+    expect(auth()->check())->toBeFalse()->and(request()->route())->toBeNull();
+    $this->creditHistoryItem->update(['unit_price' => '104.01']);
+    $memo = $this->creditHistoryMemo->fresh();
+    expect($memo->total_amount)->toBe('104.01')
+        ->and($memo->amount_applied)->toBe('40.00')
+        ->and($memo->amount_remaining)->toBe('64.01')
+        ->and(CreditMemoApplication::count())->toBe(1);
+});

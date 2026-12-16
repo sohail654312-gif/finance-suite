@@ -21,6 +21,7 @@ use App\Models\User;
 use App\Models\Vendor;
 use App\Models\VendorCredit;
 use App\Services\ApprovalService;
+use App\Services\ApprovalSourceLock;
 use App\Services\BillPaymentPostingService;
 use App\Services\BillPostingService;
 use App\Services\FinancialStatementService;
@@ -638,3 +639,53 @@ it('preserves a draft bill with inconsistent line evidence instead of creating a
         ->and($this->payableExpense->fresh()->balance)->toBe('0.00');
     Http::assertNothingSent();
 })->with(['historical line amount', 'unreviewed line tax']);
+
+it('prevents a posted supplier bill from silently gaining a soft-deletion timestamp', function (): void {
+    app(BillPostingService::class)->post($this->nativeBill);
+    $bill = $this->nativeBill->fresh();
+    $before = $bill->getRawOriginal();
+    $bill->forceFill(['deleted_at' => now()]);
+
+    expect(fn () => $bill->saveQuietly())->toThrow(DomainException::class, 'Posted payable history cannot be deleted.')
+        ->and($this->nativeBill->fresh()->getRawOriginal())->toBe($before)
+        ->and(JournalEntry::query()->where('is_posted', true)->count())->toBe(1);
+});
+
+it('keeps an unposted bill unchanged when its vendor cannot be verified', function (): void {
+    $vendor = Vendor::findOrFail($this->nativeBill->vendor_id);
+    $scopes = $vendor->getAllGlobalScopes();
+    try {
+        Vendor::addGlobalScope('unavailableVendor', fn ($query) => $query->whereKeyNot($vendor->getKey()));
+        expect(fn () => app(BillPostingService::class)->post($this->nativeBill))
+            ->toThrow(DomainException::class, 'Bill vendor must belong to the posting team');
+    } finally {
+        $vendor->setAllGlobalScopes($scopes);
+    }
+    expect($this->nativeBill->fresh()->journal_entry_id)->toBeNull()->and(JournalEntry::count())->toBe(0);
+});
+
+it('refuses stale supplier payment references without changing the source or any ledger', function (string $operation): void {
+    $opening = app(BillPostingService::class)->post($this->nativeBill);
+    $payment = $this->nativeBill->recordPayment(['payment_date' => '2026-06-02', 'amount' => '11.20']);
+    $otherBill = Bill::factory()->create(['team_id' => $this->payableTeam->getKey(),
+        'vendor_id' => $this->nativeBill->vendor_id, 'status' => 'open']);
+    $reads = 0;
+    BillPayment::retrieved(function (BillPayment $row) use ($payment, $otherBill, $operation, &$reads): void {
+        if (array_key_exists($row->getKeyName(), $row->getAttributes())
+            && $row->is($payment) && ++$reads === ($operation === 'review' ? 1 : 2)) {
+            // Simulate a mismatched read on the locked model; never edit the stored payment.
+            $row->bill_id = $otherBill->getKey();
+        }
+    });
+
+    if ($operation === 'review') {
+        expect(fn () => DB::transaction(fn () => app(ApprovalSourceLock::class)->acquire($payment)))
+            ->toThrow(ApprovalDeniedException::class, 'Payment source changed; reload before reviewing it');
+    } else {
+        expect(fn () => app(BillPaymentPostingService::class)->post($payment))
+            ->toThrow(DomainException::class, 'Bill payment source changed; reload before posting');
+    }
+    expect((int) $payment->fresh()->bill_id)->toBe((int) $this->nativeBill->getKey())
+        ->and($payment->fresh()->journal_entry_id)->toBeNull()
+        ->and(JournalEntry::query()->sole()->getKey())->toBe($opening->getKey());
+})->with(['review', 'posting']);

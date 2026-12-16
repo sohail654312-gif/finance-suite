@@ -439,3 +439,29 @@ it('reports the ordinary native void decision only after recording the unused al
         ->and(JournalEntry::query()->count())->toBe(0);
     Http::assertNothingSent();
 });
+
+it('normalises an unused supplier credit from a blank imported status before the row is saved', function (): void {
+    $credit = new VendorCredit([
+        'team_id' => $this->creditActor->current_team_id,
+        'vendor_id' => $this->creditVendor->getKey(),
+        'credit_date' => '2026-12-16', 'reason' => 'billing_error',
+        'vendor_credit_number' => 'SYNTHETIC-HISTORICAL-01', 'status' => '', 'total_amount' => '15.03',
+    ]);
+    expect($credit->saveQuietly())->toBeTrue()
+        ->and($credit->fresh()->status)->toBe('open')
+        ->and($credit->fresh()->amount_remaining)->toBe('15.03')
+        ->and($credit->applications()->count())->toBe(0)
+        ->and(JournalEntry::query()->count())->toBe(0);
+});
+
+it('updates local maintenance notes without changing the supplier credit history', function (): void {
+    $this->credit->applyToBill($this->creditBill->getKey(), '23.01');
+    auth()->forgetGuards();
+    expect(auth()->check())->toBeFalse()->and(request()->route())->toBeNull();
+    $this->credit->fresh()->update(['notes' => 'Synthetic local record review']);
+    $memo = $this->credit->fresh();
+    expect($memo->notes)->toBe('Synthetic local record review')
+        ->and($memo->amount_applied)->toBe('23.01')
+        ->and($memo->amount_remaining)->toBe('76.99')->and(VendorCreditApplication::count())->toBe(1);
+    Http::assertNothingSent();
+});

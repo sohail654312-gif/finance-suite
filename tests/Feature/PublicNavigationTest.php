@@ -16,3 +16,13 @@ it('renders nested navigation in order and escapes labels and allowed links', fu
         ->not->toContain('<Financial guide>', 'custom-scheme:example');
     expect(strpos($html, 'Finance &amp; Reports'))->toBeLessThan(strpos($html, 'Last link'));
 });
+
+it('leaves a navigation group usable when its label has no landing URL', function (): void {
+    $parent = Menu::create(['name' => 'Reports collection', 'url' => '', 'order' => 1]);
+    Menu::create(['parent_id' => $parent->getKey(), 'name' => 'Monthly report', 'url' => '/reports/monthly', 'order' => 1]);
+
+    $html = app(MenuService::class)->buildMenu()->render();
+
+    expect($html)->toContain('href="#"', 'Reports collection', 'href="/reports/monthly"', 'Monthly report')
+        ->not->toContain('href=""');
+});

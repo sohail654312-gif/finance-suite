@@ -104,6 +104,27 @@ class BillingServiceTest extends TestCase
         $this->assertSame(2, Invoice::where('customer_id', $sub->customer_id)->count());
     }
 
+    public function test_a_schedule_without_available_plan_evidence_does_not_bill_or_advance(): void
+    {
+        $subscription = $this->activeSub('active', '2026-06-15')->refresh();
+        $before = $subscription->getRawOriginal();
+        $events = Subscription::getEventDispatcher();
+        Subscription::setEventDispatcher(clone $events);
+        try {
+            Subscription::retrieved(static function (Subscription $row): void {
+                // Model an integration read whose related catalog plan is unavailable.
+                $row->setRelation('plan', null);
+            });
+            $this->assertSame(0, app(SubscriptionBillingService::class)->generateDueInvoices($subscription));
+        } finally {
+            Subscription::setEventDispatcher($events);
+        }
+
+        $this->assertSame($before, $subscription->fresh()->getRawOriginal());
+        $this->assertDatabaseCount('invoices', 0);
+        $this->assertDatabaseCount('invoice_items', 0);
+    }
+
     public function test_stale_scheduler_snapshot_does_not_draft_the_same_cycle_twice(): void
     {
         $subscription = $this->activeSub('active', '2026-06-15');

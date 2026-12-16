@@ -254,3 +254,27 @@ it('does not reopen a disconnected synthetic link when a prior request asked for
         ->and($this->plaidConnection->fresh()->status)->toBe('disconnected')
         ->and(Transaction::count())->toBe(0);
 });
+
+it('does not request new provider data if the locked connection is no longer active', function (): void {
+    $before = $this->plaidConnection->fresh()->getRawOriginal();
+    $reads = 0;
+    $events = BankConnection::getEventDispatcher();
+    BankConnection::setEventDispatcher(clone $events);
+    try {
+        BankConnection::retrieved(static function (BankConnection $connection) use (&$reads): void {
+            if (++$reads === 2) {
+                $connection->status = 'inactive';
+            }
+        });
+        expect(fn () => executePlaidSync($this->plaidConnection))
+            ->toThrow(LogicException::class, 'Plaid connection must remain active.');
+    } finally {
+        BankConnection::setEventDispatcher($events);
+    }
+
+    expect($reads)->toBeGreaterThanOrEqual(2)
+        ->and($this->plaidConnection->fresh()->getRawOriginal())->toBe($before)
+        ->and(Transaction::query()->count())->toBe(0)
+        ->and(BankFeedTransaction::query()->count())->toBe(0);
+    Http::assertNothingSent();
+});

@@ -436,31 +436,21 @@ class PlaidController extends Controller
      */
     public function handleOAuthRedirect(Request $request): JsonResponse
     {
-        try {
-            $oauthStateId = $request->input('oauth_state_id');
-
-            if (! is_string($oauthStateId) || trim($oauthStateId) === '' || strlen($oauthStateId) > 255) {
-                return response()->json([
-                    'success' => false,
-                    'message' => 'Missing OAuth state ID',
-                ], 400);
-            }
-
-            // Return success - the frontend will handle completing the Link flow
-            return response()->json([
-                'success' => true,
-                'message' => 'OAuth redirect received successfully',
-                'oauth_state_id' => $oauthStateId,
-            ]);
-        } catch (Throwable $e) {
-            Log::error('Failed to handle Plaid OAuth redirect', [
-                'exception_type' => $e::class,
-            ]);
-
+        $oauthStateId = $request->input('oauth_state_id');
+        if (! is_string($oauthStateId) || trim($oauthStateId) === '' || strlen($oauthStateId) > 255
+            || ! mb_check_encoding($oauthStateId, 'UTF-8')) {
             return response()->json([
                 'success' => false,
-                'message' => 'Failed to handle OAuth redirect',
-            ], 500);
+                'message' => 'Missing OAuth state ID',
+            ], 400);
         }
+
+        // Only acknowledge the validated redirect. Linking stays with the
+        // separately authorized embedded flow.
+        return response()->json([
+            'success' => true,
+            'message' => 'OAuth redirect received successfully',
+            'oauth_state_id' => $oauthStateId,
+        ]);
     }
 }

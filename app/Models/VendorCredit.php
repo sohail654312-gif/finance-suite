@@ -85,9 +85,6 @@ class VendorCredit extends Model
             if (empty($credit->vendor_credit_number)) {
                 $credit->vendor_credit_number = self::generateCreditNumber();
             }
-            if (empty($credit->status)) {
-                $credit->status = 'open';
-            }
         });
 
     }

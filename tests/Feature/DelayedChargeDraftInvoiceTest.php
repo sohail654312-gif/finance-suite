@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Filament\App\Resources\DelayedCharges\Pages\CreateDelayedCharge;
 use App\Filament\App\Resources\DelayedCharges\Pages\ListDelayedCharges;
+use App\Models\Account;
 use App\Models\Customer;
 use App\Models\DelayedCharge;
 use App\Models\Invoice;
@@ -208,5 +209,25 @@ it('normalises an omitted status on a local legacy import without making a journ
         ->and($charge->invoice_id)->toBeNull()
         ->and($this->draftInvoice->items()->count())->toBe(0)
         ->and(JournalEntry::query()->count())->toBe(0);
+    Http::assertNothingSent();
+});
+
+it('keeps a delayed charge pending when its account projection cannot be verified', function (): void {
+    $account = Account::factory()->create([
+        'team_id' => $this->chargeTeam->id, 'user_id' => $this->chargeOwner->id, 'account_type' => 'revenue',
+    ]);
+    $charge = DelayedCharge::forceCreate(['team_id' => $this->chargeTeam->id, 'customer_id' => $this->independentCustomer->id,
+        'account_id' => $account->getKey(), 'charge_date' => '2026-12-01', 'description' => 'Synthetic service',
+        'quantity' => 1, 'unit_price' => '11.20']);
+    $scopes = $account->getAllGlobalScopes();
+    try {
+        Account::addGlobalScope('unavailableAccount', fn ($query) => $query->whereKeyNot($account->getKey()));
+        expect(fn () => $charge->addToInvoice($this->draftInvoice->id))
+            ->toThrow(DomainException::class, 'account must belong to this workspace');
+    } finally {
+        $account->setAllGlobalScopes($scopes);
+    }
+    expect($charge->fresh()->status)->toBe('pending')->and($charge->fresh()->invoice_id)->toBeNull()
+        ->and($this->draftInvoice->items()->count())->toBe(0)->and(JournalEntry::count())->toBe(0);
     Http::assertNothingSent();
 });

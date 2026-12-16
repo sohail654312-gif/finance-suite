@@ -90,3 +90,22 @@ it('fails a rejected public sync safely without reflecting provider-controlled c
         ->assertExactJson(['success' => false, 'message' => 'Failed to sync transactions.']);
     expect(Transaction::count())->toBe(0)->and($this->entryConnection->fresh()->plaid_cursor)->toBeNull();
 });
+
+it('ends a synthetic sync when the reviewer loses access before the job begins', function (): void {
+    $accountant = User::factory()->create(['current_team_id' => $this->entryTeam->id]);
+    $this->entryTeam->users()->attach($accountant->id, ['role' => 'accountant']);
+    $this->actingAs($accountant);
+    $reads = 0;
+    BankConnection::retrieved(function (BankConnection $stored) use ($accountant, &$reads): void {
+        if ($stored->is($this->entryConnection) && ++$reads === 2) {
+            $this->entryTeam->users()->detach($accountant->id);
+        }
+    });
+
+    $this->postJson('/api/plaid/connections/'.$this->entryConnection->id.'/sync')->assertForbidden()
+        ->assertExactJson(['success' => false, 'message' => 'Unauthorized']);
+    expect($reads)->toBeGreaterThanOrEqual(2)
+        ->and(Transaction::count())->toBe(0)
+        ->and($this->entryConnection->fresh()->plaid_cursor)->toBeNull();
+    Http::assertNothingSent();
+});

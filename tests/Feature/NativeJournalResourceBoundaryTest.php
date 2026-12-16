@@ -12,6 +12,9 @@ use App\Models\JournalEntryLine;
 use App\Models\User;
 use App\Services\TeamManagementService;
 use Filament\Facades\Filament;
+use Illuminate\Routing\Route;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Validation\ValidationException;
 use Livewire\Livewire;
 
 beforeEach(function (): void {
@@ -133,4 +136,77 @@ it('rolls back an accounting line edit if a later line cannot be persisted', fun
     expect($entry->fresh()->memo)->toBe('Original draft memo')
         ->and($entry->fresh()->is_posted)->toBeFalse()
         ->and($entry->lines()->orderBy('id')->get()->map->getRawOriginal()->all())->toBe($linesBefore);
+});
+
+it('requires a signed-in accounting identity when a normal browser journal session has ended', function (): void {
+    $entry = JournalEntry::factory()->create(['team_id' => $this->journalUiTeam->getKey()]);
+    foreach ($this->journalUiPayload['lines'] as $line) {
+        $entry->lines()->create($line);
+    }
+    $before = $entry->fresh()->getRawOriginal();
+    Auth::guard('web')->logout();
+    $request = request();
+    $savedResolver = $request->getRouteResolver();
+    $request->setRouteResolver(static fn () => new Route('POST', '/synthetic/journal', static fn () => null));
+    try {
+        expect(fn () => $entry->post())->toThrow(DomainException::class, 'Journal posting requires an authenticated team member.');
+    } finally {
+        $request->setRouteResolver($savedResolver);
+    }
+
+    expect($entry->fresh()->getRawOriginal())->toBe($before)
+        ->and(JournalEntry::query()->where('is_posted', true)->count())->toBe(0);
+});
+
+it('keeps a journal unposted if an older account projection cannot supply a valid normal balance', function (): void {
+    $entry = JournalEntry::factory()->create(['team_id' => $this->journalUiTeam->getKey()]);
+    foreach ($this->journalUiPayload['lines'] as $line) {
+        $entry->lines()->create($line);
+    }
+    $accountId = $this->journalUiDebit->getKey();
+    $before = [$entry->fresh()->getRawOriginal(), $this->journalUiDebit->fresh()->getRawOriginal()];
+    $events = Account::getEventDispatcher();
+    Account::setEventDispatcher(clone $events);
+    try {
+        Account::retrieved(static function (Account $account) use ($accountId): void {
+            if ($account->getKey() === $accountId) {
+                $account->normal_balance = 'unknown legacy direction';
+            }
+        });
+        expect(fn () => $entry->post())->toThrow(DomainException::class, 'Journal accounts must have a valid normal balance.');
+    } finally {
+        Account::setEventDispatcher($events);
+    }
+    expect([$entry->fresh()->getRawOriginal(), $this->journalUiDebit->fresh()->getRawOriginal()])->toBe($before)
+        ->and(JournalEntry::query()->where('is_posted', true)->count())->toBe(0);
+});
+
+it('refuses validation of a previously open draft editor once its journal is posted', function (): void {
+    $entry = JournalEntry::factory()->create(['team_id' => $this->journalUiTeam->getKey()]);
+    foreach ($this->journalUiPayload['lines'] as $line) {
+        $entry->lines()->create($line);
+    }
+    $editor = new class() extends EditJournalEntry
+    {
+        public function verifyDraft(): void
+        {
+            $this->beforeValidate();
+        }
+    };
+    $editor->record = $entry->fresh();
+    $editor->data = ['lines' => $this->journalUiPayload['lines']];
+    $editor->verifyDraft();
+
+    $entry->post();
+    $editor->record = $entry->fresh();
+    $before = $editor->record->getRawOriginal();
+    try {
+        $editor->verifyDraft();
+        $this->fail('Posted journals must not pass draft form validation.');
+    } catch (ValidationException $error) {
+        expect($error->errors())->toBe(['data.lines' => ['Posted journal entries must be reversed instead of edited.']]);
+    }
+
+    expect($entry->fresh()->getRawOriginal())->toBe($before)
+        ->and($entry->lines()->count())->toBe(3);
 });

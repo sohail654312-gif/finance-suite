@@ -61,12 +61,14 @@ class AddTeamMember implements AddsTeamMembers
      */
     protected function rules(): array
     {
-        return array_filter([
+        $rules = [
             'email' => ['required', 'email', 'exists:users'],
-            'role' => Jetstream::hasRoles()
-                            ? ['required', 'string', new Role()]
-                            : null,
-        ]);
+        ];
+        if (Jetstream::hasRoles()) {
+            $rules['role'] = ['required', 'string', new Role()];
+        }
+
+        return $rules;
     }
 
     /**

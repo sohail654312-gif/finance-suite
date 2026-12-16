@@ -101,6 +101,12 @@ class RevolutController extends Controller
                 throw new InvalidArgumentException('The provider did not return valid connection credentials.');
             }
 
+            // An omitted provider lifetime remains unknown, not a guessed expiry.
+            $expiresAt = null;
+            if (isset($tokenData['expires_in'])) {
+                $expiresAt = now()->addSeconds((int) $tokenData['expires_in']);
+            }
+
             $connection = BankConnection::create([
                 'user_id' => $user->id,
                 'team_id' => $teamId,
@@ -108,9 +114,7 @@ class RevolutController extends Controller
                 'institution_name' => 'Revolut Business',
                 'revolut_access_token' => $tokenData['access_token'],
                 'revolut_refresh_token' => $tokenData['refresh_token'] ?? null,
-                'revolut_token_expires_at' => isset($tokenData['expires_in'])
-                    ? now()->addSeconds($tokenData['expires_in'])
-                    : null,
+                'revolut_token_expires_at' => $expiresAt,
                 'status' => 'active',
             ]);
 

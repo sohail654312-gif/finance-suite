@@ -7,7 +7,9 @@ namespace Tests\Feature;
 use App\Models\Account;
 use App\Models\Team;
 use App\Models\User;
+use App\Services\TeamManagementService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Schema;
 use Tests\TestCase;
 
 /**
@@ -34,6 +36,22 @@ class BackfillTenancyTest extends TestCase
         $this->assertSame($personal->id, $user->current_team_id, 'current team selected');
         $this->assertSame($personal->id, $nullRow->fresh()->team_id, 'NULL team_id backfilled from user');
         $this->assertSame($otherTeam->id, $assignedRow->fresh()->team_id, 'already-scoped row untouched');
+    }
+
+    public function test_can_dry_run_during_an_upgrade_before_the_optional_audit_log_table_exists(): void
+    {
+        $user = User::factory()->create();
+        $team = app(TeamManagementService::class)->createPersonalTeamForUser($user);
+        $row = Account::factory()->create(['user_id' => $user->getKey(), 'team_id' => null]);
+        // Disposable migration state, rolled back by RefreshDatabase.
+        Schema::dropIfExists('audit_logs');
+
+        $this->artisan('teams:backfill-tenancy', ['--dry-run' => true])
+            ->expectsOutput('[dry-run] Backfilled team_id on 1 row(s).')->assertSuccessful();
+
+        $this->assertNull($row->fresh()->team_id);
+        $this->assertSame($team->getKey(), $user->fresh()->current_team_id);
+        $this->assertFalse(Schema::hasTable('audit_logs'));
     }
 
     public function test_dry_run_writes_nothing(): void

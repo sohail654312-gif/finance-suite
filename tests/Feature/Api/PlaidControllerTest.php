@@ -471,6 +471,15 @@ class PlaidControllerTest extends TestCase
             ]);
     }
 
+    public function test_oauth_status_page_does_not_link_an_account_for_a_blank_redirect_state(): void
+    {
+        Http::preventStrayRequests();
+        $this->getJson('/api/plaid/oauth-redirect?oauth_state_id=%20%20')
+            ->assertStatus(400)->assertJsonPath('success', false);
+        $this->assertDatabaseCount('bank_connections', 0);
+        Http::assertNothingSent();
+    }
+
     public function test_recheck_blocks_expired_accounting_membership_before_provider_activity(): void
     {
         $team = Team::findOrFail($this->user->current_team_id);

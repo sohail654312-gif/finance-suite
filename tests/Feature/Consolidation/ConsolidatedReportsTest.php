@@ -8,6 +8,7 @@ use App\Filament\App\Pages\ConsolidatedReports;
 use App\Models\ConsolidationGroup;
 use App\Models\Team;
 use App\Models\User;
+use App\Services\ConsolidationService;
 use Filament\Facades\Filament;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Livewire\Livewire;
@@ -92,5 +93,38 @@ class ConsolidatedReportsTest extends TestCase
         $page->set('data.consolidation_group_id', 99999)
             ->call('generate')
             ->assertSet('profitAndLoss', null)->assertSet('balanceSheet', null)->assertSet('cashFlow', null);
+    }
+
+    public function test_does_not_publish_a_group_snapshot_when_a_member_workspace_becomes_inactive_before_the_read(): void
+    {
+        $owner = User::factory()->create();
+        $a = $this->team($owner);
+        $b = $this->team($owner);
+        $group = ConsolidationGroup::create(['name' => 'Synthetic changing group', 'owner_team_id' => $a->getKey()]);
+        $group->members()->sync([$a->getKey(), $b->getKey()]);
+        $this->actingAs($owner);
+        $this->mock(ConsolidationService::class)->shouldNotReceive('consolidatedProfitAndLoss');
+
+        $events = ConsolidationGroup::getEventDispatcher();
+        ConsolidationGroup::setEventDispatcher(clone $events);
+        try {
+            ConsolidationGroup::retrieved(static function () use ($b): void {
+                // The next authority check must use the changed persisted workspace.
+                Team::whereKey($b->getKey())->update(['status' => 'inactive']);
+            });
+            $page = new ConsolidatedReports();
+            $page->data = [
+                'consolidation_group_id' => $group->getKey(), 'start_date' => '2026-01-01', 'end_date' => '2026-12-31',
+            ];
+            $page->generate();
+        } finally {
+            ConsolidationGroup::setEventDispatcher($events);
+        }
+
+        $this->assertNull($page->profitAndLoss);
+        $this->assertNull($page->balanceSheet);
+        $this->assertNull($page->cashFlow);
+        $this->assertCount(2, $group->members()->get());
+        $this->assertSame('inactive', $b->fresh()->status);
     }
 }

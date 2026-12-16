@@ -13,6 +13,15 @@ use RuntimeException;
 
 class BankStatementImportService
 {
+    public function importUploadedStatement(string $path, BankStatement $statement): Collection
+    {
+        return match (strtolower(pathinfo($path, PATHINFO_EXTENSION))) {
+            'csv' => $this->importFromCsv($path, $statement),
+            'ofx' => $this->importFromOfx($path, $statement),
+            default => throw new RuntimeException('Unsupported file format'),
+        };
+    }
+
     public function importFromCsv(string $filePath, BankStatement $bankStatement): Collection
     {
         $transactions = collect();

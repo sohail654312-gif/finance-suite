@@ -7,6 +7,7 @@ namespace Tests\Feature\Api;
 use App\Jobs\SyncPlaidTransactionsJob;
 use App\Models\BankConnection;
 use App\Models\User;
+use App\Services\PlaidService;
 use Firebase\JWT\JWT;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Bus;
@@ -193,6 +194,34 @@ class PlaidWebhookControllerTest extends TestCase
         ], $body);
 
         $response->assertStatus(401);
+    }
+
+    public function test_reuses_a_verified_mock_key_for_readiness_status_without_fetching_or_dispatching_a_second_time(): void
+    {
+        Queue::fake();
+        $this->fakeKeyOk();
+        $body = json_encode(['webhook_type' => 'ITEM', 'webhook_code' => 'WEBHOOK_UPDATE_ACKNOWLEDGED',
+            'item_id' => $this->connection->plaid_item_id], JSON_THROW_ON_ERROR);
+        $headers = ['plaid-verification' => $this->jwtFor($body)];
+        $service = app(PlaidService::class);
+
+        $this->assertTrue($service->verifyWebhookSignature($body, $headers));
+        $this->assertTrue($service->verifyWebhookSignature($body, $headers));
+
+        Http::assertSentCount(1);
+        Queue::assertNothingPushed();
+    }
+
+    public function test_returns_false_if_the_mocked_key_network_lookup_interrupts_verification(): void
+    {
+        Queue::fake();
+        Http::fake(['sandbox.plaid.com/webhook_verification_key/get' => Http::failedConnection()]);
+        $body = json_encode(['webhook_type' => 'ITEM', 'webhook_code' => 'WEBHOOK_UPDATE_ACKNOWLEDGED'], JSON_THROW_ON_ERROR);
+        $service = app(PlaidService::class);
+
+        $this->assertFalse($service->verifyWebhookSignature($body, ['plaid-verification' => $this->jwtFor($body)]));
+        $this->assertSame('active', $this->connection->fresh()->status);
+        Queue::assertNothingPushed();
     }
 
     public function test_rejects_when_verification_key_unavailable(): void

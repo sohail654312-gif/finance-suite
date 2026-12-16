@@ -185,3 +185,52 @@ it('returns a stable failure when the local statement upload file is unavailable
         ->and(Transaction::query()->count())->toBe(0)
         ->and($statement->fresh()->getRawOriginal())->toBe($before);
 });
+
+it('does not display a presumed currency when the stored bank account is not present in the statement projection', function (): void {
+    $owner = User::factory()->create();
+    $team = app(TeamManagementService::class)->createPersonalTeamForUser($owner);
+    $team->forceFill(['accounting_setup' => ['currency' => 'PKR']])->save();
+    $account = Account::factory()->create(['team_id' => $team->getKey()]);
+    $statement = BankStatement::factory()->create([
+        'team_id' => $team->getKey(), 'account_id' => $account->getKey(), 'ending_balance' => '37.08',
+        'total_credits' => '37.08', 'total_debits' => '0.00',
+    ])->refresh();
+    $before = $statement->getRawOriginal();
+    $this->actingAs($owner->fresh());
+    Filament::setCurrentPanel(Filament::getPanel('app'));
+    Filament::setTenant($team, isQuiet: true);
+
+    $scopes = (new Account())->getAllGlobalScopes();
+    try {
+        Account::addGlobalScope('synthetic-projection-unavailable', static fn ($query) => $query->whereKeyNot($account->getKey()));
+        Livewire::test(ListBankStatements::class)->assertCanSeeTableRecords([$statement])
+            ->assertSee('37.08 (currency unknown)')->assertDontSee('PKR 37.08');
+    } finally {
+        Account::setAllGlobalScopes($scopes);
+    }
+
+    expect($statement->fresh()->getRawOriginal())->toBe($before)
+        ->and(Transaction::query()->count())->toBe(0);
+});
+
+it('rejects a normal unsupported statement format before writing rows and can still ingest a subsequent CSV', function (): void {
+    $owner = User::factory()->create();
+    $team = app(TeamManagementService::class)->createPersonalTeamForUser($owner);
+    $bank = Account::factory()->create(['team_id' => $team->getKey()]);
+    $statement = BankStatement::factory()->create([
+        'team_id' => $team->getKey(), 'account_id' => $bank->getKey(),
+        'total_credits' => '28.11', 'total_debits' => '0.00', 'ending_balance' => '28.11',
+    ])->refresh();
+    $disk = Storage::fake('local');
+    $contents = "Date,Description,Amount\n2026-12-01,Synthetic deposit,28.11\n";
+    $disk->put('ordinary-export.txt', $contents);
+    $disk->put('reexported.csv', $contents);
+    $service = app(BankStatementImportService::class);
+    $before = $statement->getRawOriginal();
+
+    expect(fn () => $service->importUploadedStatement($disk->path('ordinary-export.txt'), $statement))
+        ->toThrow(RuntimeException::class, 'Unsupported file format')
+        ->and(Transaction::query()->count())->toBe(0)
+        ->and($statement->fresh()->getRawOriginal())->toBe($before);
+    expect($service->importUploadedStatement($disk->path('reexported.csv'), $statement)->sole()->amount)->toBe('28.11');
+});

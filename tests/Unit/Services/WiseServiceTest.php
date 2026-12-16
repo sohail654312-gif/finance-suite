@@ -393,6 +393,15 @@ class WiseServiceTest extends TestCase
         Http::assertSent(fn ($request): bool => str_contains((string) $request->url(), 'api.transferwise.com'));
     }
 
+    public function test_stops_verification_if_the_configured_certificate_cannot_be_parsed(): void
+    {
+        Http::preventStrayRequests();
+
+        $this->assertFalse($this->service->verifyWebhookSignature('{"synthetic":true}',
+            base64_encode('synthetic-placeholder'), 'not a certificate fixture'));
+        Http::assertNothingSent();
+    }
+
     public function test_verify_webhook_signature_with_missing_public_key(): void
     {
         $bodyJson = '{"event_type":"transfers#state-change"}';

@@ -217,14 +217,8 @@ class BankStatementResource extends Resource
 
                         if (isset($data['statement_file'])) {
                             $path = Storage::disk('local')->path($data['statement_file']);
-                            $extension = pathinfo($path, PATHINFO_EXTENSION);
-
                             try {
-                                $transactions = match (strtolower($extension)) {
-                                    'csv' => $importService->importFromCsv($path, $record),
-                                    'ofx' => $importService->importFromOfx($path, $record),
-                                    default => throw new Exception('Unsupported file format')
-                                };
+                                $transactions = $importService->importUploadedStatement($path, $record);
 
                                 Notification::make()
                                     ->title('Import Complete')

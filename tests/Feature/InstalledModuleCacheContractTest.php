@@ -35,6 +35,8 @@ it('retains trusted installed module metadata across a serializing application c
             'enabled' => false, 'config' => [], 'dependencies' => [],
         ])
         ->and($registry->has('UnavailableFixture'))->toBeFalse()
+        ->and($registry->has('MissingEntrypoint'))->toBeFalse()
+        ->and(Module::where('name', 'MissingEntrypoint')->exists())->toBeFalse()
         ->and(Cache::has('finance.sprint.module.fixture'))->toBeTrue()
         ->and((new ModuleManager())->getAllModulesInfo())->toBe($registry->getAllModulesInfo());
     Log::shouldHaveReceived('warning')->with('Configured module could not be loaded.', [

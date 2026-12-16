@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Http\Controllers\LoginController;
+use App\Http\Middleware\Authenticate;
 use App\Http\Middleware\RedirectIfAuthenticated;
 use App\Http\Middleware\RoleBasedRedirect;
 use App\Http\Middleware\ScreeningDataEncryptor;
@@ -12,6 +13,7 @@ use Illuminate\Contracts\Auth\StatefulGuard;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Crypt;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Route;
 use Spatie\Permission\Models\Role;
 use Symfony\Component\HttpFoundation\Response;
@@ -116,4 +118,31 @@ it('invalidates the legacy session and drops non-authentication state on sign-ou
 
     $this->withSession(['synthetic-profile-marker' => 'old'])->post('/test-only/legacy-signout')
         ->assertRedirect('/admin/login')->assertSessionMissing('synthetic-profile-marker');
+});
+
+it('keeps the legacy login redirect browser-only for normal unauthenticated requests', function (): void {
+    $legacy = new class(app('auth')) extends Authenticate
+    {
+        public function destination(Request $request): ?string
+        {
+            return $this->redirectTo($request);
+        }
+    };
+    $web = Request::create('/synthetic-profile', server: ['HTTP_ACCEPT' => 'text/html']);
+    $json = Request::create('/synthetic-invoices', server: ['HTTP_ACCEPT' => 'application/json']);
+
+    expect($legacy->destination($web))->toBe(route('login'))
+        ->and($legacy->destination($json))->toBeNull();
+});
+
+it('retains one canonical broadcasting authentication route after framework bootstrap', function (): void {
+    Http::preventStrayRequests();
+    $registered = Route::getRoutes()->match(Request::create('/broadcasting/auth', 'POST'));
+    expect($registered->getActionName())->toContain('BroadcastController@authenticate')
+        ->and($registered->gatherMiddleware())->toContain('web');
+    $matching = collect(Route::getRoutes()->getRoutes())
+        ->filter(static fn ($route): bool => $route->uri() === 'broadcasting/auth'
+            && in_array('POST', $route->methods(), true));
+    expect($matching)->toHaveCount(1);
+    Http::assertNothingSent();
 });

@@ -284,3 +284,45 @@ it('does not verify a balanced supplier payment journal if its posting lines do 
         ->and(correctionPreviewState())->toBe($before);
     Http::assertNothingSent();
 })->with(['split posting' => true, 'wrong account' => false]);
+
+it('shows the date warning rather than calculations when the read-only correction service declines the selected date', function (): void {
+    $payment = correctionPreviewPayment($this->previewBill, '30.01');
+    Filament::setCurrentPanel(Filament::getPanel('app'));
+    Filament::setTenant(null, isQuiet: true);
+    $record = $this->previewBill->fresh();
+    $before = correctionPreviewState();
+
+    $this->app->instance(SupplierPaymentCorrectionPreview::class, new class()
+    {
+        public function inspect(int $id, string $date): never
+        {
+            throw ValidationException::withMessages(['effective_date' => 'Synthetic date validation refusal.']);
+        }
+    });
+
+    Livewire::test(PaymentsRelationManager::class, ['ownerRecord' => $record, 'pageClass' => EditBill::class])
+        ->mountAction(TestAction::make('previewCorrection')->table($payment))
+        ->fillForm(['effective_date' => '2026-06-03'])
+        ->assertMountedActionModalSee('Enter a valid proposed effective date.')
+        ->assertMountedActionModalDontSee('Current bill outstanding');
+
+    expect(correctionPreviewState())->toBe($before);
+    Http::assertNothingSent();
+});
+
+it('marks a payment journal unverified when a cash account is unavailable from the review projection', function (): void {
+    $payment = correctionPreviewPayment($this->previewBill, '30.01');
+    $cash = Account::query()->where('team_id', $this->previewTeam->getKey())->where('account_number', 1000)->sole();
+    $before = correctionPreviewState();
+    $scopes = (new Account())->getAllGlobalScopes();
+    try {
+        Account::addGlobalScope('temporary-synthetic-projection', static fn ($query) => $query->whereKeyNot($cash->getKey()));
+        $result = app(SupplierPaymentCorrectionPreview::class)->inspect($payment->getKey(), '2026-06-03');
+    } finally {
+        Account::setAllGlobalScopes($scopes);
+    }
+
+    expect($result['payment_journal'])->toBe('inconsistent')
+        ->and(correctionPreviewState())->toBe($before);
+    Http::assertNothingSent();
+});

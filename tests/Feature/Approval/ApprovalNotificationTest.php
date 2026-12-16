@@ -8,6 +8,7 @@ use App\Models\ApprovalRequest;
 use App\Models\ApprovalRule;
 use App\Models\ApprovalStep;
 use App\Models\User;
+use App\Models\UserNotificationPreference;
 use App\Notifications\ApprovalRequestedNotification;
 use App\Services\TeamManagementService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -18,6 +19,36 @@ use Tests\TestCase;
 class ApprovalNotificationTest extends TestCase
 {
     use RefreshDatabase;
+
+    public function test_renders_an_opted_in_synthetic_sms_without_delivering_it(): void
+    {
+        Notification::fake();
+        $owner = User::factory()->create();
+        $team = app(TeamManagementService::class)->createPersonalTeamForUser($owner);
+        $rule = ApprovalRule::create([
+            'team_id' => $team->getKey(), 'approvable_type' => 'Bill', 'min_amount' => 0,
+            'steps' => ['manager'], 'is_active' => true,
+        ]);
+        $request = ApprovalRequest::create([
+            'team_id' => $team->getKey(), 'approvable_type' => 'Bill', 'approvable_id' => 17,
+            'rule_id' => $rule->getKey(), 'status' => ApprovalRequest::STATUS_PENDING, 'current_step' => 1,
+        ]);
+        $step = ApprovalStep::create([
+            'approval_request_id' => $request->getKey(), 'position' => 1,
+            'role' => 'manager', 'status' => ApprovalStep::STATUS_PENDING,
+        ]);
+        $owner->setRelation('notificationPreference', new UserNotificationPreference([
+            'mail_enabled' => false, 'database_enabled' => true, 'sms_enabled' => true, 'phone' => '+15005550006',
+        ]));
+
+        $notification = new ApprovalRequestedNotification($step);
+        $channels = $notification->via($owner);
+        $this->assertContains('database', $channels);
+        $this->assertNotContains('mail', $channels);
+        $this->assertCount(2, $channels);
+        $this->assertSame('Approval required for Bill #17.', $notification->toSms($owner));
+        Notification::assertNothingSent();
+    }
 
     public function test_dispatch_to_role_notifies_only_the_role_holder_on_the_team(): void
     {

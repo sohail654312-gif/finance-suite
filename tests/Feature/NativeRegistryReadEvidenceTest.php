@@ -8,6 +8,7 @@ use App\Filament\Admin\Resources\Payrolls\Pages\EditPayroll;
 use App\Filament\App\Resources\AssetAcquisitions\Pages\EditAssetAcquisition;
 use App\Filament\App\Resources\Companies\Pages\EditCompany;
 use App\Filament\App\Resources\PurchaseOrders\Pages\EditPurchaseOrder;
+use App\Filament\App\Resources\Suppliers\SupplierResource;
 use App\Filament\App\Resources\TimeEntries\Pages\EditTimeEntry;
 use App\Models\Account;
 use App\Models\Asset;
@@ -111,3 +112,11 @@ it('loads the persisted native accounting registry detail without changing its r
     ['asset acquisition', 'app'], ['company', 'app'], ['purchase order', 'app'], ['time', 'app'],
     ['budget', 'admin'], ['expense', 'admin'], ['payroll', 'admin'],
 ]);
+
+it('uses the generic supplier label until a record is selected', function (): void {
+    $resource = SupplierResource::class;
+    $before = Supplier::query()->count();
+
+    expect($resource::getRecordTitle(null))->toBe($resource::getModelLabel())
+        ->and(Supplier::query()->count())->toBe($before);
+});

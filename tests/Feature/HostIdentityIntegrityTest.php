@@ -22,6 +22,7 @@ use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Validation\ValidationException;
+use Laravel\Jetstream\Jetstream;
 use Laravel\Jetstream\Mail\TeamInvitation;
 use Spatie\Permission\Models\Role;
 
@@ -238,3 +239,25 @@ it('does not report successful credential or profile changes if persistence is c
         User::setEventDispatcher($events);
     }
 })->with(['password update', 'password reset', 'profile']);
+
+it('keeps default membership and one fake invitation valid when the optional role catalog is not configured', function (): void {
+    Mail::fake();
+    $owner = User::factory()->create();
+    $team = app(TeamManagementService::class)->createPersonalTeamForUser($owner);
+    $member = User::factory()->create();
+    $roles = Jetstream::$roles;
+    Jetstream::$roles = [];
+    try {
+        app(AddTeamMember::class)->add($owner, $team, $member->email);
+        app(InviteTeamMember::class)->invite($owner, $team, 'synthetic-unregistered-invite@example.test');
+    } finally {
+        Jetstream::$roles = $roles;
+    }
+
+    expect($team->fresh()->hasUser($member))->toBeTrue();
+    $this->assertDatabaseHas('team_user', ['team_id' => $team->getKey(), 'user_id' => $member->getKey(), 'role' => null]);
+    $this->assertDatabaseHas('team_invitations', [
+        'team_id' => $team->getKey(), 'email' => 'synthetic-unregistered-invite@example.test', 'role' => null,
+    ]);
+    Mail::assertSent(TeamInvitation::class);
+});

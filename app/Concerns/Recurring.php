@@ -196,10 +196,7 @@ trait Recurring
      *
      * @return array<string, mixed>
      */
-    protected function recurringDraftAttributes(): array
-    {
-        return [];
-    }
+    abstract protected function recurringDraftAttributes(): array;
 
     /**
      * Map the occurrence date onto this model's date column(s), e.g.

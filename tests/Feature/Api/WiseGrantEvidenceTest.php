@@ -20,20 +20,26 @@ beforeEach(function (): void {
     Sanctum::actingAs($this->wiseGrantOwner);
 });
 
-it('saves a well-formed initial mocked grant with its expiration and without exposing credentials', function (): void {
-    $initial = Cache::get('wise_oauth_state:'.$this->wiseGrantOwner->id);
-    expect($initial)->toBeNull();
+it('saves an initial mocked grant with the stated expiry, or leaves it unknown when omitted', function (?string $lifetime): void {
+    expect(Cache::get('wise_oauth_state:'.$this->wiseGrantOwner->id))->toBeNull();
+    $this->travelTo(now()->startOfSecond());
     $this->getJson('/api/wise/authorize')->assertOk();
     $grant = Cache::get('wise_oauth_state:'.$this->wiseGrantOwner->id);
-    Http::fake(['*/oauth/v2/token' => Http::response(['access_token' => 'synthetic-access', 'renewal' => 'ignored'])]);
+    $payload = ['access_token' => 'synthetic-access', 'renewal' => 'ignored'];
+    if ($lifetime !== null) {
+        $payload['expires_in'] = $lifetime;
+    }
+    Http::fake(['*/oauth/v2/token' => Http::response($payload)]);
 
     $response = $this->postJson('/api/wise/callback', ['code' => 'synthetic-code', 'state' => $grant['state']]);
     $response->assertCreated();
+    $stored = BankConnection::sole();
     expect($response->getContent())->not->toContain('synthetic-access')
-        ->and(BankConnection::sole()->wise_access_token)->toBe('synthetic-access')
-        ->and(BankConnection::sole()->wise_token_expires_at)->toBeNull();
+        ->and($stored->wise_access_token)->toBe('synthetic-access')
+        ->and($stored->wise_token_expires_at?->toIso8601String())
+        ->toBe($lifetime === null ? null : now()->addSeconds((int) $lifetime)->toIso8601String());
     Http::assertSentCount(1);
-});
+})->with([[null], ['600']]);
 
 it('consumes the mocked grant but does not create a connection for an invalid success reply', function (array $payload): void {
     $this->getJson('/api/wise/authorize')->assertOk();

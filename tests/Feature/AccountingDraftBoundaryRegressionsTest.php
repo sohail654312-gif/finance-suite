@@ -4,10 +4,14 @@ declare(strict_types=1);
 
 use App\Exceptions\ApprovalDeniedException;
 use App\Models\ApprovalRequest;
+use App\Models\ApprovalRule;
 use App\Models\Bill;
+use App\Models\BillPayment;
+use App\Models\Customer;
 use App\Models\Invoice;
 use App\Models\JournalEntry;
 use App\Models\Payment;
+use App\Models\SalesOrder;
 use App\Models\User;
 use App\Models\Vendor;
 use App\Services\ApprovalCandidateSnapshot;
@@ -76,4 +80,68 @@ it('updates the supplier bill subtotal from a locally imported line only once wi
         ->and($bill->fresh()->total_amount)->toBe('12.06')
         ->and($bill->items()->count())->toBe(1)
         ->and(JournalEntry::query()->count())->toBe(0);
+});
+
+it('can abandon unsaved draft records without changing an existing customer, supplier or review policy', function (): void {
+    $customer = Customer::factory()->create();
+    $vendor = Vendor::factory()->create();
+    $owner = User::factory()->create();
+    $team = app(TeamManagementService::class)->createPersonalTeamForUser($owner);
+    $rule = ApprovalRule::create([
+        'team_id' => $team->getKey(), 'approvable_type' => 'Invoice', 'min_amount' => '1.00',
+        'steps' => ['manager'], 'is_active' => true,
+    ]);
+    $before = [$customer->fresh()->getRawOriginal(), $vendor->fresh()->getRawOriginal(), $rule->fresh()->getRawOriginal()];
+
+    foreach ([new Customer(), new Vendor(), new Payment(), new ApprovalRule()] as $draft) {
+        expect($draft->delete())->toBeNull();
+    }
+
+    expect([$customer->fresh()->getRawOriginal(), $vendor->fresh()->getRawOriginal(), $rule->fresh()->getRawOriginal()])->toBe($before)
+        ->and(Payment::query()->count())->toBe(0)
+        ->and(JournalEntry::query()->count())->toBe(0);
+});
+
+it('records an ordinary sales confirmation without drafting an invoice until a separate conversion', function (): void {
+    $owner = User::factory()->create();
+    $team = app(TeamManagementService::class)->createPersonalTeamForUser($owner);
+    $customer = Customer::factory()->create(['team_id' => $team->getKey()]);
+    $order = SalesOrder::create([
+        'team_id' => $team->getKey(), 'customer_id' => $customer->getKey(), 'order_date' => '2026-12-16',
+        'status' => 'draft', 'subtotal_amount' => '8.25', 'tax_amount' => '0.00', 'total_amount' => '8.25',
+    ]);
+
+    $order->confirm();
+
+    expect($order->fresh()->status)->toBe('confirmed')
+        ->and($order->fresh()->total_amount)->toBe('8.25')
+        ->and($order->invoice()->exists())->toBeFalse()
+        ->and(JournalEntry::query()->count())->toBe(0);
+});
+
+it('leaves a supplier bill open when a stale operator attribution no longer matches the signed-in recorder', function (): void {
+    Http::preventStrayRequests();
+    $owner = User::factory()->create();
+    $team = app(TeamManagementService::class)->createPersonalTeamForUser($owner);
+    $priorRecorder = User::factory()->create();
+    $team->users()->attach($priorRecorder, ['role' => 'accountant']);
+    $this->actingAs($owner->fresh());
+    $vendor = Vendor::factory()->create(['team_id' => $team->getKey()]);
+    $bill = Bill::factory()->create([
+        'team_id' => $team->getKey(), 'vendor_id' => $vendor->getKey(), 'status' => 'open',
+        'total_amount' => '80.11', 'amount_paid' => '0.00',
+    ])->refresh();
+    $before = $bill->getRawOriginal();
+
+    $payment = new BillPayment();
+    $payment->forceFill([
+        'bill_id' => $bill->getKey(), 'requested_by' => $priorRecorder->getKey(),
+        'amount' => '15.00', 'payment_date' => '2026-12-16',
+    ]);
+
+    expect(fn () => $payment->save())->toThrow(DomainException::class, 'Payment maker must be the authenticated recorder.')
+        ->and($bill->fresh()->getRawOriginal())->toBe($before)
+        ->and($bill->payments()->count())->toBe(0)
+        ->and(JournalEntry::query()->count())->toBe(0);
+    Http::assertNothingSent();
 });

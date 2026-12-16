@@ -7,8 +7,11 @@ use App\Filament\App\Pages\PendingApprovals;
 use App\Filament\App\Resources\Invoices\Pages\ListInvoices;
 use App\Filament\App\Resources\JournalEntries\Pages\ListJournalEntries;
 use App\Models\Account;
+use App\Models\ApprovalRequest;
 use App\Models\ApprovalRule;
+use App\Models\ApprovalStep;
 use App\Models\Currency;
+use App\Models\Customer;
 use App\Models\Invoice;
 use App\Models\JournalEntry;
 use App\Models\Payment;
@@ -206,4 +209,65 @@ it('shows verified synthetic EUR currency after an independently reviewed source
         ->and([$invoice->fresh()->getRawOriginal(), $posted->fresh()->getRawOriginal()])->toBe($before)
         ->and(JournalEntry::where('is_posted', true)->count())->toBe(1);
     Http::assertNothingSent();
+});
+
+it('rolls back a prepared journal if the accounting review policy is no longer available at submission', function (): void {
+    Http::preventStrayRequests();
+    $team = $this->nativePostingTeam;
+    $invoice = nativeApprovalPostingSource('Invoice', $team);
+    $invoice->submitForApproval();
+    app(ApprovalService::class)->approve($invoice->approvalRequest()->sole()->steps()->sole(), $this->nativePostingChecker);
+    $policy = ApprovalRule::create(['team_id' => $team->getKey(), 'approvable_type' => 'JournalEntry',
+        'min_amount' => '0.00', 'steps' => ['manager'], 'is_active' => true]);
+    $before = $invoice->fresh()->getRawOriginal();
+    $events = JournalEntry::getEventDispatcher();
+    JournalEntry::setEventDispatcher(clone $events);
+    try {
+        JournalEntry::created(static function (JournalEntry $entry) use ($policy): void {
+            if ($entry->generated_source !== null) {
+                // Simulate a policy update between draft preparation and its
+                // second policy read. Both remain inside this transaction.
+                ApprovalRule::whereKey($policy->getKey())->update(['is_active' => false]);
+            }
+        });
+        expect(fn () => app(InvoicePostingService::class)->submitJournalForApproval($invoice))
+            ->toThrow(ApprovalDeniedException::class, 'The journal policy changed while submitting this draft.');
+    } finally {
+        JournalEntry::setEventDispatcher($events);
+    }
+
+    expect($invoice->fresh()->getRawOriginal())->toBe($before)
+        ->and($policy->fresh()->is_active)->toBeTrue()
+        ->and(JournalEntry::query()->count())->toBe(0);
+    Http::assertNothingSent();
+});
+
+it('declines a recovered review record when its attached document does not support the approval contract', function (): void {
+    Http::preventStrayRequests();
+    $team = $this->nativePostingTeam;
+    $customer = Customer::factory()->create(['team_id' => $team->getKey()]);
+    $policy = ApprovalRule::create(['team_id' => $team->getKey(), 'approvable_type' => 'Invoice',
+        'min_amount' => '0.00', 'steps' => ['manager'], 'is_active' => true]);
+    $request = ApprovalRequest::create([
+        'team_id' => $team->getKey(), 'approvable_type' => $customer->getMorphClass(), 'approvable_id' => $customer->getKey(),
+        'rule_id' => $policy->getKey(), 'status' => 'pending', 'current_step' => 1,
+    ]);
+    $step = $request->steps()->create(['position' => 1, 'role' => 'manager', 'status' => 'pending'])->refresh();
+    $before = [$customer->fresh()->getRawOriginal(), $step->getRawOriginal(), $request->fresh()->getRawOriginal()];
+
+    expect(fn () => app(ApprovalService::class)->approve($step, $this->nativePostingChecker))
+        ->toThrow(ApprovalDeniedException::class, 'This document does not support approval.')
+        ->and([$customer->fresh()->getRawOriginal(), $step->fresh()->getRawOriginal(), $request->fresh()->getRawOriginal()])->toBe($before)
+        ->and(JournalEntry::query()->count())->toBe(0);
+    Http::assertNothingSent();
+});
+
+it('shows a neutral pending-review document label if the original request becomes unavailable in the table projection', function (): void {
+    $step = new ApprovalStep(['position' => 1, 'role' => 'manager', 'status' => 'pending']);
+    $step->setRelation('request', null);
+    $page = Livewire::test(PendingApprovals::class)->assertSuccessful();
+
+    $label = $page->instance()->getTable()->getColumn('document')->record($step)->getState();
+
+    expect($label)->toBe('—')->and(ApprovalRequest::query()->count())->toBe(0);
 });

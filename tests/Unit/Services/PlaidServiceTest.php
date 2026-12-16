@@ -45,6 +45,21 @@ class PlaidServiceTest extends TestCase
             && $request['language'] === 'en');
     }
 
+    public function test_reports_a_clean_failure_when_the_mocked_provider_does_not_supply_a_link_token(): void
+    {
+        Http::preventStrayRequests();
+        Http::fake(['sandbox.plaid.com/link/token/create' => Http::response('', 302)]);
+
+        try {
+            $this->service->createLinkToken(123, 'en');
+            $this->fail('A transport acknowledgement is not a link token.');
+        } catch (\Exception $error) {
+            $this->assertSame('Failed to create link token.', $error->getMessage());
+        }
+        Http::assertSentCount(1);
+        $this->assertDatabaseCount('bank_connections', 0);
+    }
+
     public function test_exchange_public_token_returns_access_token(): void
     {
         Http::fake([

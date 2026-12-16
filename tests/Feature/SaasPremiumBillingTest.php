@@ -2,12 +2,14 @@
 
 declare(strict_types=1);
 
+use App\Http\Middleware\EnsurePremiumAccess;
 use App\Models\PremiumCatalog;
 use App\Models\User;
 use App\Services\SaasPremiumBillingService;
 use App\Services\TeamManagementService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request as ClientRequest;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Http;
 
 uses(RefreshDatabase::class);
@@ -187,5 +189,21 @@ it('treats the ordinary return page as status messaging only and does not activa
 
     expect($team->fresh()->getRawOriginal())->toBe($before)
         ->and(PremiumCatalog::query()->count())->toBe(0);
+    Http::assertNothingSent();
+});
+
+it('lets an existing synthetic trial read its workspace without contacting billing or changing the trial', function (): void {
+    config()->set('premium.enabled', true);
+    Http::preventStrayRequests();
+    [$user, $team] = premiumTeam();
+    $team->forceFill(['premium_status' => 'trialing', 'premium_trial_ends_at' => now()->addDay()])->save();
+    $before = $team->fresh()->getRawOriginal();
+
+    $request = Request::create('/synthetic/workspace-report');
+    $request->setUserResolver(static fn () => $user->fresh());
+    $response = app(EnsurePremiumAccess::class)->handle($request, static fn () => response('ordinary report'));
+
+    expect($response->getContent())->toBe('ordinary report')
+        ->and($team->fresh()->getRawOriginal())->toBe($before);
     Http::assertNothingSent();
 });

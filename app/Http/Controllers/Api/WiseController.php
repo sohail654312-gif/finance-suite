@@ -83,6 +83,12 @@ class WiseController extends Controller
                 throw new InvalidArgumentException('The provider did not return valid connection credentials.');
             }
 
+            // An omitted provider lifetime remains unknown, not a guessed expiry.
+            $expiresAt = null;
+            if (isset($tokenData['expires_in'])) {
+                $expiresAt = now()->addSeconds((int) $tokenData['expires_in']);
+            }
+
             $connection = BankConnection::create([
                 'user_id' => $user->id,
                 'team_id' => $teamId,
@@ -90,9 +96,7 @@ class WiseController extends Controller
                 'institution_name' => 'Wise',
                 'wise_access_token' => $tokenData['access_token'],
                 'wise_refresh_token' => $tokenData['refresh_token'] ?? null,
-                'wise_token_expires_at' => isset($tokenData['expires_in'])
-                    ? now()->addSeconds($tokenData['expires_in'])
-                    : null,
+                'wise_token_expires_at' => $expiresAt,
                 'status' => 'active',
             ]);
 

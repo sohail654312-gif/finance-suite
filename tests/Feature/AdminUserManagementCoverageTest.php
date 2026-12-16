@@ -247,3 +247,30 @@ it('rolls a newly created synthetic member and its role back if the workspace se
     expect($team->users()->count())->toBe($before)
         ->and(User::query()->where('email', 'synthetic-member-refused@example.test')->exists())->toBeFalse();
 });
+
+it('does not offer assignable roles while the loaded Filament workspace and permission workspace disagree', function (): void {
+    [, $team, $member, $auditor] = adminUserCoverageFixture();
+    $page = Livewire::test(EditUser::class, ['record' => $member->getRouteKey()]);
+    $select = $page->instance()->getSchema('form')->getFlatFields()['roles'];
+    expect(array_keys($select->getOptions()))->toContain($auditor->getKey());
+
+    setPermissionsTeamId(null);
+    try {
+        expect($select->getOptions())->toBe([]);
+    } finally {
+        setPermissionsTeamId($team->getKey());
+    }
+
+    expect($member->fresh()->current_team_id)->toBe($team->getKey())
+        ->and($member->fresh()->hasRole('auditor'))->toBeFalse();
+});
+
+it('refuses out-of-order role selection state without assigning a role or editing the profile', function (): void {
+    [, , $member, $auditor] = adminUserCoverageFixture();
+    $before = $member->fresh()->getRawOriginal();
+    Livewire::test(EditUser::class, ['record' => $member->getRouteKey()])
+        ->set('data.roles', ['stale-selection' => $auditor->getKey()])
+        ->call('save')->assertHasFormErrors(['roles']);
+    expect($member->fresh()->getRawOriginal())->toBe($before)
+        ->and($member->fresh()->hasRole('auditor'))->toBeFalse();
+});

@@ -9,6 +9,7 @@ use App\Models\Invoice;
 use App\Models\Team;
 use App\Models\User;
 use App\Observers\InvoiceObserver;
+use App\Providers\FortifyServiceProvider;
 use App\Services\TeamManagementService;
 use Illuminate\Auth\Events\Registered;
 use Illuminate\Http\Request;
@@ -32,6 +33,8 @@ it('creates and selects one personal workspace for a synthetic completed registr
 });
 
 it('uses the existing login and two-factor rate policies for separate synthetic sessions without attempting a login', function (): void {
+    // Select the retained host policy when testing the host provider itself.
+    (new FortifyServiceProvider($this->app))->boot();
     $login = RateLimiter::limiter('login');
     $verification = RateLimiter::limiter('two-factor');
     $session = app('session.store');
