@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Providers\Filament;
 
 use App\Filament\Customer\Pages\Auth\CustomerLogin;
+use App\Support\LocalAvatarProvider;
 use Filament\Http\Middleware\Authenticate;
 use Filament\Http\Middleware\DisableBladeIconComponents;
 use Filament\Http\Middleware\DispatchServingFilamentEvent;
@@ -32,6 +33,7 @@ class CustomerPanelProvider extends PanelProvider
         return $panel
             ->id('customer')
             ->path('portal')
+            ->defaultAvatarProvider(LocalAvatarProvider::class)
             ->authGuard('customer')
             ->login(CustomerLogin::class)
             ->brandName('Customer Portal')

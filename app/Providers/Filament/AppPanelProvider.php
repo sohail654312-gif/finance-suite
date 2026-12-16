@@ -5,6 +5,7 @@ namespace App\Providers\Filament;
 use App\Filament\ModulePlugins;
 use App\Http\Middleware\EnsureAccountingSetup;
 use App\Http\Middleware\EnsurePremiumAccess;
+use App\Support\LocalAvatarProvider;
 use App\Support\ThemeColors;
 use Filament\Http\Middleware\Authenticate;
 use Filament\Http\Middleware\AuthenticateSession;
@@ -31,6 +32,7 @@ class AppPanelProvider extends PanelProvider
         return $panel
             ->id('app')
             ->path('app')
+            ->defaultAvatarProvider(LocalAvatarProvider::class)
             ->brandName('Liberu Accounting')
             ->colors(app(ThemeColors::class)->forSite())
             ->navigationGroups([

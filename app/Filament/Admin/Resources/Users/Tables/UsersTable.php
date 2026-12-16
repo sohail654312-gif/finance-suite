@@ -25,7 +25,7 @@ class UsersTable
                 ImageColumn::make('profile_photo_url')
                     ->label('Photo')
                     ->circular()
-                    ->defaultImageUrl(fn ($record): string => 'https://ui-avatars.com/api/?name='.urlencode((string) $record->name).'&color=7F9CF5&background=EBF4FF'),
+                    ->defaultImageUrl(fn (): string => asset('images/member-avatar.svg')),
 
                 TextColumn::make('name')
                     ->searchable()

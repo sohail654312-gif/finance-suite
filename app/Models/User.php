@@ -142,6 +142,11 @@ class User extends Authenticatable implements ConnectedAccountOwner, FilamentUse
             : $this->getPhotoUrl();
     }
 
+    protected function defaultProfilePhotoUrl(): string
+    {
+        return asset('images/member-avatar.svg');
+    }
+
     /**
      * The teams this user may act within as a Filament tenant — owned + member teams,
      * consistent with canAccessTenant()/belongsToTeam() so invited members aren't locked out.
