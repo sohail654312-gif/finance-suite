@@ -168,3 +168,20 @@ it('preserves equal legitimate CSV rows and makes a byte-identical statement upl
             'total_credits' => '20.02', 'total_debits' => '5.01', 'balance_discrepancy' => '0.00',
         ]);
 });
+
+it('returns a stable failure when the local statement upload file is unavailable and leaves balances intact', function (): void {
+    $owner = User::factory()->create();
+    $team = app(TeamManagementService::class)->createPersonalTeamForUser($owner);
+    $bank = Account::factory()->create(['team_id' => $team->getKey()]);
+    $statement = BankStatement::factory()->create([
+        'team_id' => $team->getKey(), 'account_id' => $bank->getKey(),
+        'total_credits' => '28.11', 'total_debits' => '0.00', 'ending_balance' => '28.11',
+    ])->refresh();
+    $path = Storage::fake('local')->path('missing-synthetic.csv');
+    $before = $statement->getRawOriginal();
+
+    expect(fn () => app(BankStatementImportService::class)->importFromCsv($path, $statement))
+        ->toThrow(RuntimeException::class, 'Unable to read the CSV statement.')
+        ->and(Transaction::query()->count())->toBe(0)
+        ->and($statement->fresh()->getRawOriginal())->toBe($before);
+});

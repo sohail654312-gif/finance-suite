@@ -54,9 +54,9 @@ class VendorCreditItem extends Model
         parent::boot();
 
         static::saving(function ($item): void {
-            // Auto-calculate amount if not provided
-            if (! isset($item->amount) || $item->amount == 0) {
-                $item->amount = $item->quantity * $item->unit_price;
+            // Existing line amounts describe the old quantity and price until recalculated.
+            if (! isset($item->amount) || $item->amount == 0 || ($item->exists && $item->isDirty(['quantity', 'unit_price']))) {
+                $item->amount = bcmul((string) $item->quantity, (string) $item->unit_price, 2);
             }
         });
     }

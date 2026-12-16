@@ -16,7 +16,8 @@ class BankStatementImportService
     public function importFromCsv(string $filePath, BankStatement $bankStatement): Collection
     {
         $transactions = collect();
-        $handle = fopen($filePath, 'rb');
+        // A missing or unreadable upload should reach the stable domain error, not a PHP warning.
+        $handle = @fopen($filePath, 'rb');
         if ($handle === false) {
             throw new RuntimeException('Unable to read the CSV statement.');
         }

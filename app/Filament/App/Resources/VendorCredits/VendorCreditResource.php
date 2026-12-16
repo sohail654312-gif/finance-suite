@@ -73,6 +73,7 @@ class VendorCreditResource extends Resource
                             ->preload(),
 
                         Select::make('reason')
+                            ->required()
                             ->options([
                                 'product_return' => 'Product Return',
                                 'billing_error' => 'Billing Error',

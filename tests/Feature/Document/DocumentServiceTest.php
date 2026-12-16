@@ -80,6 +80,23 @@ class DocumentServiceTest extends TestCase
         Storage::disk(config('documents.disk'))->assertMissing($path);
     }
 
+    public function test_retention_command_removes_only_expired_evidence_and_reports_a_noop_on_retry(): void
+    {
+        $invoice = Invoice::factory()->create();
+        $service = app(DocumentService::class);
+        $expired = $service->attach($invoice, UploadedFile::fake()->create('synthetic-expired.pdf', 10), now()->subDay());
+        $kept = $service->attach($invoice, UploadedFile::fake()->create('synthetic-current.pdf', 10), now()->addDay());
+        $service->addVersion($expired, UploadedFile::fake()->create('synthetic-expired-v2.pdf', 11));
+        $expiredPaths = $expired->versions()->pluck('path')->all();
+        $keptPath = $kept->currentVersion->path;
+
+        $this->artisan('documents:prune')->expectsOutput('Pruned 1 document(s).')->assertSuccessful();
+        Storage::disk(config('documents.disk'))->assertMissing($expiredPaths)->assertExists($keptPath);
+        $this->assertDatabaseMissing('documents', ['id' => $expired->getKey()]);
+        $this->assertDatabaseHas('documents', ['id' => $kept->getKey()]);
+        $this->artisan('documents:prune')->expectsOutput('Pruned 0 document(s).')->assertSuccessful();
+    }
+
     public function test_prune_keeps_documents_without_retention(): void
     {
         $invoice = Invoice::factory()->create();
