@@ -109,9 +109,9 @@ class FinancialStatementService
             ->get();
 
         // Calculate balances for each account
-        $revenue = $this->calculateAccountsBalance($revenueAccounts, $startDate, $endDate);
-        $cogs = $this->calculateAccountsBalance($cogsAccounts, $startDate, $endDate);
-        $expenses = $this->calculateAccountsBalance($expenseAccounts, $startDate, $endDate);
+        $revenue = $this->calculateAccountsBalance($revenueAccounts, $startDate, $endDate, 'credit');
+        $cogs = $this->calculateAccountsBalance($cogsAccounts, $startDate, $endDate, 'debit');
+        $expenses = $this->calculateAccountsBalance($expenseAccounts, $startDate, $endDate, 'debit');
 
         // Calculate totals
         $totalRevenue = $this->sumBalances($revenue);
@@ -222,13 +222,13 @@ class FinancialStatementService
      * @param  Carbon  $endDate
      * @return Collection
      */
-    protected function calculateAccountsBalance($accounts, $startDate, $endDate, ?string $presentationSide = null)
+    protected function calculateAccountsBalance($accounts, $startDate, $endDate, string $presentationSide)
     {
         $balances = $this->postedBalances($accounts, $startDate, $endDate);
 
         return $accounts->map(function ($account) use ($balances, $presentationSide): array {
             $balance = $balances[$account->id] ?? '0.00';
-            if ($presentationSide !== null && $presentationSide !== $account->normal_balance) {
+            if ($presentationSide !== $account->normal_balance) {
                 $balance = bcsub('0.00', $balance, 2);
             }
 
