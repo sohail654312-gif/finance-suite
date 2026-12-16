@@ -2,6 +2,9 @@
 
 declare(strict_types=1);
 
+use App\Filament\App\Resources\HmrcVatReturns\Pages\CreateHmrcVatReturn;
+use App\Filament\App\Resources\HmrcVatReturns\Pages\EditHmrcVatReturn;
+use App\Filament\App\Resources\HmrcVatReturns\Pages\ListHmrcVatReturns;
 use App\Models\Company;
 use App\Models\Employee;
 use App\Models\Expense;
@@ -11,10 +14,14 @@ use App\Models\HmrcVatReturn;
 use App\Models\Invoice;
 use App\Models\Payroll;
 use App\Models\User;
+use App\Services\TeamManagementService;
+use Filament\Actions\Testing\TestAction;
+use Filament\Facades\Filament;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Schema;
+use Livewire\Livewire;
 
 // These fixture projections exercise the existing optional source contract in a
 // disposable test transaction. They are not migrations, available on the stock
@@ -172,3 +179,39 @@ it('aggregates only matching synthetic company payroll projection components and
     expect($loans)->toBe([0.0, 8.25]);
     Http::assertNothingSent();
 })->with([['2026-27', '2027'], ['1999-00', '2000']]);
+
+it('records a local VAT draft using the preconfigured company and updates it by the ordinary review action without submitting', function (): void {
+    Http::preventStrayRequests();
+    addSyntheticCompanyFinancialProjection();
+    Schema::table('teams', static fn (Blueprint $table) => $table->unsignedBigInteger('company_id')->nullable());
+    $company = Company::factory()->create();
+    $other = Company::factory()->create();
+    $owner = User::factory()->create();
+    $team = app(TeamManagementService::class)->createPersonalTeamForUser($owner);
+    DB::table('teams')->where('id', $team->getKey())->update(['company_id' => $company->getKey()]);
+    syntheticProjectedInvoice($company, '2026-08-01', '22.50', '20.00', '2.50');
+    syntheticProjectedInvoice($other, '2026-08-01', '400.00', '330.00', '70.00');
+
+    $this->actingAs($owner->fresh());
+    Filament::setCurrentPanel(Filament::getPanel('app'));
+    Filament::setTenant(null, isQuiet: true);
+    Livewire::test(CreateHmrcVatReturn::class)->fillForm([
+        'period_key' => 'synthetic-local-vat', 'period_from' => '2026-07-01', 'period_to' => '2026-09-30',
+        'due_date' => '2026-11-07', 'vat_due_sales' => '1.00',
+    ])->call('create')->assertHasNoFormErrors();
+    $draft = HmrcVatReturn::query()->sole()->refresh();
+    expect((int) $draft->company_id)->toBe((int) $company->getKey())
+        ->and($draft->vat_due_sales)->toBe('1.00')
+        ->and($draft->status)->toBe('draft');
+    Livewire::test(EditHmrcVatReturn::class, ['record' => $draft->getRouteKey()])
+        ->assertSuccessful()->assertFormSet(['period_key' => 'synthetic-local-vat'])->assertActionExists('delete');
+
+    Livewire::test(ListHmrcVatReturns::class)
+        ->callAction(TestAction::make('calculate')->table($draft))->assertNotified('VAT return calculated')
+        ->assertActionDoesNotExist(TestAction::make('submit')->table($draft));
+
+    expect($draft->fresh()->vat_due_sales)->toBe('2.50')
+        ->and($draft->fresh()->status)->toBe('draft')
+        ->and($draft->fresh()->hmrc_submission_id)->toBeNull();
+    Http::assertNothingSent();
+});

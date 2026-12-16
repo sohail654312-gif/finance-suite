@@ -12,7 +12,7 @@ use App\Support\PersistedTeamAccess;
 use Filament\Facades\Filament;
 use Filament\Resources\Pages\CreateRecord;
 use Illuminate\Database\Eloquent\Model;
-use RuntimeException;
+use Illuminate\Validation\ValidationException;
 
 class CreateDelayedCharge extends CreateRecord
 {
@@ -28,7 +28,7 @@ class CreateDelayedCharge extends CreateRecord
             && (empty($data['account_id']) || Account::whereKey($data['account_id'])->where('team_id', $teamId)->exists()), 403);
         $charge = (new DelayedCharge($data))->forceFill(['team_id' => $teamId, 'status' => 'pending', 'invoice_id' => null]);
         if (! $charge->save()) {
-            throw new RuntimeException('The delayed charge could not be saved.');
+            throw ValidationException::withMessages(['data.description' => 'The delayed charge could not be saved.']);
         }
 
         return $charge;

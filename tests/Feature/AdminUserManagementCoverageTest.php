@@ -13,7 +13,9 @@ use App\Models\User;
 use App\Services\TeamManagementService;
 use App\Settings\GeneralSettings;
 use Filament\Facades\Filament;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Storage;
 use Liberu\Foundation\RolesPermissions\Models\Role;
 use Livewire\Livewire;
 
@@ -210,4 +212,38 @@ it('validates and persists the host general settings through the admin form', fu
         ->and($settings->site_email)->toBe('finance@example.test')
         ->and($settings->facebook_url)->toBe('https://example.test/finance')
         ->and($settings->footer_copyright)->toBe('Finance Team');
+});
+
+it('stores an ordinary admin profile image only with the newly associated synthetic member', function (): void {
+    [, $team, , $auditorRole] = adminUserCoverageFixture();
+    $disk = Storage::fake(config('filament.default_filesystem_disk', 'public'));
+
+    Livewire::test(CreateUser::class)->fillForm([
+        'name' => 'Synthetic Member With Avatar', 'email' => 'synthetic-member-avatar@example.test',
+        'password' => 'Synthetic-New-Profile-836!', 'roles' => [$auditorRole->getKey()],
+        'profile_photo_path' => UploadedFile::fake()->image('synthetic-avatar.png', 16, 16),
+    ])->call('create')->assertHasNoFormErrors();
+
+    $created = User::query()->where('email', 'synthetic-member-avatar@example.test')->sole();
+    expect($created->current_team_id)->toBe($team->getKey())
+        ->and($created->profile_photo_path)->toStartWith('profile-photos/');
+    $disk->assertExists($created->profile_photo_path);
+});
+
+it('rolls a newly created synthetic member and its role back if the workspace selection cannot be saved', function (): void {
+    [, $team, , $auditorRole] = adminUserCoverageFixture();
+    $before = $team->users()->count();
+    $events = User::getEventDispatcher();
+    User::setEventDispatcher(clone $events);
+    try {
+        User::updating(static fn (User $candidate): ?bool => $candidate->email === 'synthetic-member-refused@example.test' && $candidate->isDirty('current_team_id') ? false : null);
+        Livewire::test(CreateUser::class)->fillForm([
+            'name' => 'Synthetic Unstored Member', 'email' => 'synthetic-member-refused@example.test',
+            'password' => 'Synthetic-New-Member-836!', 'roles' => [$auditorRole->getKey()],
+        ])->call('create')->assertHasFormErrors(['email']);
+    } finally {
+        User::setEventDispatcher($events);
+    }
+    expect($team->users()->count())->toBe($before)
+        ->and(User::query()->where('email', 'synthetic-member-refused@example.test')->exists())->toBeFalse();
 });

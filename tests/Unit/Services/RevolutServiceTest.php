@@ -293,6 +293,27 @@ class RevolutServiceTest extends TestCase
         $this->assertNotNull($connection->last_synced_at);
     }
 
+    public function test_leaves_last_good_checkpoint_when_a_mocked_read_returns_a_non_data_transport_response(): void
+    {
+        Http::preventStrayRequests();
+        Http::fake(['sandbox-b2b.revolut.com/api/1.0/transactions*' => Http::response('', 302)]);
+        $connection = BankConnection::factory()->create([
+            'bank_id' => 'revolut', 'revolut_access_token' => 'synthetic-token', 'revolut_token_expires_at' => now()->addHour(),
+            'last_synced_at' => '2026-10-01 00:00:00',
+        ])->refresh();
+        $before = $connection->getRawOriginal();
+
+        try {
+            $this->service->getTransactions($connection);
+            $this->fail('No transaction list was available.');
+        } catch (\Exception $error) {
+            $this->assertStringStartsWith('Failed to get transactions', $error->getMessage());
+        }
+
+        $this->assertSame($before, $connection->fresh()->getRawOriginal());
+        Http::assertSentCount(1);
+    }
+
     public function test_service_uses_production_base_url_when_configured(): void
     {
         Config::set('services.revolut.environment', 'production');

@@ -176,3 +176,37 @@ it('preserves a delayed charge with inconsistent stored amount for review and le
         ->and(JournalEntry::count())->toBe(0);
     Http::assertNothingSent();
 });
+
+it('keeps the native delayed charge draft recoverable when the store refuses the new row', function (): void {
+    $before = $this->draftInvoice->fresh()->getRawOriginal();
+    $events = DelayedCharge::getEventDispatcher();
+    DelayedCharge::setEventDispatcher(clone $events);
+    try {
+        DelayedCharge::creating(static fn (): bool => false);
+        Livewire::test(CreateDelayedCharge::class)->fillForm([
+            'customer_id' => $this->independentCustomer->getKey(), 'charge_date' => '2026-12-16',
+            'description' => 'Synthetic refused service', 'quantity' => 2, 'unit_price' => '18.16',
+        ])->call('create')->assertHasFormErrors(['description']);
+    } finally {
+        DelayedCharge::setEventDispatcher($events);
+    }
+    expect(DelayedCharge::query()->count())->toBe(0)
+        ->and($this->draftInvoice->fresh()->getRawOriginal())->toBe($before)
+        ->and($this->draftInvoice->items()->count())->toBe(0)
+        ->and(JournalEntry::query()->count())->toBe(0);
+    Http::assertNothingSent();
+});
+
+it('normalises an omitted status on a local legacy import without making a journal or updating its customer invoice', function (): void {
+    $charge = DelayedCharge::forceCreate([
+        'team_id' => $this->chargeTeam->getKey(), 'customer_id' => $this->independentCustomer->getKey(),
+        'charge_date' => '2026-12-16', 'description' => 'Synthetic blank legacy status', 'quantity' => 2,
+        'unit_price' => '4.53', 'status' => '',
+    ])->refresh();
+    expect($charge->status)->toBe('pending')
+        ->and($charge->amount)->toBe('9.06')
+        ->and($charge->invoice_id)->toBeNull()
+        ->and($this->draftInvoice->items()->count())->toBe(0)
+        ->and(JournalEntry::query()->count())->toBe(0);
+    Http::assertNothingSent();
+});

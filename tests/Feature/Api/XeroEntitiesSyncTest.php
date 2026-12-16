@@ -98,6 +98,27 @@ class XeroEntitiesSyncTest extends TestCase
         $this->assertDatabaseHas('vendors', ['name' => 'Acme Supplies']);
     }
 
+    public function test_reuses_the_workspace_vendor_identified_by_a_mocked_bill_feed(): void
+    {
+        Http::preventStrayRequests();
+        Http::fake(['*/api.xro/2.0/Invoices*' => Http::response(['Invoices' => [[
+            'InvoiceID' => 'synthetic-xero-bill', 'Total' => '60.21', 'Date' => '2026-06-01',
+            'Contact' => ['Name' => 'Upstream renamed supplier', 'ContactID' => 'synthetic-xero-supplier'],
+        ]]])]);
+        $vendor = Vendor::factory()->create([
+            'team_id' => $this->user->current_team_id,
+            'name' => 'Retained synthetic supplier',
+            'xero_id' => 'synthetic-xero-supplier',
+        ])->refresh();
+        $before = $vendor->getRawOriginal();
+
+        $this->assertSame(1, $this->service()->pullBills($this->connection()));
+        $this->assertSame($vendor->getKey(), Bill::query()->sole()->vendor_id);
+        $this->assertSame($before, $vendor->fresh()->getRawOriginal());
+        $this->assertDatabaseCount('vendors', 1);
+        Http::assertSentCount(1);
+    }
+
     public function test_push_payment(): void
     {
         Http::fake(['*/api.xro/2.0/Payments*' => Http::response(['Payments' => [['PaymentID' => 'xp-1']]], 200)]);

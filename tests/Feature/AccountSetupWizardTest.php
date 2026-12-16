@@ -6,6 +6,7 @@ use App\Filament\App\Pages\AccountSetupWizard;
 use App\Models\Team;
 use App\Models\User;
 use App\Services\TeamManagementService;
+use Filament\Actions\Testing\TestAction;
 use Filament\Facades\Filament;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Livewire\Livewire;
@@ -53,7 +54,7 @@ it('loads and saves owned company setup while keeping existing integration secre
         ->assertSet('data.integrations.xero.client_secret', null)
         ->assertDontSee('synthetic-existing-secret')
         ->fillForm(['business_name' => 'Northstar Synthetic Company', 'country' => 'GB', 'currency' => 'GBP', 'fiscal_year_start' => '04-01', 'timezone' => 'Europe/London', 'integrations.xero.client_id' => ' replacement-client ', 'integrations.xero.client_secret' => '', 'vonage_from' => 'Northstar'])
-        ->call('save')
+        ->callAction(TestAction::make('finish')->schemaComponent(true, 'content'))
         ->assertHasNoFormErrors();
 
     $team->refresh();

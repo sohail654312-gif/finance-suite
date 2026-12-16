@@ -174,3 +174,18 @@ it('lets the active owner open the mocked billing portal without changing the cu
     Http::assertSentCount(1);
     Http::assertSent(fn (ClientRequest $request): bool => ($request->data()['customer'] ?? null) === 'cus_synthetic_owned');
 });
+
+it('treats the ordinary return page as status messaging only and does not activate billing', function (): void {
+    config()->set('premium.enabled', true);
+    Http::preventStrayRequests();
+    [$user, $team] = premiumTeam();
+    $before = $team->getRawOriginal();
+
+    $this->actingAs($user)->get(route('billing.premium.success'))
+        ->assertRedirect(route('billing.premium'))
+        ->assertSessionHas('status', 'Your Premium workspace is being activated.');
+
+    expect($team->fresh()->getRawOriginal())->toBe($before)
+        ->and(PremiumCatalog::query()->count())->toBe(0);
+    Http::assertNothingSent();
+});

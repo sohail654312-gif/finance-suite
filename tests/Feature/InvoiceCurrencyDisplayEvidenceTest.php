@@ -7,11 +7,15 @@ use App\Models\Account;
 use App\Models\Currency;
 use App\Models\Customer;
 use App\Models\Invoice;
+use App\Models\JournalEntry;
+use App\Models\JournalEntryLine;
 use App\Models\User;
 use App\Services\InvoicePostingService;
 use App\Services\TeamManagementService;
 use App\Services\TenantProvisioningService;
+use App\Support\BillDisplayCurrency;
 use Filament\Facades\Filament;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\Http;
 use Livewire\Livewire;
 
@@ -57,3 +61,33 @@ it('uses posted synthetic journal currency evidence instead of a later workspace
     expect([$invoice->fresh()->getRawOriginal(), $journal->fresh()->getRawOriginal()])->toBe($before);
     Http::assertNothingSent();
 })->with([[true, 'EUR 47.25'], [false, '47.25 (currency unknown)']]);
+
+it('does not guess a currency for historical display data when a journal has no corroborating account or source description', function (string $missing): void {
+    $team = $this->currencyWorkspace;
+    $team->forceFill(['accounting_setup' => ['currency' => 'PKR']])->save();
+    $invoice = Invoice::factory()->create([
+        'team_id' => $team->getKey(), 'customer_id' => $this->currencyCustomer->getKey(),
+        'total_amount' => '47.25',
+    ])->refresh();
+    $before = $invoice->getRawOriginal();
+
+    // Only the presentation fixture is incomplete; an incomplete legacy
+    // snapshot must not generate a new posted journal or change the stored invoice.
+    $representation = $invoice->replicate()->forceFill(['id' => $invoice->getKey(), 'journal_entry_id' => 123]);
+    $journal = new JournalEntry([
+        'team_id' => $team->getKey(), 'memo' => $missing === 'description' ? 'Unrelated legacy memo' : 'Invoice '.$invoice->invoice_number,
+        'reference_number' => (string) $invoice->getKey(),
+    ]);
+    $journal->forceFill(['is_posted' => true, 'team_id' => $team->getKey()]);
+    $line = new JournalEntryLine(['debit_amount' => '47.25', 'credit_amount' => '0.00']);
+    $line->setRelation('account', null);
+    $journal->setRelation('lines', new Collection([$line]));
+    $representation->setRelation('journalEntry', $journal);
+
+    $currency = BillDisplayCurrency::forInvoice($representation);
+    expect($currency)->toBeNull()
+        ->and(BillDisplayCurrency::label('47.25', $currency))->toBe('47.25 (currency unknown)')
+        ->and($invoice->fresh()->getRawOriginal())->toBe($before)
+        ->and(JournalEntry::query()->count())->toBe(0);
+    Http::assertNothingSent();
+})->with(['description', 'account']);

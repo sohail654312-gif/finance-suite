@@ -6,6 +6,7 @@ namespace App\Filament\App\Resources\HmrcVatReturns\Pages;
 
 use App\Filament\App\Resources\HmrcVatReturns\HmrcVatReturnResource;
 use Filament\Resources\Pages\CreateRecord;
+use Illuminate\Validation\ValidationException;
 
 class CreateHmrcVatReturn extends CreateRecord
 {
@@ -19,7 +20,7 @@ class CreateHmrcVatReturn extends CreateRecord
         $companyId = auth()->user()->currentTeam->company_id ?? null;
 
         if (! $companyId) {
-            throw new \Exception('No company associated with current user/team');
+            throw ValidationException::withMessages(['data.period_key' => 'No company is associated with the selected workspace.']);
         }
 
         $data['company_id'] = $companyId;

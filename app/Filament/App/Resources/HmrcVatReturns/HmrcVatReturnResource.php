@@ -8,7 +8,6 @@ use App\Filament\App\Resources\HmrcVatReturns\Pages\CreateHmrcVatReturn;
 use App\Filament\App\Resources\HmrcVatReturns\Pages\EditHmrcVatReturn;
 use App\Filament\App\Resources\HmrcVatReturns\Pages\ListHmrcVatReturns;
 use App\Models\HmrcVatReturn;
-use App\Services\HmrcMtdVatService;
 use Filament\Actions\Action;
 use Filament\Actions\BulkActionGroup;
 use Filament\Actions\DeleteAction;
@@ -208,27 +207,8 @@ class HmrcVatReturnResource extends Resource
                             ->send();
                     })
                     ->visible(fn (HmrcVatReturn $record): bool => $record->isEditable()),
-                Action::make('submit')
-                    ->label('Submit to HMRC')
-                    ->icon('heroicon-o-paper-airplane')
-                    ->requiresConfirmation()
-                    ->action(function (HmrcVatReturn $record): void {
-                        try {
-                            $service = app(HmrcMtdVatService::class);
-                            $service->submitVatReturn($record);
-                            Notification::make()
-                                ->title('VAT return submitted successfully')
-                                ->success()
-                                ->send();
-                        } catch (\Exception $e) {
-                            Notification::make()
-                                ->title('Submission failed')
-                                ->body($e->getMessage())
-                                ->danger()
-                                ->send();
-                        }
-                    })
-                    ->visible(fn (HmrcVatReturn $record): bool => $record->finalised && $record->isEditable()),
+                // The old quick-submit action required both finalisation and editability,
+                // which are mutually exclusive. This registry does not file returns.
                 EditAction::make(),
                 DeleteAction::make()
                     ->visible(fn (HmrcVatReturn $record): bool => $record->isEditable()),

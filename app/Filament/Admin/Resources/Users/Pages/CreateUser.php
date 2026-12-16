@@ -11,6 +11,7 @@ use Filament\Resources\Pages\CreateRecord;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Validation\ValidationException;
 
 class CreateUser extends CreateRecord
 {
@@ -35,7 +36,9 @@ class CreateUser extends CreateRecord
             if ($photo !== null) {
                 $record->forceFill(['profile_photo_path' => $photo]);
             }
-            $record->save();
+            if (! $record->save()) {
+                throw ValidationException::withMessages(['data.email' => 'The workspace could not be assigned. No user was created.']);
+            }
 
             return $record;
         });

@@ -4,11 +4,14 @@ declare(strict_types=1);
 
 namespace App\Filament\App\Pages;
 
+use App\Actions\Fortify\UpdateUserProfileInformation;
 use Filament\Forms\Components\TextInput;
 use Filament\Pages\Page;
 use Filament\Schemas\Schema;
 use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Validation\ValidationException;
+use RuntimeException;
 
 /**
  * @property-read Schema $form
@@ -59,10 +62,11 @@ class UpdateProfileInformationPage extends Page
     {
         $state = $this->form->getState();
 
-        Auth::user()->forceFill(array_filter([
-            'name' => $state['name'] ?? null,
-            'email' => $state['email'] ?? null,
-        ]))->save();
+        try {
+            app(UpdateUserProfileInformation::class)->update(Auth::user(), $state);
+        } catch (RuntimeException) {
+            throw ValidationException::withMessages(['name' => 'The profile could not be saved. Please try again.']);
+        }
 
         session()->flash('status', 'Your profile has been updated.');
     }

@@ -27,15 +27,16 @@ class InvoiceObserver
 
     private function logActivity(Invoice $invoice, string $event): void
     {
-        AuditLog::create([
+        $record = new AuditLog([
             'user_id' => Auth::id(),
             'event' => $event,
             'auditable_type' => Invoice::class,
-            'auditable_id' => $invoice->invoice_id,
+            'auditable_id' => $invoice->getKey(),
             'old_values' => $event !== 'created' ? $invoice->getOriginal() : null,
             'new_values' => $event !== 'deleted' ? $invoice->getAttributes() : null,
             'ip_address' => request()->ip(),
             'user_agent' => request()->userAgent(),
         ]);
+        $record->forceFill(['team_id' => $invoice->team_id])->saveOrFail();
     }
 }

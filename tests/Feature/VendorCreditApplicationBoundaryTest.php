@@ -422,3 +422,20 @@ it('does not report that a synthetic credit was voided when its status write is 
         ->and(JournalEntry::count())->toBe(0);
     Http::assertNothingSent();
 });
+
+it('reports the ordinary native void decision only after recording the unused allowance as void', function (): void {
+    Filament::setCurrentPanel(Filament::getPanel('app'));
+    Filament::setTenant($this->creditActor->currentTeam, isQuiet: true);
+    $before = $this->creditBill->fresh()->getRawOriginal();
+    Http::preventStrayRequests();
+
+    $page = Livewire::test(ListVendorCredits::class)
+        ->callAction(TestAction::make('void')->table($this->credit))->assertNotified('Credit voided');
+    $page->assertActionHidden(TestAction::make('void')->table($this->credit->fresh()));
+
+    expect($this->credit->fresh()->status)->toBe('void')
+        ->and($this->credit->applications()->count())->toBe(0)
+        ->and($this->creditBill->fresh()->getRawOriginal())->toBe($before)
+        ->and(JournalEntry::query()->count())->toBe(0);
+    Http::assertNothingSent();
+});

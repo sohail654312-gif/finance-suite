@@ -77,10 +77,9 @@ class DelayedCharge extends Model
             }
         });
 
-        static::created(function ($charge): void {
+        static::creating(function ($charge): void {
             if (empty($charge->status)) {
                 $charge->status = 'pending';
-                $charge->saveQuietly();
             }
         });
     }

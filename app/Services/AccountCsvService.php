@@ -90,6 +90,11 @@ class AccountCsvService
                 $normalBalance = in_array($type, ['asset', 'expense'], true) ? 'debit' : 'credit';
             }
 
+            $active = true;
+            if (isset($row['is_active']) && $row['is_active'] !== '') {
+                $active = (bool) (int) $row['is_active'];
+            }
+
             $account = Account::updateOrCreate(
                 ['account_number' => $number],
                 [
@@ -100,9 +105,7 @@ class AccountCsvService
                         ? (float) $row['opening_balance']
                         : 0,
                     'description' => $row['description'] ?? null,
-                    'is_active' => isset($row['is_active']) && $row['is_active'] !== ''
-                        ? (bool) (int) $row['is_active']
-                        : true,
+                    'is_active' => $active,
                 ],
             );
 

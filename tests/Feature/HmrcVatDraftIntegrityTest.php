@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Filament\App\Resources\HmrcVatReturns\Pages\CreateHmrcVatReturn;
 use App\Filament\App\Resources\HmrcVatReturns\Pages\ListHmrcVatReturns;
 use App\Models\Company;
 use App\Models\HmrcSubmission;
@@ -112,5 +113,43 @@ it('stores independent synthetic filing decisions without overwriting VAT draft 
         ->and($rejected->fresh()->hmrc_reference)->toBeNull()
         ->and($rejected->fresh()->accepted_at)->toBeNull()
         ->and($this->vatDraft->fresh()->net_vat_due)->toBe('3.10');
+    Http::assertNothingSent();
+});
+
+it('keeps draft and finalised VAT records viewable but provides no filing shortcut', function (bool $finalised): void {
+    $owner = User::factory()->create();
+    app(TeamManagementService::class)->createPersonalTeamForUser($owner);
+    $this->actingAs($owner->fresh());
+    Filament::setCurrentPanel(Filament::getPanel('app'));
+    Filament::setTenant(null, isQuiet: true);
+    if ($finalised) {
+        $this->vatDraft->update(['finalised' => true]);
+    }
+    $before = $this->vatDraft->fresh()->getRawOriginal();
+
+    Livewire::test(ListHmrcVatReturns::class)->assertCanSeeTableRecords([$this->vatDraft])
+        ->assertActionDoesNotExist(TestAction::make('submit')->table($this->vatDraft));
+
+    expect($this->vatDraft->fresh()->getRawOriginal())->toBe($before)
+        ->and(HmrcSubmission::query()->count())->toBe(0);
+    Http::assertNothingSent();
+})->with([false, true]);
+
+it('retains a local draft form rather than claiming success when the selected workspace has no configured company', function (): void {
+    $owner = User::factory()->create();
+    app(TeamManagementService::class)->createPersonalTeamForUser($owner);
+    $this->actingAs($owner->fresh());
+    Filament::setCurrentPanel(Filament::getPanel('app'));
+    Filament::setTenant(null, isQuiet: true);
+    $before = $this->vatDraft->fresh()->getRawOriginal();
+
+    Livewire::test(CreateHmrcVatReturn::class)->fillForm([
+        'period_key' => 'unconfigured-synthetic', 'period_from' => '2026-10-01', 'period_to' => '2026-12-31',
+        'due_date' => '2027-02-07', 'vat_due_sales' => '2.35',
+    ])->call('create')->assertHasFormErrors(['period_key']);
+
+    expect(HmrcVatReturn::query()->count())->toBe(1)
+        ->and($this->vatDraft->fresh()->getRawOriginal())->toBe($before)
+        ->and(HmrcSubmission::query()->count())->toBe(0);
     Http::assertNothingSent();
 });

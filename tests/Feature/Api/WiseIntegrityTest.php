@@ -490,3 +490,19 @@ it('does not claim a synthetic Wise connection when the provider evidence or per
     [['access_token' => 'synthetic-read-grant', 'expires_in' => -60], false],
     [['access_token' => 'synthetic-read-grant'], true],
 ]);
+
+it('does not advance local sync or keep a partial import when the provider repeats the same profile in a snapshot', function (): void {
+    $connection = wiseIntegrityConnection($this->wiseOwner, ['last_synced_at' => '2026-10-01 00:00:00']);
+    $before = $connection->fresh()->getRawOriginal();
+    $this->wiseService->shouldReceive('getProfiles')->once()->andReturn([['id' => 71], ['id' => 71]]);
+    $this->wiseService->shouldReceive('getTransfers')->once()->withArgs(static fn ($record, $id, $since): bool => (int) $id === 71 && str_starts_with($since, '2026-10-01'))->andReturn([$this->wiseTransfer]);
+
+    $this->postJson('/api/wise/connections/'.$connection->getKey().'/sync')
+        ->assertStatus(500)->assertJsonPath('message', 'Failed to sync transactions');
+
+    expect($connection->fresh()->getRawOriginal())->toBe($before)
+        ->and(Transaction::query()->count())->toBe(0)
+        ->and(BankFeedTransaction::query()->count())->toBe(0)
+        ->and(JournalEntry::query()->count())->toBe(0);
+    Http::assertNothingSent();
+});

@@ -316,6 +316,27 @@ class WiseServiceTest extends TestCase
             && str_contains((string) $request->url(), 'createdDateEnd=2026-01-31'));
     }
 
+    public function test_does_not_treat_non_data_transport_response_as_a_transfer_snapshot(): void
+    {
+        Http::preventStrayRequests();
+        Http::fake(['api.sandbox.transferwise.tech/v1/transfers*' => Http::response('', 302)]);
+        $connection = BankConnection::factory()->create([
+            'bank_id' => 'wise', 'wise_access_token' => 'synthetic-token', 'wise_token_expires_at' => now()->addHour(),
+            'last_synced_at' => '2026-10-01 00:00:00',
+        ])->refresh();
+        $before = $connection->getRawOriginal();
+
+        try {
+            $this->service->getTransfers($connection, 71);
+            $this->fail('No transfer snapshot was available.');
+        } catch (\Exception $error) {
+            $this->assertSame('Failed to get transfers', $error->getMessage());
+        }
+
+        $this->assertSame($before, $connection->fresh()->getRawOriginal());
+        Http::assertSentCount(1);
+    }
+
     public function test_get_transfers_limit_capped_at_100(): void
     {
         Http::fake([
