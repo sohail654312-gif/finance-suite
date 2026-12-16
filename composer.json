@@ -2802,7 +2802,7 @@
         "laravel/sanctum": "^4.0",
         "laravel/socialite": "^5.0",
         "laravel/tinker": "^3.0",
-        "laravel/vonage-notification-channel": "^3.3",
+
         "liberusoftware/activity-comments": "^1.0",
         "liberusoftware/analytics-contracts": "^1.0",
         "liberusoftware/analytics-core": "^1.0",
@@ -2862,7 +2862,7 @@
         "fruitcake/laravel-debugbar": "^4.3",
         "larastan/larastan": "^3.0",
         "laravel/boost": "^2.4",
-        "laravel/mcp": "^0.9.1",
+        "laravel/mcp": "^1.4",
         "laravel/pint": "^1.14",
         "laravel/sail": "^1.28",
         "laravel/telescope": "^5.20",

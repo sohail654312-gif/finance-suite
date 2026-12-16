@@ -1,7 +1,7 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { defineConfig } from 'vite';
 import laravel from 'laravel-vite-plugin';
-import { bunny } from 'laravel-vite-plugin/fonts';
+import { fontsource } from 'laravel-vite-plugin/fonts';
 import tailwindcss from '@tailwindcss/vite';
 
 // Each theme package declares its build entry points in theme.json; that manifest is
@@ -24,10 +24,10 @@ export default defineConfig({
             ],
             refresh: true,
             fonts: [
-                bunny('Instrument Sans', {
+                fontsource('Instrument Sans', {
                     weights: [400, 500, 600],
                 }),
-                bunny('Inter', {
+                fontsource('Inter', {
                     weights: [400, 500, 600, 700],
                 }),
             ],
