@@ -11,6 +11,7 @@ use App\Models\JournalEntryLine;
 use App\Support\PersistedTeamAccess;
 use Carbon\Carbon;
 use Closure;
+use Illuminate\Database\Eloquent\Relations\Relation;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Validator;
 
@@ -303,6 +304,43 @@ class FinancialStatementService
         return $first === null ? '0.00' : $this->profitAndLossWithinSnapshot(Carbon::parse($first), $asOfDate)['net_income'];
     }
 
+    /**
+     * Read the opening and closing cash controls in one ledger pass, independently
+     * of the journal classifications below. Cash accounts have already been
+     * validated as debit-normal and share the locked report snapshot.
+     *
+     * @param  Collection<int, Account>  $cash
+     * @return array{string, string}
+     */
+    private function cashBalancesWithinWindow(Collection $cash, int $teamId, Carbon $startDate, Carbon $endDate): array
+    {
+        $beginning = '0.00';
+        foreach ($cash as $account) {
+            $beginning = bcadd($beginning, (string) ($account->getRawOriginal('opening_balance') ?? '0.00'), 2);
+        }
+        $ending = $beginning;
+        $firstDay = $startDate->toDateString();
+        $lines = JournalEntryLine::query()
+            ->join('journal_entries', 'journal_entries.id', '=', 'journal_entry_lines.journal_entry_id')
+            ->whereIn('journal_entry_lines.account_id', $cash->pluck('id')->all())
+            ->where('journal_entries.team_id', $teamId)->where('journal_entries.is_posted', true)
+            ->whereDate('journal_entries.entry_date', '<=', $endDate->toDateString())
+            ->select(['journal_entry_lines.debit_amount', 'journal_entry_lines.credit_amount',
+                'journal_entries.entry_date as report_entry_date'])
+            ->toBase()->cursor();
+
+        foreach ($lines as $line) {
+            $movement = bcsub(ApprovalCandidateSnapshot::decimal($line->debit_amount),
+                ApprovalCandidateSnapshot::decimal($line->credit_amount), 2);
+            $ending = bcadd($ending, $movement, 2);
+            if (substr((string) $line->report_entry_date, 0, 10) < $firstDay) {
+                $beginning = bcadd($beginning, $movement, 2);
+            }
+        }
+
+        return [$beginning, $ending];
+    }
+
     /** @return array<string, mixed> */
     private function cashFlowWithinSnapshot(Carbon $startDate, Carbon $endDate): array
     {
@@ -319,14 +357,7 @@ class FinancialStatementService
         if ($cash->map(fn (Account $account): string => (string) ($account->currency_id ?? $defaultCurrency?->getKey() ?? 'base'))->unique()->count() > 1) {
             throw new \DomainException('Cash-flow accounts require one functional currency; convert foreign cash before combining it.');
         }
-        $beginning = '0.00';
-        foreach ($this->balancesWithinSnapshot($cash, null, $startDate->copy()->subDay()) as $balance) {
-            $beginning = bcadd($beginning, $balance, 2);
-        }
-        $ending = '0.00';
-        foreach ($this->balancesWithinSnapshot($cash, null, $endDate) as $balance) {
-            $ending = bcadd($ending, $balance, 2);
-        }
+        [$beginning, $ending] = $this->cashBalancesWithinWindow($cash, $teamId, $startDate, $endDate);
         $activities = array_fill_keys(['operating', 'investing', 'financing'], ['cash_receipts' => '0.00', 'cash_payments' => '0.00']);
         $cashIds = array_fill_keys($cash->modelKeys(), true);
         $unclassified = [];
@@ -336,7 +367,15 @@ class FinancialStatementService
         $journals = JournalEntry::query()->where('team_id', $teamId)->where('is_posted', true)
             ->whereDate('entry_date', '>=', $startDate->toDateString())->whereDate('entry_date', '<=', $endDate->toDateString())
             ->whereHas('lines', fn ($query) => $query->whereIn('account_id', array_keys($cashIds)))
-            ->with('lines.account')->lazyById(100);
+            ->select(['id', 'entry_date', 'reference_number', 'cash_flow_activity'])
+            ->with(['lines' => static function (Relation $lines): void {
+                // Ownership is the only counter-account fact this report needs.
+                $lines->leftJoin('accounts as report_accounts', 'report_accounts.id', '=', 'journal_entry_lines.account_id')
+                    ->select(['journal_entry_lines.journal_entry_id', 'journal_entry_lines.account_id',
+                        'journal_entry_lines.debit_amount', 'journal_entry_lines.credit_amount',
+                        'report_accounts.team_id as report_account_team_id']);
+            }])
+            ->lazyById(512);
         foreach ($journals as $journal) {
             $cashIn = '0.00';
             $cashOut = '0.00';
@@ -349,7 +388,7 @@ class FinancialStatementService
                 $credit = ApprovalCandidateSnapshot::decimal($line->getRawOriginal('credit_amount'));
                 $debits = bcadd($debits, $debit, 2);
                 $credits = bcadd($credits, $credit, 2);
-                $valid = $valid && (int) $line->account->team_id === $teamId
+                $valid = $valid && (int) $line->getRawOriginal('report_account_team_id') === $teamId
                     && ((bccomp($debit, '0.00', 2) > 0) !== (bccomp($credit, '0.00', 2) > 0));
                 if (isset($cashIds[$line->account_id])) {
                     $cashIn = bcadd($cashIn, $debit, 2);
