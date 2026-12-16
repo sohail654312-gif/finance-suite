@@ -133,17 +133,17 @@ class BankStatementResource extends Resource
 
                 TextColumn::make('total_credits')
                     ->label('Credits')
-                    ->formatStateUsing(fn (string $state, BankStatement $record): string => static::statementAmountLabel($state, $record))
+                    ->formatStateUsing(fn (string $state, BankStatement $record): string => self::statementAmountLabel($state, $record))
                     ->sortable(),
 
                 TextColumn::make('total_debits')
                     ->label('Debits')
-                    ->formatStateUsing(fn (string $state, BankStatement $record): string => static::statementAmountLabel($state, $record))
+                    ->formatStateUsing(fn (string $state, BankStatement $record): string => self::statementAmountLabel($state, $record))
                     ->sortable(),
 
                 TextColumn::make('ending_balance')
                     ->label('Ending Balance')
-                    ->formatStateUsing(fn (string $state, BankStatement $record): string => static::statementAmountLabel($state, $record))
+                    ->formatStateUsing(fn (string $state, BankStatement $record): string => self::statementAmountLabel($state, $record))
                     ->sortable(),
 
                 IconColumn::make('reconciled')
@@ -264,7 +264,7 @@ class BankStatementResource extends Resource
                         } else {
                             $message = "Matched: {$matched}, Unmatched: {$unmatched}";
                             if ($balanceDiscrepancy >= 0.01) {
-                                $message .= ', Balance discrepancy: '.static::statementAmountLabel(number_format($balanceDiscrepancy, 2, '.', ''), $record);
+                                $message .= ', Balance discrepancy: '.self::statementAmountLabel(number_format($balanceDiscrepancy, 2, '.', ''), $record);
                             }
 
                             Notification::make()
@@ -278,14 +278,14 @@ class BankStatementResource extends Resource
                 Action::make('reviewPostedLedger')
                     ->label('Review posted ledger')
                     ->icon('heroicon-o-scale')
-                    ->visible(fn (BankStatement $record): bool => static::canReviewPostedLedger($record))
-                    ->authorize(fn (BankStatement $record): bool => static::canReviewPostedLedger($record))
+                    ->visible(fn (BankStatement $record): bool => self::canReviewPostedLedger($record))
+                    ->authorize(fn (BankStatement $record): bool => self::canReviewPostedLedger($record))
                     ->modalHeading('Bank-to-ledger review')
                     ->modalWidth('4xl')
                     ->modalSubmitAction(false)
                     ->modalCancelActionLabel('Close')
                     ->modalContent(function (BankStatement $record): View {
-                        abort_unless(static::canReviewPostedLedger($record), 403);
+                        abort_unless(self::canReviewPostedLedger($record), 403);
 
                         try {
                             $result = app(BankLedgerReconciliation::class)->review($record->getKey());
@@ -308,7 +308,7 @@ class BankStatementResource extends Resource
 
                         return view('filament.modals.reconciliation-discrepancies', [
                             'result' => $result,
-                            'statementCurrency' => static::statementCurrency($record),
+                            'statementCurrency' => self::statementCurrency($record),
                         ]);
                     }),
             ])
@@ -333,7 +333,7 @@ class BankStatementResource extends Resource
 
     private static function statementAmountLabel(string $amount, BankStatement $statement): string
     {
-        $code = static::statementCurrency($statement);
+        $code = self::statementCurrency($statement);
 
         return $code === null ? $amount.' (currency unknown)' : $code.' '.$amount;
     }

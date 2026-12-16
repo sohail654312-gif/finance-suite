@@ -147,6 +147,7 @@ class Invoice extends Model implements ApprovableRecord, Documentable
         $this->refresh();
     }
 
+    /** @return BelongsTo<JournalEntry, $this> */
     public function journalEntry(): BelongsTo
     {
         return $this->belongsTo(JournalEntry::class);

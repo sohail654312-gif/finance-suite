@@ -55,10 +55,17 @@ class TimeEntry extends Model
 
     public function calculateTotalAmount(): float
     {
+        // Unsaved drafts can omit fields even though persisted entries cannot.
+        $attributes = $this->getAttributes();
+        if (! isset($attributes['start_time'], $attributes['end_time'], $attributes['hourly_rate'])
+            || $attributes['start_time'] === '' || $attributes['end_time'] === '' || $attributes['hourly_rate'] === '') {
+            throw new DomainException('A time draft needs a valid ordered interval and a non-negative rate.');
+        }
+
         $start = $this->start_time;
         $end = $this->end_time;
         $rate = $this->hourly_rate;
-        if ($start === null || $end === null || $rate === null || $end->lt($start) || bccomp($rate, '0.00', 2) < 0) {
+        if ($end->lt($start) || bccomp($rate, '0.00', 2) < 0) {
             throw new DomainException('A time draft needs a valid ordered interval and a non-negative rate.');
         }
         $seconds = $end->getTimestamp() - $start->getTimestamp();
