@@ -4,6 +4,9 @@ set -euo pipefail
 root="$(git rev-parse --show-toplevel)"
 cd "$root"
 
+evidence_dir="$(mktemp -d)"
+trap 'rm -rf -- "$evidence_dir"' EXIT
+
 run() {
     printf '\n==> %s\n' "$*"
     "$@"
@@ -22,11 +25,12 @@ run vendor/bin/phpstan analyse --no-progress --memory-limit=1G
 
 if [[ -f package-lock.json ]]; then
     run npm ci
-    run npm audit --omit=dev --audit-level=high
+    run npm audit
     run npm run build
 fi
 
-run php artisan test --coverage --coverage-clover=coverage.xml --min=100
+run php artisan test --coverage "--coverage-clover=$evidence_dir/coverage.xml" --min=100
+run php scripts/verify-host-coverage.php "$evidence_dir/coverage.xml"
 run git diff --check
 
 if command -v docker >/dev/null; then

@@ -14,20 +14,10 @@ APP_ENV=testing php artisan filament:assets
 scripts/supplier-payables-demo.sh
 ```
 
-If Cloud cannot reach the font CDN, build the same application entry points with local fallback fonts. Run this in the disposable checkout, then publish the Filament assets and start the demo as above. Leave generated assets out of commits.
+Before opening the preview, use `scripts/supplier-payables-demo.sh --check` to verify the disposable database and three fictional logins without opening a listener or printing a password. The launcher uses an empty environment directory instead of the checkout's dotenv files, enforces demo mode, uses in-memory mail, and listens only on loopback. The HTTP process also turns off common PHP outbound paths. These are local protections, not a substitute for separate hosted-network and access controls.
 
-```bash
-vite_config="$(mktemp --suffix=.mjs)"
-cat > "$vite_config" <<'JS'
-const { default: base } = await import(/* @vite-ignore */ process.cwd() + '/vite.config.js');
-export default {
-    ...base,
-    plugins: base.plugins.flat(Infinity).filter(plugin => plugin.name !== 'laravel:fonts'),
-};
-JS
-npm exec -- vite build --config "$vite_config" --configLoader runner
-rm -f -- "$vite_config"
-```
+
+The Vite build packages the pinned fonts locally. Leave generated assets out of commits.
 
 Open `http://127.0.0.1:8177/app` in a browser on the Cloud computer. The script prints a fresh synthetic password for this run. Use separate browser profiles or private contexts for the three identities. Stop the server with Ctrl+C and restart the script to reset. Each start migrates and seeds a new temporary SQLite database, creates a fresh key and sessions, and removes its temporary files on orderly exit.
 
