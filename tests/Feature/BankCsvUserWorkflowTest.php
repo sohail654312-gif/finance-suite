@@ -192,3 +192,26 @@ it('rolls back valid CSV records if a later record hits an unexpected write fail
         ->and($this->statement->fresh()->reconciled)->toBeFalse()
         ->and(JournalEntry::count())->toBe(0);
 });
+
+it('reports a clean bank CSV import and an idempotent clean retry without a warning', function (): void {
+    $this->actingAs($this->owner->fresh());
+    Filament::setCurrentPanel(Filament::getPanel('app'));
+    Filament::setTenant(null, isQuiet: true);
+    Storage::fake('local');
+
+    $upload = fn () => UploadedFile::fake()->createWithContent('fictional-clean.csv',
+        "Date,Description,Amount\n2026-11-16,Fictional receipt,50.00\n")->mimeType('text/csv');
+    $action = TestAction::make('import')->table($this->statement);
+
+    Livewire::test(ListBankStatements::class)->callAction($action, data: ['statement_file' => $upload()])
+        ->assertHasNoActionErrors()->assertNotified('Import Complete');
+    $first = $this->statement->transactions()->sole();
+    expect($first->amount)->toBe('50.00')
+        ->and($first->reconciled)->toBeFalse();
+
+    Livewire::test(ListBankStatements::class)->callAction($action, data: ['statement_file' => $upload()])
+        ->assertHasNoActionErrors()->assertNotified('Import Complete');
+    expect($this->statement->transactions()->sole()->getKey())->toBe($first->getKey())
+        ->and($this->owner->notifications()->count())->toBe(0)
+        ->and(JournalEntry::count())->toBe(0);
+});
