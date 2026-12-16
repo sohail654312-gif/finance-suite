@@ -12,6 +12,7 @@ use App\Models\JournalEntryLine;
 use App\Models\User;
 use App\Services\TeamManagementService;
 use Filament\Facades\Filament;
+use Filament\Tables\Columns\TextColumn;
 use Illuminate\Routing\Route;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Validation\ValidationException;
@@ -209,4 +210,30 @@ it('refuses validation of a previously open draft editor once its journal is pos
 
     expect($entry->fresh()->getRawOriginal())->toBe($before)
         ->and($entry->lines()->count())->toBe(3);
+});
+
+it('shows a deterministic badge for every supported journal type', function (): void {
+    $expected = ['general' => 'gray', 'adjusting' => 'warning', 'closing' => 'danger', 'reversing' => 'info'];
+    $records = collect(array_keys($expected))->mapWithKeys(fn (string $type): array => [
+        $type => JournalEntry::factory()->create([
+            'team_id' => $this->journalUiTeam->getKey(),
+            'entry_type' => $type,
+        ]),
+    ]);
+
+    $list = Livewire::test(ListJournalEntries::class)
+        ->assertCanSeeTableRecords($records->values())
+        ->assertCanRenderTableColumn('entry_type');
+    foreach ($expected as $type => $color) {
+        $list->assertTableColumnExists(
+            'entry_type',
+            fn (TextColumn $column): bool => $column->getState() === $type
+                && $column->getColor($type) === $color,
+            $records[$type],
+        );
+    }
+    $list->assertTableColumnExists(
+        'entry_type',
+        fn (TextColumn $column): bool => $column->getColor('legacy') === 'gray',
+    );
 });
