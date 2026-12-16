@@ -159,3 +159,15 @@ it('completes the actual staging framework cache warmup with optional view direc
         File::deleteDirectory($scratch);
     }
 });
+
+it('provides the actual Supervisor profile with its included base config', function (): void {
+    $recipe = (string) file_get_contents(base_path('Dockerfile'));
+    $base = (string) file_get_contents(base_path('.docker/supervisord.conf'));
+    $rr = (string) file_get_contents(base_path('.docker/octane/RoadRunner/supervisord.roadrunner.conf'));
+    $probe = (string) file_get_contents(base_path('scripts/verify-container-startup.sh'));
+
+    expect($recipe)->toContain('.docker/supervisord.conf /etc/supervisord.conf')
+        ->and($base)->toContain('[supervisord]', 'nodaemon = true', 'pidfile = /var/run/supervisor/supervisord.pid')
+        ->and($rr)->toContain('files = /etc/supervisord.conf')->not->toContain('supervisord.services.conf')
+        ->and($probe)->toContain('start-container', 'http://127.0.0.1:8000/up');
+});
