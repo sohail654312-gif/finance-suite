@@ -164,13 +164,12 @@ class GeneralLedgerService
         }
 
         $currency = $rows->first()->code;
-        if ($rows->contains(fn (object $row): bool => ! is_string($row->code) || trim($row->code) === '')) {
+        if (! is_string($currency) || $rows->contains(fn (object $row): bool => ! is_string($row->code) || trim($row->code) === '')) {
             return ['state' => 'unknown'];
         }
         if ($rows->pluck('currency_id')->unique()->count() !== 1) {
             return ['state' => 'mixed'];
         }
-        assert(is_string($currency));
 
         $monthly = ['revenue' => 0, 'expense' => 0];
         $dates = array_map(fn (int $i): string => $chartStart->addDays($i)->toDateString(), range(0, 6));
