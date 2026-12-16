@@ -12,7 +12,10 @@ treat a green test as accounting sign-off.
   runtimes. Do not rely on a tracked or laptop-generated public directory.
 - RoadRunner is included from the upstream image digest, with an explicit config.
   CI boots the image with networking disabled and checks local HTTP readiness
-  rather than just reporting a successful image build. The image provisions
+  rather than just reporting a successful image build. The default entrypoint
+  may be exercised against an isolated PostgreSQL on an internal-only network;
+  startup still warms all framework caches, including real view directories.
+  Optional modules must not register missing view directories. The image provisions
   its private opcode-cache directory before running as the nonroot user. The Compose default
   binds the app, database, cache and test mail service only to loopback. Its app
   port targets the actual internal RoadRunner listener (8000).
@@ -24,7 +27,8 @@ treat a green test as accounting sign-off.
   application accepts only the forwarded scheme from the approved peer; it
   does not use forwarded Host, client identity or port.
 - In `staging` or `production`, the existing web CSP continues to disallow
-  inline/evaluated scripts unless a script carries the fresh response nonce.
+  scripts evaluated from strings. Intentional inline scripts carry the fresh
+  response nonce.
   Keep panel protections separate. Do not enable Livewire's strict evaluator
   for the whole Filament panel on these versions: experimental playback found
   incompatible expressions. Do not relax the web policy to work around this.
@@ -42,7 +46,9 @@ treat a green test as accounting sign-off.
    previously made fictitious cash settlement. Try to post before reviewer
    approval; it must fail. Approve separately, post, and try an ordinary
    reversal; it must remain under controlled correction policy.
-4. Import the test bank CSV. Compare the two exact candidates and zero residual
+4. Import the test bank CSV. An invalid record must produce a review warning,
+   not a clean-success message. Correct rejected rows before reconciliation.
+   Compare the two exact candidates and zero residual
    without saving reconciliation or sign-off. Attach and revise a fictitious
    supplier or invoice supporting file. Readers cannot upload a new version.
    An unrelated tenant must not see the invoice, bill, statement or file.

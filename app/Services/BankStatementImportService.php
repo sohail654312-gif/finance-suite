@@ -24,8 +24,12 @@ class BankStatementImportService
 
     public function importFromCsv(string $filePath, BankStatement $bankStatement): Collection
     {
-        $transactions = collect();
-        // A missing or unreadable upload should reach the stable domain error, not a PHP warning.
+        return $this->importCsvWithSummary($filePath, $bankStatement)['transactions'];
+    }
+
+    /** @return array{transactions: Collection<int, Transaction>, duplicates: int, rejected: int, rejected_records: list<int>} */
+    public function importCsvWithSummary(string $filePath, BankStatement $bankStatement): array
+    {
         $handle = @fopen($filePath, 'rb');
         if ($handle === false) {
             throw new RuntimeException('Unable to read the CSV statement.');
@@ -34,39 +38,73 @@ class BankStatementImportService
         try {
             $hash = hash_init('sha256');
             hash_update_stream($hash, $handle);
-            $fileFingerprint = hash_final($hash);
+            $fingerprint = hash_final($hash);
             rewind($handle);
             fgetcsv($handle, escape: '\\');
 
-            $rowNumber = 0;
-            while (($data = fgetcsv($handle, escape: '\\')) !== false) {
-                $rowNumber++;
-                try {
-                    // Preserve legitimate identical rows while allowing a retry of the same upload.
-                    $transaction = Transaction::firstOrCreate([
-                        'external_id' => 'statement-csv:'.$bankStatement->getKey().':'.$fileFingerprint.':'.$rowNumber,
+            $result = $bankStatement->getConnection()->transaction(function () use ($handle, $bankStatement, $fingerprint): array {
+                $transactions = collect();
+                $duplicates = $rejected = $rowNumber = 0;
+                $rejectedRecords = [];
+
+                while (($data = fgetcsv($handle, escape: '\\')) !== false) {
+                    $rowNumber++;
+                    if ($data === [null]) {
+                        continue;
+                    }
+
+                    try {
+                        if (! isset($data[0], $data[1], $data[2]) || trim($data[0]) === '') {
+                            throw new RuntimeException('CSV transactions require a date, description, and amount.');
+                        }
+                        $date = $this->parseDate($data[0]);
+                        $amount = $this->parseCsvAmount($data[2]);
+                    } catch (\Exception) {
+                        $rejected++;
+                        if (count($rejectedRecords) < 10) {
+                            // Record numbering includes the header and does not expose row content.
+                            $rejectedRecords[] = $rowNumber + 1;
+                        }
+
+                        continue;
+                    }
+
+                    // A database error is different from a rejected record: roll back this upload.
+                    $transaction = Transaction::on($bankStatement->getConnectionName())->firstOrCreate([
+                        'external_id' => 'statement-csv:'.$bankStatement->getKey().':'.$fingerprint.':'.$rowNumber,
                         'account_id' => $bankStatement->account_id,
                         'bank_statement_id' => $bankStatement->getKey(),
                         'team_id' => $bankStatement->team_id,
                     ], [
-                        'transaction_date' => $this->parseDate($data[0]),
+                        'transaction_date' => $date,
                         'description' => $data[1],
-                        'amount' => $this->parseCsvAmount($data[2]),
+                        'amount' => $amount,
                         'reconciled' => false,
                     ]);
 
                     if ($transaction->wasRecentlyCreated) {
                         $transactions->push($transaction);
+                    } else {
+                        $duplicates++;
                     }
-                } catch (\Exception $e) {
-                    Log::error('Failed to import transaction: '.$e->getMessage());
                 }
+
+                return ['transactions' => $transactions, 'duplicates' => $duplicates,
+                    'rejected' => $rejected, 'rejected_records' => $rejectedRecords];
+            });
+
+            if ($result['rejected'] > 0) {
+                Log::warning('Rejected bank CSV records.', [
+                    'statement_id' => $bankStatement->getKey(),
+                    'rejected_count' => $result['rejected'],
+                    'examples' => $result['rejected_records'],
+                ]);
             }
+
+            return $result;
         } finally {
             fclose($handle);
         }
-
-        return $transactions;
     }
 
     public function importFromOfx(string $filePath, BankStatement $bankStatement): Collection

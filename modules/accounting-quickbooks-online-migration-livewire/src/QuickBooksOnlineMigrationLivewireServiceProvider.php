@@ -10,6 +10,9 @@ final class QuickBooksOnlineMigrationLivewireServiceProvider extends ServiceProv
 {
     public function boot(): void
     {
-        $this->loadViewsFrom(__DIR__.'/../resources/views', 'module-accounting-quickbooks-online-migration');
+        $views = __DIR__.'/../resources/views';
+        if (is_dir($views)) {
+            $this->loadViewsFrom($views, 'module-accounting-quickbooks-online-migration');
+        }
     }
 }

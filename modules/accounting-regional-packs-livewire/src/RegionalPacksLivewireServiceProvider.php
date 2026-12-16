@@ -10,6 +10,9 @@ final class RegionalPacksLivewireServiceProvider extends ServiceProvider
 {
     public function boot(): void
     {
-        $this->loadViewsFrom(__DIR__.'/../resources/views', 'module-accounting-regional-packs');
+        $views = __DIR__.'/../resources/views';
+        if (is_dir($views)) {
+            $this->loadViewsFrom($views, 'module-accounting-regional-packs');
+        }
     }
 }

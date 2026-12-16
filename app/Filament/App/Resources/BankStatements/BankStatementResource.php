@@ -255,6 +255,28 @@ class BankStatementResource extends Resource
                         if (isset($data['statement_file'])) {
                             $path = Storage::disk('local')->path($data['statement_file']);
                             try {
+                                if (strtolower(pathinfo($path, PATHINFO_EXTENSION)) === 'csv') {
+                                    $summary = $importService->importCsvWithSummary($path, $record);
+                                    $body = "Imported {$summary['transactions']->count()}; already imported {$summary['duplicates']}.";
+
+                                    if ($summary['rejected'] > 0) {
+                                        $records = implode(', ', $summary['rejected_records']);
+                                        $warning = Notification::make()->title('CSV import needs review')
+                                            ->body($body." Rejected {$summary['rejected']}. Check CSV record numbers {$records} before reconciliation.")
+                                            ->warning();
+                                        $warning->send();
+                                        if ($operator = auth()->user()) {
+                                            $warning->sendToDatabase($operator);
+                                        }
+
+                                        return;
+                                    }
+
+                                    Notification::make()->title('Import Complete')->body($body)->success()->send();
+
+                                    return;
+                                }
+
                                 $transactions = $importService->importUploadedStatement($path, $record);
 
                                 Notification::make()

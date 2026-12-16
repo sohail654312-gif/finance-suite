@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use Illuminate\Support\Facades\File;
 use Symfony\Component\Process\Process;
 use Symfony\Component\Yaml\Yaml;
 
@@ -129,4 +130,32 @@ it('includes a pinned RoadRunner and checks the built image startup with the net
         ->and($rr['http']['address'])->toBe('0.0.0.0:8000')
         ->and($rr['rpc']['listen'])->toBe('tcp://127.0.0.1:6001')
         ->and($functional['run'])->toContain('--network none', 'scripts/verify-container-startup.sh');
+});
+
+it('completes the actual staging framework cache warmup with optional view directories absent', function (): void {
+    $scratch = sys_get_temp_dir().'/finance-cache-contract-'.bin2hex(random_bytes(8));
+    mkdir($scratch, 0700);
+    mkdir($scratch.'/views', 0700);
+    try {
+        $process = new Process([PHP_BINARY, base_path('artisan'), 'optimize', '--no-interaction'], base_path(), [
+            'APP_ENV' => 'staging',
+            'APP_KEY' => 'base64:'.base64_encode(random_bytes(32)),
+            'DB_CONNECTION' => 'sqlite',
+            'DB_DATABASE' => ':memory:',
+            'DB_URL' => '',
+            'CACHE_STORE' => 'array',
+            'APP_CONFIG_CACHE' => $scratch.'/config.php',
+            'APP_EVENTS_CACHE' => $scratch.'/events.php',
+            'APP_ROUTES_CACHE' => $scratch.'/routes.php',
+            'APP_PACKAGES_CACHE' => $scratch.'/packages.php',
+            'APP_SERVICES_CACHE' => $scratch.'/services.php',
+            'VIEW_COMPILED_PATH' => $scratch.'/views',
+        ]);
+        $process->mustRun();
+        expect(is_file($scratch.'/config.php'))->toBeTrue()
+            ->and(is_file($scratch.'/routes.php'))->toBeTrue()
+            ->and(glob($scratch.'/views/*.php'))->not->toBeEmpty();
+    } finally {
+        File::deleteDirectory($scratch);
+    }
 });

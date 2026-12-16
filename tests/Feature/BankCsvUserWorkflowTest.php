@@ -42,14 +42,14 @@ it('uploads synthetic CSV through the bank statement action and warns about unre
     $import = TestAction::make('import')->table($this->statement);
 
     Livewire::test(ListBankStatements::class)->callAction($import, data: ['statement_file' => $upload()])
-        ->assertHasNoActionErrors()->assertNotified('Import Complete');
+        ->assertHasNoActionErrors()->assertNotified('CSV import needs review');
     $row = $this->statement->transactions()->sole();
     expect($row->description)->toBe('Synthetic receipt')->and($row->amount)->toBe('25.02')
         ->and($row->team_id)->toBe($this->workspace->getKey())->and($row->reconciled)->toBeFalse()
         ->and($disk->allFiles('statement-imports'))->toBe([]);
 
     Livewire::test(ListBankStatements::class)->callAction($import, data: ['statement_file' => $upload()])
-        ->assertNotified('Import Complete');
+        ->assertNotified('CSV import needs review');
     expect($this->statement->transactions()->sole()->getKey())->toBe($row->getKey());
 
     Livewire::test(ListBankStatements::class)->callAction(TestAction::make('reconcile')->table($this->statement))
@@ -143,5 +143,52 @@ it('declines a persisted legacy sub-cent amount without altering bank or ledger 
     $this->getJson('/api/v1/general-ledger/bank-reconciliation/'.$this->statement->getKey())
         ->assertUnprocessable()->assertJsonPath('message', 'Bank reconciliation requires exact amounts to the cent.');
     expect($row->fresh()->getRawOriginal())->toBe($before)->and($this->statement->fresh()->reconciled)->toBeFalse()
+        ->and(JournalEntry::count())->toBe(0);
+});
+
+it('warns about rejected records without turning missing dates into current-day transactions', function (): void {
+    $this->actingAs($this->owner->fresh());
+    Filament::setCurrentPanel(Filament::getPanel('app'));
+    Filament::setTenant(null, isQuiet: true);
+    Storage::fake('local');
+
+    $csv = "Date,Description,Amount\n2026-11-02,Fictional valid row,15.01\n,Fictional missing date,500.00\n"
+        ."bad-date,Fictional invalid date,400.00\n2026-11-03,Fictional sub-cent row,12.345\n2026-11-03,Missing amount\n\n";
+    $makeUpload = fn () => UploadedFile::fake()->createWithContent('fictional-mixed.csv', $csv)->mimeType('text/csv');
+    $import = TestAction::make('import')->table($this->statement);
+
+    Livewire::test(ListBankStatements::class)->callAction($import, data: ['statement_file' => $makeUpload()])
+        ->assertHasNoActionErrors()->assertNotified('CSV import needs review');
+    $summary = $this->owner->notifications()->latest()->firstOrFail()->data;
+    expect($summary['title'])->toBe('CSV import needs review')
+        ->and($summary['body'])->toContain('Imported 1', 'Rejected 4', '3, 4, 5, 6');
+    $row = $this->statement->transactions()->sole();
+    expect($row->amount)->toBe('15.01')
+        ->and($row->transaction_date->toDateString())->toBe('2026-11-02')
+        ->and($row->reconciled)->toBeFalse()
+        ->and($this->statement->fresh()->reconciled)->toBeFalse()
+        ->and(JournalEntry::count())->toBe(0);
+
+    Livewire::test(ListBankStatements::class)->callAction($import, data: ['statement_file' => $makeUpload()])
+        ->assertHasNoActionErrors()->assertNotified('CSV import needs review');
+    expect($this->statement->transactions()->count())->toBe(1)
+        ->and($this->statement->transactions()->sole()->getKey())->toBe($row->getKey());
+});
+
+it('rolls back valid CSV records if a later record hits an unexpected write failure', function (): void {
+    $disk = Storage::fake('local');
+    $disk->put('fixture-write-failure.csv',
+        "Date,Description,Amount\n2026-11-01,Earlier valid row,10.00\n2026-11-02,Synthetic database error,20.00\n");
+    Transaction::creating(static function (Transaction $row): void {
+        if ($row->description === 'Synthetic database error') {
+            throw new RuntimeException('Synthetic transaction write failed.');
+        }
+    });
+
+    expect(fn () => app(BankStatementImportService::class)->importCsvWithSummary(
+        $disk->path('fixture-write-failure.csv'), $this->statement,
+    ))->toThrow(RuntimeException::class, 'Synthetic transaction write failed.')
+        ->and($this->statement->transactions()->count())->toBe(0)
+        ->and($this->statement->fresh()->reconciled)->toBeFalse()
         ->and(JournalEntry::count())->toBe(0);
 });

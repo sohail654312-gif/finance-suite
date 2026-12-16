@@ -31,7 +31,10 @@ class ThemeServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
-        $this->loadViewsFrom(__DIR__.'/../../resources/views', 'theme');
+        $views = __DIR__.'/../../resources/views';
+        if (is_dir($views)) {
+            $this->loadViewsFrom($views, 'theme');
+        }
         if ($this->app->runningInConsole()) {
             $this->commands([ThemeCacheCommand::class, ThemeClearCommand::class, ThemeValidateCommand::class]);
         }
