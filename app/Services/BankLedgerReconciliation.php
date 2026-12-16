@@ -35,6 +35,14 @@ final class BankLedgerReconciliation
             $cutoff = $statement->statement_date;
             $start = $cutoff->copy()->startOfMonth()->toDateString();
             $end = $cutoff->toDateString();
+            // The preview uses a month-to-cutoff window. Another same-account
+            // cutoff is a prompt to check overlap, not proof of duplicate activity.
+            $sameMonthStatements = BankStatement::query()
+                ->where('team_id', $teamId)->where('account_id', $account->getKey())
+                ->whereKeyNot($statementId)
+                ->where('statement_date', '>=', $start)
+                ->where('statement_date', '<', $cutoff->copy()->startOfMonth()->addMonth()->toDateString())
+                ->count();
             $credits = $debits = '0.00';
             $statementRows = $outOfPeriod = [];
             $rows = Transaction::query()->where('bank_statement_id', $statementId)->where('account_id', $account->getKey())
@@ -116,7 +124,8 @@ final class BankLedgerReconciliation
                 'statement' => ['opening_implied_by_statement' => $statementOpening, 'credits' => $credits, 'debits' => $debits, 'closing' => $statementClosing],
                 'ledger' => ['opening_posted' => $opening, 'movement' => $bookMovement, 'closing' => $ledgerClosing],
                 'cleared_movement' => $cleared, 'uncleared_movement' => $unclearedMovement,
-                'opening_variance' => $openingVariance, 'statement_credit_variance' => $creditVariance,
+                'opening_variance' => $openingVariance,
+                'same_account_month_statement_count' => $sameMonthStatements, 'statement_credit_variance' => $creditVariance,
                 'statement_debit_variance' => $debitVariance, 'residual_variance' => $residual,
                 'matches' => $matches, 'unmatched_statement' => $unmatched, 'ambiguous' => $ambiguous,
                 'uncleared_ledger' => $uncleared, 'out_of_period_statement_ids' => $outOfPeriod,

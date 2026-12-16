@@ -225,3 +225,35 @@ it('shows bank totals in the linked account currency without assuming USD', func
         ->assertSee('PKR 108.33')->assertSee('EUR 46.07')->assertSee('19.29 (currency unknown)')
         ->assertDontSee('$108.33')->assertDontSee('$46.07')->assertDontSee('$19.29');
 });
+
+it('discloses other statements in the same workspace, account and month without changing balances or sign-off', function (): void {
+    $demo = SupplierPayablesDemo::seed(openingDate: '2026-11-30');
+    $team = $demo->workspace;
+    $this->actingAs($demo->preparer);
+    $cash = Account::query()->where('team_id', $team->id)->where('account_number', 1000)->sole();
+    $otherCash = Account::factory()->create(['team_id' => $team->id, 'account_type' => 'bank', 'normal_balance' => 'debit']);
+    $create = fn (string $date, Account $account): BankStatement => BankStatement::query()->create([
+        'team_id' => $team->id, 'account_id' => $account->getKey(), 'statement_date' => $date,
+        'total_credits' => 0, 'total_debits' => 0, 'ending_balance' => '100000.00', 'reconciled' => false,
+    ]);
+    $statement = $create('2026-12-20', $cash);
+    $create('2026-12-10', $cash);
+    $create('2026-12-31', $cash);
+    $create('2026-12-10', $otherCash);
+    $create('2027-01-01', $cash);
+
+    Filament::setCurrentPanel(Filament::getPanel('app'));
+    Filament::setTenant($team);
+    Livewire::test(ListBankStatements::class)
+        ->mountAction(TestAction::make('reviewPostedLedger')->table($statement))
+        ->assertMountedActionModalSee('Balances agree after known uncleared movement.')
+        ->assertMountedActionModalSee('Check date coverage and duplicate imports before signing off.');
+
+    $token = $demo->reviewer->createToken('synthetic-overlap-review', ['general-ledger:read'])->plainTextToken;
+    Auth::forgetGuards();
+    $this->withToken($token)->getJson('/api/v1/general-ledger/bank-reconciliation/'.$statement->getKey())->assertOk()
+        ->assertJsonPath('same_account_month_statement_count', 2)
+        ->assertJsonPath('residual_variance', '0.00')
+        ->assertJsonPath('balanced', true);
+    expect($statement->fresh()->reconciled)->toBeFalse()->and($statement->transactions()->count())->toBe(0);
+});

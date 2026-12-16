@@ -7,6 +7,9 @@
         <p role="status" class="font-semibold">
             {{ $result['balanced'] ? 'Balances agree after known uncleared movement.' : 'Items or differences still need review.' }}
         </p>
+        @if ($result['same_account_month_statement_count'] > 0)
+            <p role="status">More than one statement is recorded for this account this month. Check date coverage and duplicate imports before signing off.</p>
+        @endif
         <dl class="grid grid-cols-2 gap-2">
             <dt>Bank opening (implied)</dt><dd>{{ $result['statement']['opening_implied_by_statement'] }}</dd>
             <dt>Posted ledger opening</dt><dd>{{ $result['ledger']['opening_posted'] }}</dd>
