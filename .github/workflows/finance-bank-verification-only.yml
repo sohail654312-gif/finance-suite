@@ -1,0 +1,12 @@
+name: Finance bank pilot verification
+
+on:
+  push:
+    branches: [review/finance-bank-ci-20261216]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    uses: ./.github/workflows/release-remediation.yml
