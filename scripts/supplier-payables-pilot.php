@@ -46,6 +46,14 @@ $app->booted(static function () use ($app, $sandbox): void {
         || $config->get('broadcasting.default') !== 'null') {
         throw new RuntimeException('The supplier pilot refused a non-isolated runtime.');
     }
+
+    // In APP_ENV=testing Livewire selects this disk even on real HTTP uploads.
+    // Unlike the test harness, the browser has no Storage::fake() setup.
+    $config->set('filesystems.disks.tmp-for-tests', [
+        'driver' => 'local',
+        'root' => $sandbox.'/storage/app/pilot-uploads',
+        'throw' => true,
+    ]);
 });
 
 if (PHP_SAPI === 'cli-server') {

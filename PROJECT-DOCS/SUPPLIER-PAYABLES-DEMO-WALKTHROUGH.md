@@ -72,7 +72,10 @@ Cloud Chromium signed in through Dashboard, followed Bills, and verified the sco
 
 The browser's application panel has no Filament route tenant. Bank Statements
 uses the user's persisted, active workspace selection in that panel. A routed
-tenant must agree with that selection. Read-only members can review the list
+tenant must agree with that selection. In the loopback browser, Livewire's
+testing upload disk and PHP's multipart scratch directory are both confined
+to the disposable launcher directory. The browser uses the same 5 MiB file
+limit as the bank import form. Read-only members can review the list
 but cannot create, edit, delete, import, or run reconciliation. The posted
 ledger preview remains read-only and does not sign off the bank statement.
 

@@ -26,7 +26,7 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
-mkdir -p "$sandbox/storage/framework/"{cache/data,sessions,views} "$sandbox/storage/logs" "$sandbox/environment"
+mkdir -p "$sandbox/storage/framework/"{cache/data,sessions,views} "$sandbox/storage/logs" "$sandbox/environment" "$sandbox/php-uploads"
 touch "$sandbox/demo.sqlite"
 
 app_key="base64:$(php -r 'echo base64_encode(random_bytes(32));')"
@@ -57,7 +57,8 @@ printf '\n%s\n' "Synthetic demo at http://127.0.0.1:$port/app"
 printf '%s\n' 'Use ap-preparer@example.test, ap-reviewer@example.test or ap-foreign@example.test.'
 printf '%s\n\n' "One-run synthetic password: $demo_password"
 # Defense in depth for this loopback program, not a substitute for host isolation.
-"${sandbox_env[@]}" php -d allow_url_fopen=0 \
+"${sandbox_env[@]}" php -d allow_url_fopen=0 -d "upload_tmp_dir=$sandbox/php-uploads" \
+    -d upload_max_filesize=5M -d post_max_size=6M \
     -d disable_functions=fsockopen,pfsockopen,stream_socket_client,stream_socket_sendto,socket_create,socket_connect,curl_init,curl_exec,curl_multi_exec,exec,shell_exec,system,passthru,proc_open,popen,pcntl_exec \
     -S "127.0.0.1:$port" -t public scripts/supplier-payables-pilot.php &
 server_pid=$!
