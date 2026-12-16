@@ -1,0 +1,12 @@
+# Finance Suite: private staging readiness
+**16 December 2026.** Tested application code `0e0f017cf1e0ae2ee2abf027ba6ff6c3b0d4e1f9`, tree `437e4f65a2a247a726af736a2e4cb94024d9e3dd` (all 6,226 tracked blobs and modes checked). No changes to application code in this review.
+
+## Verified in a disposable local-cloud instance
+- Clean PostgreSQL 17.12 migrations and startup; loopback-only health endpoint returned HTTP 200. Generated runtime key, sessions and synthetic credentials, separate from any real environment.
+- Locked npm installation, Vite build (local font fallback only), and Filament asset publication succeeded. Production assets, public TLS and hosted egress were not certified.
+- Chromium: signed-out Bills redirected to login. In separate browser contexts, the synthetic preparer and reviewer signed in and saw their workspace's supplier bill; an independently signed-in user in the other workspace saw its own list but not the test bill. This is a UI/session smoke test, not a comprehensive test of every role or route.
+- Demo mode and in-memory mail, no provider credentials; browser routed requests only to the loopback origin. No live connector, external payment, customer data, hosted deployment or main merge. Temporary checkout processes were stopped. The separate [39-test PostgreSQL rehearsal](FINANCE-POSTGRES-REHEARSAL-20261216.md) supplies the accounting and restore evidence.
+- Telescope was explicitly disabled in this environment: the clean PostgreSQL fixture does not provide Telescope tables. Leave it off for staging unless its own deployment and migrations have been independently approved.
+
+## Remaining hosted gate
+No dedicated Finance Suite staging service was found in the connected Render, Railway or Vercel listings checked. Do not reuse another Codeedge application or publish an open demo. Select an authorized staging slot with a verified spending limit and a dedicated database. Set HTTPS and access restriction at the edge before allowing external access, then individual application users and roles behind it. Use only generated credentials and synthetic data; keep outbound financial, tax, email, webhook and AI actions off. Verify guest denial at the hosted edge, sign-ins, workspace isolation, health, payment review, backup/restore and rollback using the exact candidate. Provide a protected HTTPS handoff only after those checks. No hosted or production go decision from local evidence.
