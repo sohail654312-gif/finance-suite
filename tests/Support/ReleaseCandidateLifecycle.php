@@ -15,6 +15,7 @@ use App\Models\BankStatement;
 use App\Models\Bill;
 use App\Models\BillPayment;
 use App\Models\Customer;
+use App\Models\Estimate;
 use App\Models\Invoice;
 use App\Models\JournalEntry;
 use App\Models\Payment;
@@ -28,6 +29,7 @@ use App\Services\GeneralLedgerService;
 use App\Services\InvoicePostingService;
 use App\Services\NativeControlReconciliationService;
 use App\Services\PaymentPostingService;
+use App\Services\SalesOrderService;
 use Carbon\Carbon;
 use DateTimeImmutable;
 use DomainException;
@@ -42,7 +44,7 @@ use Tests\TestCase;
 final class ReleaseCandidateLifecycle
 {
     /** @return array{team: int, reviewer: int, statement: int, payment: int} */
-    public static function run(TestCase $test): array
+    public static function run(TestCase $test, bool $fromQuote = false): array
     {
         Http::preventStrayRequests();
         $test->travelTo(new DateTimeImmutable('2026-12-31T12:00:00Z'));
@@ -57,8 +59,10 @@ final class ReleaseCandidateLifecycle
         $cash = $account(1000);
         $assets = $account(1500);
         $customer = Customer::factory()->create(['team_id' => $team->getKey(), 'customer_name' => 'Synthetic PKR customer']);
-        $invoice = Invoice::factory()->create(['team_id' => $team->getKey(), 'customer_id' => $customer->getKey(),
-            'invoice_date' => '2026-12-01', 'total_amount' => '50000.37']);
+        $invoice = $fromQuote
+            ? self::invoiceFromQuote($test, $customer, (int) $team->getKey())
+            : Invoice::factory()->create(['team_id' => $team->getKey(), 'customer_id' => $customer->getKey(),
+                'invoice_date' => '2026-12-01', 'total_amount' => '50000.37']);
         $invoiceJournal = app(InvoicePostingService::class)->post($invoice);
         $receipts = collect(['2026-12-02', '2026-12-03'])->map(function (string $date) use ($invoice, $team): JournalEntry {
             $receipt = Payment::create(['team_id' => $team->getKey(), 'invoice_id' => $invoice->getKey(),
@@ -204,6 +208,35 @@ final class ReleaseCandidateLifecycle
 
         return ['team' => $team->getKey(), 'reviewer' => $reviewer->getKey(), 'statement' => $statement->getKey(),
             'payment' => $payment->getKey()];
+    }
+
+    private static function invoiceFromQuote(TestCase $test, Customer $customer, int $teamId): Invoice
+    {
+        $test->travelTo(new DateTimeImmutable('2026-12-01T12:00:00Z'));
+        $estimate = Estimate::create(['team_id' => $teamId,
+            'customer_id' => $customer->getKey(), 'estimate_number' => 'SYN-QUOTE-01',
+            'estimate_date' => '2026-12-01', 'status' => 'accepted',
+            'subtotal_amount' => '50000.37', 'tax_amount' => '0.00', 'total_amount' => '50000.37']);
+        foreach (['Glass and fittings' => '36000.21', 'Installation service' => '14000.16'] as $description => $amount) {
+            $estimate->items()->create(['description' => $description, 'quantity' => 1,
+                'unit_price' => $amount, 'amount' => $amount, 'tax_amount' => 0]);
+        }
+        $sales = app(SalesOrderService::class);
+        $order = $sales->createFromEstimate($estimate);
+        $invoice = $sales->convertToInvoice($order);
+        expect($order->team_id)->toBe($teamId)
+            ->and($invoice->team_id)->toBe($teamId)
+            ->and($invoice->sales_order_id)->toBe($order->getKey())
+            ->and($invoice->items()->count())->toBe(2)
+            ->and($invoice->total_amount)->toBe('50000.37');
+        expect(fn () => $sales->convertToInvoice($order))->toThrow(DomainException::class);
+        $revenue = Account::query()->where('team_id', $teamId)->where('account_type', 'revenue')->firstOrFail();
+        foreach ($invoice->items as $item) {
+            $item->update(['account_id' => $revenue->getKey()]);
+        }
+        $test->travelTo(new DateTimeImmutable('2026-12-31T12:00:00Z'));
+
+        return $invoice->refresh();
     }
 
     /** @param array{team: int, reviewer: int, statement: int, payment: int} $ids */

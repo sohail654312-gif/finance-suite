@@ -1,0 +1,495 @@
+{
+  "purpose": "Fictional glass shop training fixture. Not actual company records or tax advice. Do not import into production.",
+  "currency": "PKR",
+  "period_start": "2026-12-01",
+  "period_end": "2026-12-31",
+  "scope": "Synthetic native ledger and read-only bank CSV review, plus native stock purchase and cost journal. This is not the record of any real business.",
+  "accounts": {
+    "1000": {
+      "name": "Bank",
+      "type": "bank",
+      "normal_balance": "debit"
+    },
+    "1100": {
+      "name": "Accounts receivable",
+      "type": "asset",
+      "normal_balance": "debit"
+    },
+    "1200": {
+      "name": "Glass inventory",
+      "type": "asset",
+      "normal_balance": "debit"
+    },
+    "1300": {
+      "name": "Workshop equipment",
+      "type": "fixed_asset",
+      "normal_balance": "debit"
+    },
+    "1390": {
+      "name": "Accumulated depreciation",
+      "type": "fixed_asset",
+      "normal_balance": "credit"
+    },
+    "2000": {
+      "name": "Accounts payable",
+      "type": "liability",
+      "normal_balance": "credit"
+    },
+    "2200": {
+      "name": "Customer advances",
+      "type": "current_liability",
+      "normal_balance": "credit"
+    },
+    "2300": {
+      "name": "Loan principal",
+      "type": "long_term_liability",
+      "normal_balance": "credit"
+    },
+    "3000": {
+      "name": "Owner capital",
+      "type": "equity",
+      "normal_balance": "credit"
+    },
+    "4000": {
+      "name": "Glass and installation sales",
+      "type": "revenue",
+      "normal_balance": "credit"
+    },
+    "5000": {
+      "name": "Cost of goods sold",
+      "type": "expense",
+      "normal_balance": "debit"
+    },
+    "6100": {
+      "name": "Fitting crew expense",
+      "type": "expense",
+      "normal_balance": "debit"
+    },
+    "6200": {
+      "name": "Administration service fees",
+      "type": "expense",
+      "normal_balance": "debit"
+    },
+    "6300": {
+      "name": "Finance charges",
+      "type": "expense",
+      "normal_balance": "debit"
+    },
+    "6400": {
+      "name": "Depreciation expense",
+      "type": "expense",
+      "normal_balance": "debit"
+    }
+  },
+  "journals": [
+    {
+      "reference": "GLASS-DEMO-01",
+      "date": "2026-11-30",
+      "description": "Initial capital paid in",
+      "cash_flow_activity": "financing",
+      "lines": [
+        {
+          "account": "1000",
+          "debit": "100000.00",
+          "credit": "0.00"
+        },
+        {
+          "account": "3000",
+          "debit": "0.00",
+          "credit": "100000.00"
+        }
+      ]
+    },
+    {
+      "reference": "GLASS-DEMO-02",
+      "date": "2026-12-01",
+      "description": "Customer advance received",
+      "cash_flow_activity": "operating",
+      "lines": [
+        {
+          "account": "1000",
+          "debit": "15000.00",
+          "credit": "0.00"
+        },
+        {
+          "account": "2200",
+          "debit": "0.00",
+          "credit": "15000.00"
+        }
+      ]
+    },
+    {
+      "reference": "GLASS-DEMO-03",
+      "date": "2026-12-02",
+      "description": "Glass bought from supplier on credit",
+      "cash_flow_activity": null,
+      "lines": [
+        {
+          "account": "1200",
+          "debit": "36000.00",
+          "credit": "0.00"
+        },
+        {
+          "account": "2000",
+          "debit": "0.00",
+          "credit": "36000.00"
+        }
+      ]
+    },
+    {
+      "reference": "GLASS-DEMO-04",
+      "date": "2026-12-03",
+      "description": "Partial payment to supplier",
+      "cash_flow_activity": "operating",
+      "lines": [
+        {
+          "account": "2000",
+          "debit": "20000.00",
+          "credit": "0.00"
+        },
+        {
+          "account": "1000",
+          "debit": "0.00",
+          "credit": "20000.00"
+        }
+      ]
+    },
+    {
+      "reference": "GLASS-DEMO-05",
+      "date": "2026-12-04",
+      "description": "Completed order invoiced",
+      "cash_flow_activity": null,
+      "lines": [
+        {
+          "account": "1100",
+          "debit": "60000.00",
+          "credit": "0.00"
+        },
+        {
+          "account": "4000",
+          "debit": "0.00",
+          "credit": "60000.00"
+        }
+      ]
+    },
+    {
+      "reference": "GLASS-DEMO-06",
+      "date": "2026-12-04",
+      "description": "Advance applied to customer invoice",
+      "cash_flow_activity": null,
+      "lines": [
+        {
+          "account": "2200",
+          "debit": "15000.00",
+          "credit": "0.00"
+        },
+        {
+          "account": "1100",
+          "debit": "0.00",
+          "credit": "15000.00"
+        }
+      ]
+    },
+    {
+      "reference": "GLASS-DEMO-07",
+      "date": "2026-12-04",
+      "description": "Stock consumed for the order",
+      "cash_flow_activity": null,
+      "lines": [
+        {
+          "account": "5000",
+          "debit": "24000.00",
+          "credit": "0.00"
+        },
+        {
+          "account": "1200",
+          "debit": "0.00",
+          "credit": "24000.00"
+        }
+      ]
+    },
+    {
+      "reference": "GLASS-DEMO-08",
+      "date": "2026-12-05",
+      "description": "Partial receipt on customer invoice",
+      "cash_flow_activity": "operating",
+      "lines": [
+        {
+          "account": "1000",
+          "debit": "25000.00",
+          "credit": "0.00"
+        },
+        {
+          "account": "1100",
+          "debit": "0.00",
+          "credit": "25000.00"
+        }
+      ]
+    },
+    {
+      "reference": "GLASS-DEMO-09",
+      "date": "2026-12-06",
+      "description": "Fitting crew paid",
+      "cash_flow_activity": "operating",
+      "lines": [
+        {
+          "account": "6100",
+          "debit": "6000.00",
+          "credit": "0.00"
+        },
+        {
+          "account": "1000",
+          "debit": "0.00",
+          "credit": "6000.00"
+        }
+      ]
+    },
+    {
+      "reference": "GLASS-DEMO-10",
+      "date": "2026-12-07",
+      "description": "Administration service fee paid",
+      "cash_flow_activity": "operating",
+      "lines": [
+        {
+          "account": "6200",
+          "debit": "3000.00",
+          "credit": "0.00"
+        },
+        {
+          "account": "1000",
+          "debit": "0.00",
+          "credit": "3000.00"
+        }
+      ]
+    },
+    {
+      "reference": "GLASS-DEMO-11",
+      "date": "2026-12-08",
+      "description": "Workshop equipment purchased",
+      "cash_flow_activity": "investing",
+      "lines": [
+        {
+          "account": "1300",
+          "debit": "24000.00",
+          "credit": "0.00"
+        },
+        {
+          "account": "1000",
+          "debit": "0.00",
+          "credit": "24000.00"
+        }
+      ]
+    },
+    {
+      "reference": "GLASS-DEMO-12",
+      "date": "2026-12-09",
+      "description": "Loan proceeds received",
+      "cash_flow_activity": "financing",
+      "lines": [
+        {
+          "account": "1000",
+          "debit": "20000.00",
+          "credit": "0.00"
+        },
+        {
+          "account": "2300",
+          "debit": "0.00",
+          "credit": "20000.00"
+        }
+      ]
+    },
+    {
+      "reference": "GLASS-DEMO-13",
+      "date": "2026-12-10",
+      "description": "Loan principal repaid",
+      "cash_flow_activity": "financing",
+      "lines": [
+        {
+          "account": "2300",
+          "debit": "2000.00",
+          "credit": "0.00"
+        },
+        {
+          "account": "1000",
+          "debit": "0.00",
+          "credit": "2000.00"
+        }
+      ]
+    },
+    {
+      "reference": "GLASS-DEMO-14",
+      "date": "2026-12-10",
+      "description": "Finance charge paid",
+      "cash_flow_activity": "operating",
+      "lines": [
+        {
+          "account": "6300",
+          "debit": "500.00",
+          "credit": "0.00"
+        },
+        {
+          "account": "1000",
+          "debit": "0.00",
+          "credit": "500.00"
+        }
+      ]
+    },
+    {
+      "reference": "GLASS-DEMO-15",
+      "date": "2026-12-31",
+      "description": "December depreciation recorded",
+      "cash_flow_activity": null,
+      "lines": [
+        {
+          "account": "6400",
+          "debit": "1000.00",
+          "credit": "0.00"
+        },
+        {
+          "account": "1390",
+          "debit": "0.00",
+          "credit": "1000.00"
+        }
+      ]
+    }
+  ],
+  "sample_bank_rows": [
+    {
+      "date": "2026-12-01",
+      "reference": "GLASS-DEMO-02",
+      "amount": "15000.00"
+    },
+    {
+      "date": "2026-12-03",
+      "reference": "GLASS-DEMO-04",
+      "amount": "-20000.00"
+    },
+    {
+      "date": "2026-12-05",
+      "reference": "GLASS-DEMO-08",
+      "amount": "25000.00"
+    },
+    {
+      "date": "2026-12-06",
+      "reference": "GLASS-DEMO-09",
+      "amount": "-6000.00"
+    },
+    {
+      "date": "2026-12-07",
+      "reference": "GLASS-DEMO-10",
+      "amount": "-3000.00"
+    },
+    {
+      "date": "2026-12-08",
+      "reference": "GLASS-DEMO-11",
+      "amount": "-24000.00"
+    },
+    {
+      "date": "2026-12-09",
+      "reference": "GLASS-DEMO-12",
+      "amount": "20000.00"
+    },
+    {
+      "date": "2026-12-10",
+      "reference": "GLASS-DEMO-13",
+      "amount": "-2000.00"
+    },
+    {
+      "date": "2026-12-10",
+      "reference": "GLASS-DEMO-14",
+      "amount": "-500.00"
+    }
+  ],
+  "expected_trial_balance": {
+    "1000": {
+      "debit": "104500.00",
+      "credit": "0.00"
+    },
+    "1100": {
+      "debit": "20000.00",
+      "credit": "0.00"
+    },
+    "1200": {
+      "debit": "12000.00",
+      "credit": "0.00"
+    },
+    "1300": {
+      "debit": "24000.00",
+      "credit": "0.00"
+    },
+    "1390": {
+      "debit": "0.00",
+      "credit": "1000.00"
+    },
+    "2000": {
+      "debit": "0.00",
+      "credit": "16000.00"
+    },
+    "2200": {
+      "debit": "0.00",
+      "credit": "0.00"
+    },
+    "2300": {
+      "debit": "0.00",
+      "credit": "18000.00"
+    },
+    "3000": {
+      "debit": "0.00",
+      "credit": "100000.00"
+    },
+    "4000": {
+      "debit": "0.00",
+      "credit": "60000.00"
+    },
+    "5000": {
+      "debit": "24000.00",
+      "credit": "0.00"
+    },
+    "6100": {
+      "debit": "6000.00",
+      "credit": "0.00"
+    },
+    "6200": {
+      "debit": "3000.00",
+      "credit": "0.00"
+    },
+    "6300": {
+      "debit": "500.00",
+      "credit": "0.00"
+    },
+    "6400": {
+      "debit": "1000.00",
+      "credit": "0.00"
+    }
+  },
+  "expected": {
+    "trial_debit": "195000.00",
+    "trial_credit": "195000.00",
+    "income": "60000.00",
+    "profit": "25500.00",
+    "assets": "159500.00",
+    "liabilities": "34000.00",
+    "equity": "125500.00",
+    "liabilities_and_equity": "159500.00",
+    "bank": "104500.00",
+    "receivable": "20000.00",
+    "payable": "16000.00",
+    "stock": "12000.00",
+    "loan": "18000.00",
+    "customer_advance": "0.00",
+    "accumulated_depreciation": "-1000.00",
+    "opening_cash": "100000.00",
+    "operating_cash": "10500.00",
+    "investing_cash": "-24000.00",
+    "financing_cash": "18000.00",
+    "closing_cash": "104500.00",
+    "cash_classification_complete": true
+  },
+  "inventory": {
+    "units_received": 3,
+    "units_used": 2,
+    "unit_cost": "12000.00",
+    "closing_units": 1,
+    "closing_value": "12000.00"
+  }
+}
