@@ -69,6 +69,9 @@ return [
 
     'url' => env('APP_URL', 'http://localhost'),
 
+    // Set only to the actual HTTPS-terminating peer(s) on a private backend.
+    'trusted_https_proxies' => env('FINANCE_TRUSTED_HTTPS_PROXIES', ''),
+
     'asset_url' => env('ASSET_URL', '/'),
 
     /*

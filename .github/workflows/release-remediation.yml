@@ -19,6 +19,10 @@ jobs:
           persist-credentials: false
       - name: Build the application image without publishing
         run: docker build --tag finance-suite:verification .
+      - name: Verify the built image contains the locked browser assets
+        run: docker run --rm --network none --entrypoint php finance-suite:verification /var/www/html/scripts/verify-frontend-artifacts.php
+      - name: Boot the exact image and check HTTP readiness without network access
+        run: docker run --rm --network none --entrypoint sh finance-suite:verification /var/www/html/scripts/verify-container-startup.sh
       - name: Validate existing deployment manifests without deployment
         run: |
           cp .env.testing .env
@@ -213,7 +217,8 @@ jobs:
         with:
           php-version: '8.5'
           extensions: mbstring, pdo, pdo_sqlite, bcmath, opcache, zip, gd, intl, dom, curl, pcntl, posix, sockets
-          coverage: xdebug
+          coverage: pcov
+          ini-values: pcov.enabled=1, pcov.directory=${{ github.workspace }}/app
       - name: Install and audit exact source
         run: |
           composer validate --strict
@@ -227,7 +232,7 @@ jobs:
       - name: Full tests and 100% release coverage gate
         id: full_tests
         if: always() && !cancelled()
-        run: php artisan test --coverage --min=100 --coverage-clover=coverage.xml --log-junit=junit.xml
+        run: php artisan test --parallel --processes=2 --compact --coverage --min=100 --coverage-clover=coverage.xml --log-junit=junit.xml
       - name: Independent host coverage verification
         if: always() && steps.full_tests.outcome != 'skipped'
         run: php scripts/verify-host-coverage.php coverage.xml

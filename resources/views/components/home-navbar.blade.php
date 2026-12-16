@@ -69,7 +69,7 @@
     </div>
 </nav>
 
-<script>
+<script @if (filled(\Illuminate\Support\Facades\Vite::cspNonce())) nonce="{{ \Illuminate\Support\Facades\Vite::cspNonce() }}" @endif>
     document.getElementById('menuToggleButton')?.addEventListener('click', function() {
         document.getElementById('menuToggle')?.classList.toggle('hidden');
     });

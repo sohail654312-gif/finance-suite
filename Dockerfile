@@ -1,5 +1,8 @@
 # Supported PHP versions: 8.2, 8.3, 8.5
 ARG PHP_VERSION=8.5
+
+# Use the reviewed upstream binary at build time; Octane must not fetch it at startup.
+FROM ghcr.io/roadrunner-server/roadrunner:2025.1.15@sha256:18378c1313a71ce1c3cfc493c99e75c189ef5fb2eaf85290b8a99080fcb0f64f AS roadrunner-binary
 # PHP 8.5 support requires compatible extension builds (check install-php-extensions)
 
 ###########################################
@@ -31,6 +34,18 @@ RUN composer install \
     --no-ansi \
     --no-scripts \
     --prefer-dist
+
+###########################################
+# Locked frontend build (the Docker context excludes public/build).
+###########################################
+FROM node:24-bookworm-slim AS frontend-assets
+
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN npm ci --no-fund --no-audit
+COPY . .
+COPY --from=composer-deps /app/vendor ./vendor
+RUN npm run build
 
 ###########################################
 # Main application stage
@@ -134,9 +149,13 @@ COPY --chown=${USER}:${USER} composer.json composer.lock ./
 
 # Copy application code first so autoloader can resolve all files
 COPY --chown=${USER}:${USER} . .
+COPY --chown=${USER}:${USER} --from=frontend-assets /app/public/build ./public/build
+COPY --chown=${USER}:${USER} --from=roadrunner-binary /usr/bin/rr ./rr
+COPY --chown=${USER}:${USER} .docker/octane/RoadRunner/rr.yaml ./.rr.yaml
 
 # Generate optimized autoloader now that all app files are present
 RUN composer dump-autoload --classmap-authoritative --no-dev && \
+    php scripts/verify-frontend-artifacts.php && \
     composer clear-cache
 
 # Create necessary Laravel directories

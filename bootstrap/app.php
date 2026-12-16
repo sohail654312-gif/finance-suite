@@ -2,9 +2,11 @@
 
 use App\Http\Middleware\EnsurePremiumAccess;
 use App\Http\Middleware\SecurityHeaders;
+use App\Http\Middleware\TrustIngressScheme;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
+use Illuminate\Http\Middleware\TrustProxies;
 use Illuminate\Http\Request;
 use Laravel\Sanctum\Http\Middleware\CheckAbilities;
 use Liberu\Foundation\Localization\Http\Middleware\SetLocale;
@@ -18,6 +20,7 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware): void {
+        $middleware->replace(TrustProxies::class, TrustIngressScheme::class);
         $middleware->appendToGroup('web', [SetLocale::class, SecurityHeaders::class]);
         $middleware->prependToGroup('api', [SecurityHeaders::class]);
         $middleware->alias([

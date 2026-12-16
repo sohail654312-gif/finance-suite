@@ -39,7 +39,7 @@
     @vite('resources/js/app.js')
     @livewireScriptConfig{{-- Livewire 4 replacement for @livewireScripts --}}
 
-    <script>
+    <script @if (filled(\Illuminate\Support\Facades\Vite::cspNonce())) nonce="{{ \Illuminate\Support\Facades\Vite::cspNonce() }}" @endif>
         document.addEventListener('DOMContentLoaded', function() {
             const dropdowns = document.querySelectorAll('.dropdown');
             dropdowns.forEach(dropdown => {

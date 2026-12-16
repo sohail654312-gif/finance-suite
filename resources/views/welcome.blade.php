@@ -260,7 +260,7 @@
     </style>
 </head>
 <body class="no-js">
-<script>document.body.classList.remove('no-js');</script>
+<script @if (filled(\Illuminate\Support\Facades\Vite::cspNonce())) nonce="{{ \Illuminate\Support\Facades\Vite::cspNonce() }}" @endif>document.body.classList.remove('no-js');</script>
 
 <a href="#content" class="skip">Skip to content</a>
 
@@ -440,7 +440,7 @@
     </div>
 </footer>
 
-<script>
+<script @if (filled(\Illuminate\Support\Facades\Vite::cspNonce())) nonce="{{ \Illuminate\Support\Facades\Vite::cspNonce() }}" @endif>
     (function () {
         requestAnimationFrame(function () { document.body.classList.add('is-ready'); });
         var nav = document.getElementById('nav');

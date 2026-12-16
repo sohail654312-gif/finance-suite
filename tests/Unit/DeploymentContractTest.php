@@ -84,3 +84,47 @@ it('renders the selected release without applying example secrets and fails clos
     'manifest render failure' => ['1', '0', 42],
     'rollout readiness failure' => ['0', '43', 43],
 ]);
+
+it('packages the fresh frontend and routes private Compose traffic to the Octane listener', function (): void {
+    $recipe = (string) file_get_contents(base_path('Dockerfile'));
+    $ignore = (string) file_get_contents(base_path('.dockerignore'));
+    $octane = (string) file_get_contents(base_path('.docker/octane/RoadRunner/supervisord.roadrunner.conf'));
+    $compose = Yaml::parseFile(base_path('docker-compose.yml'));
+
+    expect($recipe)->toContain('AS frontend-assets', 'RUN npm ci', 'RUN npm run build',
+        '--from=frontend-assets /app/public/build ./public/build', 'php scripts/verify-frontend-artifacts.php')
+        ->and($ignore)->toContain('public/build/')
+        ->and($octane)->toContain('--port=8000')
+        ->and($compose['services']['app']['ports'][0])->toBe('${APP_BIND_ADDRESS:-127.0.0.1}:${APP_PORT:-8000}:8000')
+        ->and($compose['services']['mysql']['ports'][0])->toStartWith('127.0.0.1:')
+        ->and($compose['services']['redis']['ports'][0])->toStartWith('127.0.0.1:');
+});
+
+it('keeps the exact 100 percent release gate when using parallel PCOV', function (): void {
+    $workflow = Yaml::parseFile(base_path('.github/workflows/release-remediation.yml'));
+    $steps = collect($workflow['jobs']['full']['steps']);
+    $setup = $steps->first(fn (array $step): bool => str_starts_with($step['uses'] ?? '', 'shivammathur/setup-php'));
+    $test = $steps->firstWhere('id', 'full_tests');
+    $independent = $steps->firstWhere('name', 'Independent host coverage verification');
+    $docker = collect($workflow['jobs']['container']['steps'])->firstWhere('name', 'Verify the built image contains the locked browser assets');
+
+    expect($setup['with']['coverage'])->toBe('pcov')
+        ->and($setup['with']['ini-values'])->toContain('pcov.enabled=1', '/app')
+        ->and($test['run'])->toContain('--parallel', '--min=100', '--coverage-clover=coverage.xml')
+        ->and($independent['run'])->toBe('php scripts/verify-host-coverage.php coverage.xml')
+        ->and($docker['run'])->toContain('--rm', '--network none', 'scripts/verify-frontend-artifacts.php');
+});
+
+it('includes a pinned RoadRunner and checks the built image startup with the network off', function (): void {
+    $dockerfile = (string) file_get_contents(base_path('Dockerfile'));
+    $rr = Yaml::parseFile(base_path('.docker/octane/RoadRunner/rr.yaml'));
+    $workflow = Yaml::parseFile(base_path('.github/workflows/release-remediation.yml'));
+    $functional = collect($workflow['jobs']['container']['steps'])
+        ->firstWhere('name', 'Boot the exact image and check HTTP readiness without network access');
+
+    expect($dockerfile)->toContain('ghcr.io/roadrunner-server/roadrunner:2025.1.15@sha256:',
+        '--from=roadrunner-binary /usr/bin/rr ./rr', 'RoadRunner/rr.yaml ./.rr.yaml')
+        ->and($rr['http']['address'])->toBe('0.0.0.0:8000')
+        ->and($rr['rpc']['listen'])->toBe('tcp://127.0.0.1:6001')
+        ->and($functional['run'])->toContain('--network none', 'scripts/verify-container-startup.sh');
+});

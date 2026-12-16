@@ -6,17 +6,29 @@ namespace App\Http\Middleware;
 
 use Closure;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Vite;
 use Symfony\Component\HttpFoundation\Response;
 
 class SecurityHeaders
 {
     public function handle(Request $request, Closure $next): Response
     {
-        /** @var Response $response */
-        $response = $next($request);
+        $deploy = app()->environment(['production', 'staging']);
+        $previousNonce = $deploy ? Vite::cspNonce() : null;
+        $nonce = $deploy ? Vite::useCspNonce() : null;
+
+        try {
+            /** @var Response $response */
+            $response = $next($request);
+        } finally {
+            if ($deploy) {
+                // Do not leak a response's nonce into the next long-lived worker request.
+                Vite::useCspNonce($previousNonce ?? '');
+            }
+        }
 
         $response->headers->set('X-Content-Type-Options', 'nosniff');
-        $response->headers->set('X-Frame-Options', 'SAMEORIGIN');
+        $response->headers->set('X-Frame-Options', $response->headers->get('X-Frame-Options') ?? 'SAMEORIGIN');
         $response->headers->set('X-XSS-Protection', '1; mode=block');
         $response->headers->set('Referrer-Policy', 'strict-origin-when-cross-origin');
         $response->headers->set(
@@ -28,14 +40,11 @@ class SecurityHeaders
             'max-age=31536000; includeSubDomains',
         );
 
-        // Emit CSP on real deployments (production + staging), not just prod —
-        // staging must not run header-less. Excludes local/testing.
-        if (in_array(app()->environment(), ['production', 'staging'], true)) {
-            // ponytail: nonce was minted but never shared with Blade, so it
-            // protected nothing. Rely on 'self' instead of faking a nonce.
+        // The framework and Filament read Vite's nonce while rendering the response.
+        if ($nonce !== null) {
             $csp = implode('; ', [
                 "default-src 'self'",
-                "script-src 'self'",
+                "script-src 'self' 'nonce-{$nonce}'",
                 // ponytail: 'unsafe-inline' required by Filament/Livewire inline
                 // styles; upgrade path is per-request style nonces/hashes.
                 "style-src 'self' 'unsafe-inline'",
