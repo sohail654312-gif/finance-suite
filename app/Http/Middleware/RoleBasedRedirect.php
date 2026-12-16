@@ -26,38 +26,26 @@ class RoleBasedRedirect
             return $next($request);
         }
 
-        if (Auth::check()) {
-            $user = Auth::user();
-            foreach ($this->roleRedirects as $role => $redirect) {
-                if ($user->hasRole($role)) {
-                    if ($request->is($redirect) || $request->is($redirect.'/*')) {
-                        return $next($request);
-                    }
-                    if ($this->shouldRedirect($request, $redirect)) {
-                        return redirect($redirect);
-                    }
-                }
-            }
-            // If user has a role not in $roleRedirects, redirect to /{role}
-            $userRoles = $user->getRoleNames();
-            if ($userRoles->isNotEmpty()) {
-                $firstRole = $userRoles->first();
-                $roleRedirect = '/'.$firstRole;
-                if ($request->is($roleRedirect) || $request->is($roleRedirect.'/*')) {
-                    return $next($request);
-                }
-                if ($this->shouldRedirect($request, $roleRedirect)) {
-                    return redirect($roleRedirect);
-                }
-            }
-
+        $user = Auth::user();
+        if ($user === null) {
             return $next($request);
+        }
 
+        foreach ($this->roleRedirects as $role => $redirect) {
+            if ($user->hasRole($role)) {
+                return $this->shouldRedirect($request, $redirect) ? redirect($redirect) : $next($request);
+            }
+        }
+
+        // Older deployments may still define a custom role landing.
+        $role = $user->getRoleNames()->first();
+        if ($role !== null) {
+            $redirect = '/'.$role;
+
+            return $this->shouldRedirect($request, $redirect) ? redirect($redirect) : $next($request);
         }
 
         return $next($request);
-        // If not authenticated, redirect to login
-        //        return redirect()->route('login');
     }
 
     protected function isInTenantContext(Request $request): bool
@@ -70,6 +58,8 @@ class RoleBasedRedirect
     protected function shouldRedirect(Request $request, string $redirect): bool
     {
         // Check if the current request path matches the redirect path
-        return ! $request->is($redirect) && ! $request->is($redirect.'/*');
+        $path = ltrim($redirect, '/');
+
+        return ! $request->is($path, $path.'/*');
     }
 }

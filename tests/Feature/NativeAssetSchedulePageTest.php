@@ -111,3 +111,22 @@ it('does not offer removal or editing of a synthetic asset with recorded depreci
         ->and(DepreciationCalculation::orderBy('id')->get()->map->getRawOriginal()->all())->toBe($before)
         ->and(JournalEntry::count())->toBe(0);
 });
+
+it('keeps the form recoverable when an ordinary draft asset cannot be stored', function (): void {
+    $before = $this->asset->fresh()->getRawOriginal();
+    $events = Asset::getEventDispatcher();
+    Asset::setEventDispatcher(clone $events);
+    try {
+        Asset::creating(static fn (Asset $asset): ?bool => $asset->asset_name === 'Synthetic refused asset' ? false : null);
+        Livewire::test(CreateAsset::class)->fillForm([
+            'asset_name' => 'Synthetic refused asset', 'asset_cost' => '150.00', 'salvage_value' => '10.00',
+            'useful_life_years' => 5, 'depreciation_method' => 'straight_line', 'acquisition_date' => '2026-01-06',
+        ])->call('create')->assertHasFormErrors(['asset_name']);
+    } finally {
+        Asset::setEventDispatcher($events);
+    }
+    expect(Asset::query()->count())->toBe(1)
+        ->and($this->asset->fresh()->getRawOriginal())->toBe($before)
+        ->and(DepreciationCalculation::query()->count())->toBe(0)
+        ->and(JournalEntry::query()->count())->toBe(0);
+});

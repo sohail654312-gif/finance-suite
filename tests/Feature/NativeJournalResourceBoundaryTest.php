@@ -106,3 +106,31 @@ it('rejects an account instance whose team moved since it was loaded', function 
     expect(fn () => $stale->save())->toThrow(DomainException::class, 'team changed');
     expect($this->journalUiDebit->fresh()->description)->not->toBe('Stale owner edit');
 });
+
+it('rolls back an accounting line edit if a later line cannot be persisted', function (): void {
+    $entry = JournalEntry::factory()->create(['team_id' => $this->journalUiTeam->getKey(), 'memo' => 'Original draft memo']);
+    foreach ($this->journalUiPayload['lines'] as $line) {
+        $entry->lines()->create($line);
+    }
+    $linesBefore = $entry->lines()->orderBy('id')->get()->map->getRawOriginal()->all();
+    $events = JournalEntryLine::getEventDispatcher();
+    JournalEntryLine::setEventDispatcher(clone $events);
+    try {
+        JournalEntryLine::updating(static function (JournalEntryLine $line): void {
+            if ($line->isDirty('description') && $line->description === 'Synthetic refused label') {
+                throw new DomainException('Synthetic line write refused.');
+            }
+        });
+        $page = Livewire::test(EditJournalEntry::class, ['record' => $entry->getRouteKey()])->assertSuccessful();
+        $keys = array_keys($page->get('data.lines'));
+        $page->set('data.memo', 'Revised draft memo')
+            ->set('data.lines.'.$keys[0].'.description', 'Synthetic revised label')
+            ->set('data.lines.'.$keys[1].'.description', 'Synthetic refused label')
+            ->call('save')->assertHasFormErrors(['lines']);
+    } finally {
+        JournalEntryLine::setEventDispatcher($events);
+    }
+    expect($entry->fresh()->memo)->toBe('Original draft memo')
+        ->and($entry->fresh()->is_posted)->toBeFalse()
+        ->and($entry->lines()->orderBy('id')->get()->map->getRawOriginal()->all())->toBe($linesBefore);
+});

@@ -10,7 +10,7 @@ use App\Support\PersistedTeamAccess;
 use Filament\Facades\Filament;
 use Filament\Resources\Pages\CreateRecord;
 use Illuminate\Database\Eloquent\Model;
-use RuntimeException;
+use Illuminate\Validation\ValidationException;
 
 class CreateAsset extends CreateRecord
 {
@@ -24,7 +24,7 @@ class CreateAsset extends CreateRecord
         abort_unless((int) Filament::getTenant()?->getKey() === $teamId, 403);
         $asset = (new Asset($data))->forceFill(['team_id' => $teamId]);
         if (! $asset->save()) {
-            throw new RuntimeException('The asset could not be saved.');
+            throw ValidationException::withMessages(['data.asset_name' => 'The asset could not be saved.']);
         }
 
         return $asset;
