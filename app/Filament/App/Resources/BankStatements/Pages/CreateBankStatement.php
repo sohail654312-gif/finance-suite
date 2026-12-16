@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace App\Filament\App\Resources\BankStatements\Pages;
 
 use App\Filament\App\Resources\BankStatements\BankStatementResource;
-use Filament\Facades\Filament;
 use Filament\Resources\Pages\CreateRecord;
 
 class CreateBankStatement extends CreateRecord
@@ -16,9 +15,9 @@ class CreateBankStatement extends CreateRecord
     #[\Override]
     protected function mutateFormDataBeforeCreate(array $data): array
     {
-        $tenant = Filament::getTenant();
-        abort_if($tenant === null, 403);
-        $data['team_id'] = $tenant->getKey();
+        $teamId = BankStatementResource::workspaceId(write: true);
+        abort_if($teamId === null, 403);
+        $data['team_id'] = $teamId;
 
         return $data;
     }

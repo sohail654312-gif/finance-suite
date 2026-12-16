@@ -39,6 +39,7 @@ use Filament\Tables\Table;
 use Illuminate\Contracts\View\Factory;
 use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
@@ -63,8 +64,42 @@ class BankStatementResource extends Resource
     #[\Override]
     public static function getEloquentQuery(): Builder
     {
-        return parent::getEloquentQuery()->where('bank_statements.team_id', Filament::getTenant()?->getKey() ?? -1)
+        return parent::getEloquentQuery()->where('bank_statements.team_id', self::workspaceId() ?? -1)
             ->with('account.currency');
+    }
+
+    public static function workspaceId(bool $write = false): ?int
+    {
+        // The app panel has no route tenant. Always verify the persisted selection;
+        // a routed admin tenant must agree with it instead of overriding it.
+        $selected = PersistedTeamAccess::selectedTeamId(write: $write);
+        $routedTenant = Filament::getTenant();
+
+        return $routedTenant === null || (int) $routedTenant->getKey() === $selected ? $selected : null;
+    }
+
+    #[\Override]
+    public static function canCreate(): bool
+    {
+        return self::workspaceId(write: true) !== null && parent::canCreate();
+    }
+
+    #[\Override]
+    public static function canEdit(Model $record): bool
+    {
+        return $record instanceof BankStatement && self::canWriteStatement($record) && parent::canEdit($record);
+    }
+
+    #[\Override]
+    public static function canDelete(Model $record): bool
+    {
+        return $record instanceof BankStatement && self::canWriteStatement($record) && parent::canDelete($record);
+    }
+
+    #[\Override]
+    public static function canDeleteAny(): bool
+    {
+        return self::workspaceId(write: true) !== null && parent::canDeleteAny();
     }
 
     #[\Override]
@@ -80,8 +115,8 @@ class BankStatementResource extends Resource
                             ->helperText('The date of the bank statement'),
 
                         Select::make('account_id')
-                            ->relationship('account', 'account_name', modifyQueryUsing: fn (Builder $query): Builder => $query->where('accounts.team_id', Filament::getTenant()?->getKey() ?? -1))
-                            ->rule(fn () => Rule::exists(Account::class, 'id')->where('team_id', Filament::getTenant()?->getKey() ?? -1))
+                            ->relationship('account', 'account_name', modifyQueryUsing: fn (Builder $query): Builder => $query->where('accounts.team_id', self::workspaceId() ?? -1))
+                            ->rule(fn () => Rule::exists(Account::class, 'id')->where('team_id', self::workspaceId() ?? -1))
                             ->label('Bank Account')
                             ->required()
                             ->searchable()
@@ -195,6 +230,7 @@ class BankStatementResource extends Resource
                     ->label('Import Transactions')
                     ->icon('heroicon-o-arrow-up-tray')
                     ->color('primary')
+                    ->authorize(fn (BankStatement $record): bool => self::canWriteStatement($record))
                     ->form([
                         FileUpload::make('statement_file')
                             ->model([]) // Scope file provenance to the transient upload.
@@ -213,6 +249,7 @@ class BankStatementResource extends Resource
                             ->helperText('Upload a CSV or OFX file'),
                     ])
                     ->action(function (BankStatement $record, array $data): void {
+                        abort_unless(self::canWriteStatement($record), 403);
                         $importService = app(BankStatementImportService::class);
 
                         if (isset($data['statement_file'])) {
@@ -243,11 +280,13 @@ class BankStatementResource extends Resource
                     ->label('Reconcile')
                     ->icon('heroicon-o-check-circle')
                     ->color('success')
+                    ->authorize(fn (BankStatement $record): bool => self::canWriteStatement($record))
                     ->visible(fn (BankStatement $record): bool => ReconciliationModule::isActive() && $record->transactions()->exists() && ! $record->reconciled)
                     ->requiresConfirmation()
                     ->modalHeading('Reconcile Bank Statement')
                     ->modalDescription('This will attempt to match and reconcile all transactions for this statement.')
                     ->action(function (BankStatement $record): void {
+                        abort_unless(self::canWriteStatement($record), 403);
                         $reconciliationService = app(ReconciliationService::class);
                         $result = $reconciliationService->reconcileStatement($record);
 
@@ -338,11 +377,14 @@ class BankStatementResource extends Resource
         return $code === null ? $amount.' (currency unknown)' : $code.' '.$amount;
     }
 
+    private static function canWriteStatement(BankStatement $statement): bool
+    {
+        return self::workspaceId(write: true) === (int) $statement->team_id;
+    }
+
     private static function canReviewPostedLedger(BankStatement $statement): bool
     {
-        return (int) Filament::getTenant()?->getKey() === (int) $statement->team_id
-            && PersistedTeamAccess::canWriteRecord($statement)
-            && static::canView($statement);
+        return self::canWriteStatement($statement) && static::canView($statement);
     }
 
     #[\Override]

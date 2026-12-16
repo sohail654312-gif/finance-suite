@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Filament\App\Resources\BankStatements\BankStatementResource;
 use App\Filament\App\Resources\BankStatements\Pages\CreateBankStatement;
 use App\Filament\App\Resources\BankStatements\Pages\ListBankStatements;
 use App\Models\Account;
@@ -19,7 +20,7 @@ use Illuminate\Contracts\View\View;
 use Illuminate\Support\Facades\Storage;
 use Livewire\Livewire;
 
-it('lists only tenant statements and refuses to create one for another tenant account', function (): void {
+it('lists and creates statements in the real app panel without an injected Filament tenant', function (): void {
     $teams = app(TeamManagementService::class);
     $owner = User::factory()->create();
     $team = $teams->createPersonalTeamForUser($owner);
@@ -31,7 +32,7 @@ it('lists only tenant statements and refuses to create one for another tenant ac
 
     $this->actingAs($owner->fresh());
     Filament::setCurrentPanel(Filament::getPanel('app'));
-    Filament::setTenant($team);
+    Filament::setTenant(null, isQuiet: true);
     Livewire::test(ListBankStatements::class)
         ->assertCanSeeTableRecords([$statement])
         ->assertCanNotSeeTableRecords([$foreignStatement])
@@ -48,6 +49,28 @@ it('lists only tenant statements and refuses to create one for another tenant ac
         ->fillForm($form + ['account_id' => $account->getKey()])
         ->call('create')->assertHasNoFormErrors();
     $this->assertDatabaseHas('bank_statements', ['team_id' => $team->getKey(), 'account_id' => $account->getKey(), 'ending_balance' => '20.00']);
+    expect(BankStatementResource::canCreate())->toBeTrue()
+        ->and(BankStatementResource::canEdit($statement))->toBeTrue()
+        ->and(BankStatementResource::canDelete($statement))->toBeTrue()
+        ->and(BankStatementResource::canDeleteAny())->toBeTrue()
+        ->and(BankStatementResource::canEdit($foreignStatement))->toBeFalse()
+        ->and(BankStatementResource::canDelete($foreignStatement))->toBeFalse();
+
+    // A conflicting route context is never a fallback to a different workspace.
+    Filament::setTenant($foreignTeam, isQuiet: true);
+    expect(BankStatementResource::workspaceId())->toBeNull()
+        ->and(BankStatementResource::workspaceId(write: true))->toBeNull();
+    Filament::setTenant(null, isQuiet: true);
+    $viewer = User::factory()->create(['current_team_id' => $team->getKey()]);
+    $team->users()->attach($viewer, ['role' => 'viewer']);
+    $this->actingAs($viewer->fresh());
+    expect(BankStatementResource::canCreate())->toBeFalse()
+        ->and(BankStatementResource::canEdit($statement))->toBeFalse()
+        ->and(BankStatementResource::canDelete($statement))->toBeFalse()
+        ->and(BankStatementResource::canDeleteAny())->toBeFalse();
+    Livewire::test(ListBankStatements::class)->assertCanSeeTableRecords([$statement])
+        ->assertCanNotSeeTableRecords([$foreignStatement])
+        ->assertActionDisabled(TestAction::make('import')->table($statement));
 });
 
 it('does not reconcile a foreign transaction even when it references the same account and statement', function (): void {

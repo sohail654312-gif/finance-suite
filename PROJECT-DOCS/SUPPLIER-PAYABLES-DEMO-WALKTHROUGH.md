@@ -67,3 +67,17 @@ The test uses the real `CreateBill`, `ListBills`, `PendingApprovals`, `PaymentsR
 | Production release and native AP reversal | NOT RUN |
 
 Cloud Chromium signed in through Dashboard, followed Bills, and verified the scoped report results using a disposable read-only sandbox token. The integration test verifies immutable records and idempotent retries. Browser assets used local fallback fonts and republished Filament files.
+
+### Bank statement panel follow-up
+
+The browser's application panel has no Filament route tenant. Bank Statements
+uses the user's persisted, active workspace selection in that panel. A routed
+tenant must agree with that selection. Read-only members can review the list
+but cannot create, edit, delete, import, or run reconciliation. The posted
+ledger preview remains read-only and does not sign off the bank statement.
+
+For a synthetic check, create a statement for Cash (1000) ending December 31,
+with 100,000.00 credits, 30,000.00 debits and 70,000.00 closing. Import only the
+fictional opening amount on December 1 and the fictional payment on December 2,
+then choose Review posted ledger. Expect two candidate matches and zero
+unexplained variance. Do not click Reconcile as part of this read-only check.
