@@ -1,0 +1,12 @@
+name: Finance private recovery verification
+
+on:
+  push:
+    branches: [review/finance-private-recovery-ci-20261216]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    uses: ./.github/workflows/release-remediation.yml
