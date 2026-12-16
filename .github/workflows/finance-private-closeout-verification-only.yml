@@ -1,0 +1,73 @@
+name: Finance private closeout verification
+
+on:
+  push:
+    branches: [review/finance-private-closeout-ci-20261216]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    uses: ./.github/workflows/release-remediation.yml
+  private-startup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - name: Build exact review image, without publishing
+        run: docker build --tag finance-suite:private-internal .
+      - name: Boot the default entrypoint with disposable PostgreSQL on an internal-only network
+        shell: bash
+        run: |
+          set -euo pipefail
+          stamp="$(openssl rand -hex 4)"
+          network="finance-proof-${stamp}"
+          pg="finance-pg-${stamp}"
+          app="finance-app-${stamp}"
+          image=finance-suite:private-internal
+          key="base64:$(openssl rand -base64 32)"
+          password="$(openssl rand -hex 24)"
+          cleanup () {
+            docker rm -f "$app" "$pg" >/dev/null 2>&1 || true
+            docker network rm "$network" >/dev/null 2>&1 || true
+          }
+          trap cleanup EXIT
+          docker network create --internal "$network" >/dev/null
+          docker pull postgres:17 >/dev/null
+          docker run -d --name "$pg" --network "$network" --network-alias finance-db \
+              -e POSTGRES_USER=finance_fixture -e POSTGRES_DB=finance_suite_test -e "POSTGRES_PASSWORD=$password" \
+              postgres:17 >/dev/null
+          for i in {1..45}; do
+            if docker exec "$pg" pg_isready -q -U finance_fixture -d finance_suite_test; then break; fi
+            sleep 1
+          done
+          docker exec "$pg" pg_isready -q -U finance_fixture -d finance_suite_test
+          env_args=( -e APP_ENV=staging -e APP_DEBUG=false -e "APP_KEY=$key" -e APP_URL=https://finance-stage.example.test
+              -e FINANCE_SUITE_DEMO=true -e DB_CONNECTION=pgsql -e DB_HOST=finance-db -e DB_PORT=5432
+              -e DB_DATABASE=finance_suite_test -e DB_USERNAME=finance_fixture -e "DB_PASSWORD=$password" -e DB_URL=
+              -e CACHE_STORE=array -e SESSION_DRIVER=file -e SESSION_SECURE_COOKIE=true -e MAIL_MAILER=array
+              -e QUEUE_CONNECTION=sync -e 'BROADCAST_DRIVER="null"' -e 'BROADCAST_CONNECTION="null"'
+              -e TELESCOPE_ENABLED=false -e PULSE_ENABLED=false -e RUNNING_MIGRATIONS_AND_SEEDERS=false )
+          docker run --rm --network "$network" "${env_args[@]}" --entrypoint php "$image" artisan migrate --no-interaction --force --quiet
+          echo "Migrations applied to isolated PostgreSQL."
+          docker run -d --name "$app" --network "$network" --network-alias finance-app \
+              "${env_args[@]}" "$image" >/dev/null
+          code=000
+          for i in {1..30}; do
+            code="$(docker run --rm --network "$network" --entrypoint curl "$image" --max-time 2 -s -o /dev/null -w '%{http_code}' http://finance-app:8000/up || true)"
+            test "$code" != 200 || break
+            sleep 1
+          done
+          if [ "$code" != 200 ]; then docker logs --tail 35 "$app"; exit 1; fi
+          echo "Default container entrypoint returned HTTP 200 from /up."
+          html="$(docker run --rm --network "$network" --entrypoint curl "$image" --max-time 4 -fsS http://finance-app:8000/login)"
+          if ! grep -qE '/build/assets/[A-Za-z0-9._-]+\.(js|css)' <<<"$html"; then
+            echo "Login did not reference a built frontend entry."
+            exit 2
+          fi
+          asset="$(printf '%s' "$html" | grep -oE '/build/assets/[A-Za-z0-9._-]+\.(js|css)' | sed -n '1p')"
+          docker run --rm --network "$network" --entrypoint curl "$image" --max-time 4 -fsS -o /dev/null "http://finance-app:8000$asset"
+          echo "Login HTML and its referenced vendor-locked frontend asset were served by the verified image."
