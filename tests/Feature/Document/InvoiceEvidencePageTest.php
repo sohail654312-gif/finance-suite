@@ -2,8 +2,10 @@
 
 declare(strict_types=1);
 
+use App\Filament\App\Resources\Bills\Pages\EditBill;
 use App\Filament\App\Resources\Invoices\Pages\EditInvoice;
 use App\Filament\App\Resources\Invoices\RelationManagers\DocumentsRelationManager;
+use App\Models\Bill;
 use App\Models\Invoice;
 use App\Models\User;
 use App\Services\DocumentService;
@@ -28,7 +30,7 @@ it('versions and downloads invoice evidence within the selected team', function 
 
     $this->actingAs($owner->fresh());
     Filament::setCurrentPanel(Filament::getPanel('app'));
-    Filament::setTenant($team);
+    Filament::setTenant(null, isQuiet: true);
     expect(DocumentsRelationManager::canViewForRecord($invoice, EditInvoice::class))->toBeTrue()
         ->and(DocumentsRelationManager::canViewForRecord($foreignInvoice, EditInvoice::class))->toBeFalse();
 
@@ -53,7 +55,7 @@ it('stores the original invoice attachment with its selected retention date thro
     $invoice = Invoice::factory()->create(['team_id' => $team->getKey()]);
     $this->actingAs($owner->fresh());
     Filament::setCurrentPanel(Filament::getPanel('app'));
-    Filament::setTenant($team);
+    Filament::setTenant(null, isQuiet: true);
     $disk = Storage::fake(config('documents.disk'));
     $before = $invoice->fresh()->getRawOriginal();
 
@@ -72,4 +74,53 @@ it('stores the original invoice attachment with its selected retention date thro
         ->and($version->version_number)->toBe(1)
         ->and($disk->get($version->path))->toBe('Synthetic receipt review evidence')
         ->and($invoice->fresh()->getRawOriginal())->toBe($before);
+});
+
+it('keeps bill evidence in the persisted workspace and separates read from write', function (): void {
+    $teams = app(TeamManagementService::class);
+    $writer = User::factory()->create();
+    $team = $teams->createPersonalTeamForUser($writer);
+    $foreign = $teams->createPersonalTeamForUser(User::factory()->create());
+    $other = Bill::factory()->create(['team_id' => $foreign->getKey()]);
+    $bill = Bill::factory()->create(['team_id' => $team->getKey()]);
+    $disk = Storage::fake(config('documents.disk'));
+    Filament::setCurrentPanel(Filament::getPanel('app'));
+    Filament::setTenant(null, isQuiet: true);
+    $this->actingAs($writer->fresh());
+
+    $params = ['ownerRecord' => $bill, 'pageClass' => EditBill::class];
+    expect(DocumentsRelationManager::canViewForRecord($bill, EditBill::class))->toBeTrue()
+        ->and(DocumentsRelationManager::canViewForRecord($other, EditBill::class))->toBeFalse();
+    Filament::setTenant($foreign, isQuiet: true);
+    expect(DocumentsRelationManager::canViewForRecord($bill, EditBill::class))->toBeFalse();
+    Filament::setTenant(null, isQuiet: true);
+
+    $original = $bill->fresh()->getRawOriginal();
+    Livewire::test(DocumentsRelationManager::class, $params)
+        ->callAction(TestAction::make('attach')->table(), data: [
+            'file' => UploadedFile::fake()->createWithContent('synthetic-supplier-paper.txt', 'Fictional evidence bytes'),
+        ])->assertHasNoActionErrors();
+
+    $stored = $bill->documents()->sole();
+    $version = $stored->versions()->sole();
+    expect($stored->team_id)->toBe($team->getKey())
+        ->and($version->uploaded_by)->toBe($writer->getKey())
+        ->and($disk->get($version->path))->toBe('Fictional evidence bytes')
+        ->and($bill->fresh()->getRawOriginal())->toBe($original);
+
+    $reader = User::factory()->create(['current_team_id' => $team->getKey()]);
+    $team->users()->attach($reader, ['role' => 'viewer']);
+    $this->actingAs($reader->fresh());
+    Livewire::test(DocumentsRelationManager::class, $params)
+        ->assertCanSeeTableRecords([$stored])
+        ->assertActionDisabled(TestAction::make('attach')->table())
+        ->assertActionDisabled(TestAction::make('uploadVersion')->table($stored))
+        ->callAction(TestAction::make('download')->table($stored))
+        ->assertFileDownloaded('synthetic-supplier-paper.txt');
+
+    $disk->delete($version->path);
+    Livewire::test(DocumentsRelationManager::class, $params)
+        ->mountAction(TestAction::make('download')->table($stored))
+        ->assertStatus(404);
+    expect($stored->versions()->count())->toBe(1);
 });

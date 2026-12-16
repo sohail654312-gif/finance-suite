@@ -12,7 +12,8 @@ treat a green test as accounting sign-off.
   runtimes. Do not rely on a tracked or laptop-generated public directory.
 - RoadRunner is included from the upstream image digest, with an explicit config.
   CI boots the image with networking disabled and checks local HTTP readiness
-  rather than just reporting a successful image build. The Compose default
+  rather than just reporting a successful image build. The image provisions
+  its private opcode-cache directory before running as the nonroot user. The Compose default
   binds the app, database, cache and test mail service only to loopback. Its app
   port targets the actual internal RoadRunner listener (8000).
 - Keep the PHP backend private and use an approved HTTPS edge with an actual
@@ -42,10 +43,13 @@ treat a green test as accounting sign-off.
    approval; it must fail. Approve separately, post, and try an ordinary
    reversal; it must remain under controlled correction policy.
 4. Import the test bank CSV. Compare the two exact candidates and zero residual
-   without saving reconciliation or sign-off. An unrelated tenant must not see
-   the invoice, bill or statement.
+   without saving reconciliation or sign-off. Attach and revise a fictitious
+   supplier or invoice supporting file. Readers cannot upload a new version.
+   An unrelated tenant must not see the invoice, bill, statement or file.
 5. Record the exact image digest. Back up the isolated test database, restore
-   into a separate empty database, and compare the ledger/report evidence.
+   into a separate empty database. Back up and restore the attachment files
+   separately. Compare ledger/report evidence and the bytes of the current
+   attachment; verify old browser sessions no longer grant access.
 6. Independent accountant signs the agreed treatments and close/reopen model.
    Do not merge PR #30, tag or release solely because this document passes.
 

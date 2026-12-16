@@ -130,8 +130,9 @@ RUN arch="$(apk --print-arch)" \
 RUN addgroup -g ${WWWGROUP} ${USER} \
     && adduser -D -h ${ROOT} -G ${USER} -u ${WWWUSER} -s /bin/sh ${USER}
 
-RUN mkdir -p /var/log/supervisor /var/run/supervisor \
-    && chown -R ${USER}:${USER} ${ROOT} /var/log /var/run \
+RUN mkdir -p /var/log/supervisor /var/run/supervisor /tmp/opcache-file-cache \
+    && chown -R ${USER}:${USER} ${ROOT} /var/log /var/run /tmp/opcache-file-cache \
+    && chmod 0700 /tmp/opcache-file-cache \
     && chmod -R a+rw ${ROOT} /var/log /var/run
 
 RUN cp ${PHP_INI_DIR}/php.ini-production ${PHP_INI_DIR}/php.ini

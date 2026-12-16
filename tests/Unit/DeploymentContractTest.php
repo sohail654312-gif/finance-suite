@@ -118,12 +118,14 @@ it('keeps the exact 100 percent release gate when using parallel PCOV', function
 it('includes a pinned RoadRunner and checks the built image startup with the network off', function (): void {
     $dockerfile = (string) file_get_contents(base_path('Dockerfile'));
     $rr = Yaml::parseFile(base_path('.docker/octane/RoadRunner/rr.yaml'));
+    $ini = (string) file_get_contents(base_path('.docker/php.ini'));
     $workflow = Yaml::parseFile(base_path('.github/workflows/release-remediation.yml'));
     $functional = collect($workflow['jobs']['container']['steps'])
         ->firstWhere('name', 'Boot the exact image and check HTTP readiness without network access');
 
     expect($dockerfile)->toContain('ghcr.io/roadrunner-server/roadrunner:2025.1.15@sha256:',
-        '--from=roadrunner-binary /usr/bin/rr ./rr', 'RoadRunner/rr.yaml ./.rr.yaml')
+        '--from=roadrunner-binary /usr/bin/rr ./rr', 'RoadRunner/rr.yaml ./.rr.yaml', 'chmod 0700 /tmp/opcache-file-cache')
+        ->and($ini)->toContain('opcache.file_cache = /tmp/opcache-file-cache', 'register_argc_argv = 1')
         ->and($rr['http']['address'])->toBe('0.0.0.0:8000')
         ->and($rr['rpc']['listen'])->toBe('tcp://127.0.0.1:6001')
         ->and($functional['run'])->toContain('--network none', 'scripts/verify-container-startup.sh');
