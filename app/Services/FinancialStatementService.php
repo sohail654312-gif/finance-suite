@@ -172,10 +172,10 @@ class FinancialStatementService
             ->orderBy('account_number')
             ->get();
 
-        // Calculate balances as of date
-        $assets = $this->calculateAccountsBalance($assetAccounts, null, $asOfDate);
-        $liabilities = $this->calculateAccountsBalance($liabilityAccounts, null, $asOfDate);
-        $equity = $this->calculateAccountsBalance($equityAccounts, null, $asOfDate);
+        // Express each balance in the section's normal direction, not the account's own direction
+        $assets = $this->calculateAccountsBalance($assetAccounts, null, $asOfDate, 'debit');
+        $liabilities = $this->calculateAccountsBalance($liabilityAccounts, null, $asOfDate, 'credit');
+        $equity = $this->calculateAccountsBalance($equityAccounts, null, $asOfDate, 'credit');
 
         // Calculate retained earnings (net income for the period)
         $retainedEarnings = $this->calculateRetainedEarnings($asOfDate);
@@ -222,12 +222,15 @@ class FinancialStatementService
      * @param  Carbon  $endDate
      * @return Collection
      */
-    protected function calculateAccountsBalance($accounts, $startDate, $endDate)
+    protected function calculateAccountsBalance($accounts, $startDate, $endDate, ?string $presentationSide = null)
     {
         $balances = $this->postedBalances($accounts, $startDate, $endDate);
 
-        return $accounts->map(function ($account) use ($balances): array {
+        return $accounts->map(function ($account) use ($balances, $presentationSide): array {
             $balance = $balances[$account->id] ?? '0.00';
+            if ($presentationSide !== null && $presentationSide !== $account->normal_balance) {
+                $balance = bcsub('0.00', $balance, 2);
+            }
 
             return [
                 'id' => $account->id,
