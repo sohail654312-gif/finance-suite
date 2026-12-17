@@ -1,36 +1,35 @@
-<x-guest-layout>
-    <x-authentication-card>
-        <x-slot name="logo">
-            <x-authentication-card-logo />
-        </x-slot>
+@extends('layouts.finance-auth')
 
-        <x-validation-errors class="mb-4" />
+@section('title', __('Choose a new password'))
 
-        <form method="POST" action="{{ route('password.update') }}">
-            @csrf
+@section('content')
+    <h1>{{ __('Choose a new password') }}</h1>
+    <p class="ce-subtle">{{ __('Set a new password for your finance workspace.') }}</p>
 
-            <input type="hidden" name="token" value="{{ $request->route('token') }}">
+    @if ($errors->any())
+        <ul class="ce-auth-errors" role="alert">
+            @foreach ($errors->all() as $error)
+                <li>{{ $error }}</li>
+            @endforeach
+        </ul>
+    @endif
 
-            <div class="block">
-                <x-label for="email" value="{{ __('Email') }}" />
-                <x-input id="email" class="block mt-1 w-full" type="email" name="email" :value="old('email', $request->email)" required autofocus autocomplete="username" />
-            </div>
-
-            <div class="mt-4">
-                <x-label for="password" value="{{ __('Password') }}" />
-                <x-input id="password" class="block mt-1 w-full" type="password" name="password" required autocomplete="new-password" />
-            </div>
-
-            <div class="mt-4">
-                <x-label for="password_confirmation" value="{{ __('Confirm Password') }}" />
-                <x-input id="password_confirmation" class="block mt-1 w-full" type="password" name="password_confirmation" required autocomplete="new-password" />
-            </div>
-
-            <div class="flex items-center justify-end mt-4">
-                <x-button>
-                    {{ __('Reset Password') }}
-                </x-button>
-            </div>
-        </form>
-    </x-authentication-card>
-</x-guest-layout>
+    <form method="POST" action="{{ route('password.update') }}" class="ce-auth-form">
+        @csrf
+        <input type="hidden" name="token" value="{{ $request->route('token') }}">
+        <div>
+            <label for="email">{{ __('Email') }}</label>
+            <input id="email" type="email" name="email" value="{{ old('email', $request->email) }}" required autocomplete="username">
+        </div>
+        <div>
+            <label for="password">{{ __('New password') }}</label>
+            <input id="password" type="password" name="password" required autocomplete="new-password">
+        </div>
+        <div>
+            <label for="password_confirmation">{{ __('Confirm password') }}</label>
+            <input id="password_confirmation" type="password" name="password_confirmation" required autocomplete="new-password">
+        </div>
+        <button type="submit">{{ __('Reset password') }}</button>
+    </form>
+    <a class="ce-auth-back" href="{{ route('login') }}">{{ __('Back to sign in') }}</a>
+@endsection

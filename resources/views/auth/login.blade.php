@@ -1,69 +1,42 @@
-@extends('layouts.app')
+@extends('layouts.finance-auth')
+
+@section('title', __('Sign in'))
 
 @section('content')
-    <div class="min-h-full flex flex-col sm:justify-center items-center pt-6 sm:pt-0">
-        <div class="cs-card w-full sm:max-w-md mt-6 px-6 py-4 bg-white shadow-md overflow-hidden sm:rounded-lg">
-            <div class="mb-4 text-sm text-gray-600">
-                {{ __('Please sign in to access the admin panel.') }}
-            </div>
-        
-            <x-validation-errors class="mb-4" />
-        
-            <form method="POST" action="{{ route('login') }}">
-                @csrf
+    <h1>{{ __('Sign in') }}</h1>
+    <p class="ce-subtle">{{ __('Enter your work email to open your finance workspace.') }}</p>
 
-                <div>
-                    <label class="block font-medium text-sm text-gray-700" for="email">
-                        {{ __('Email') }}
-                    </label>
-                    <input class="border-gray-300 focus:border-indigo-300 focus:ring focus:ring-indigo-200 focus:ring-opacity-50 rounded-md shadow-sm block mt-1 w-full" id="email" type="email" name="email" required="required" autofocus="autofocus">
-                </div>
+    @if ($errors->any())
+        <ul class="ce-auth-errors" role="alert">
+            @foreach ($errors->all() as $error)
+                <li>{{ $error }}</li>
+            @endforeach
+        </ul>
+    @endif
 
-                <div class="mt-4">
-                    <label class="block font-medium text-sm text-gray-700" for="password">
-                        {{ __('Password') }}
-                    </label>
-                    <input class="border-gray-300 focus:border-indigo-300 focus:ring focus:ring-indigo-200 focus:ring-opacity-50 rounded-md shadow-sm block mt-1 w-full" id="password" type="password" name="password" required="required" autocomplete="current-password">
-                </div>
-
-                <div class="block mt-4">
-                    <label for="remember_me" class="flex items-center">
-                        <input type="checkbox" class="rounded border-gray-300 text-indigo-600 shadow-sm focus:border-indigo-300 focus:ring focus:ring-indigo-200 focus:ring-opacity-50" id="remember_me" name="remember">
-                        <span class="ml-2 text-sm text-gray-600">{{ __('Remember me') }}</span>
-                    </label>
-                </div>
-
-                <div class="flex items-center justify-end mt-4">
-                    <a href="{{ route('password.request') }}" class="underline text-sm text-gray-600 hover:text-gray-900">
-                        {{ __('Forgot your password?') }}
-                    </a>
-                    <button type="submit" class="inline-flex items-center px-4 py-2 bg-green-800 border border-transparent rounded-md font-semibold text-xs text-white uppercase tracking-widest hover:bg-green-700 active:bg-green-900 focus:outline-none focus:border-green-900 focus:ring ring-green-300 disabled:opacity-25 transition ease-in-out duration-150 ml-4">
-                        {{ __('Log in') }}
-                    </button>
-                </div>
-            </form>
-
-            <a href="{{ route('home') }}">Back to home</a>
-
-            @if (count(config('socialstream.providers', [])) > 0)
-                <div class="mt-4">
-                    <div class="flex items-center">
-                        <div class="flex-1 border-t border-gray-300"></div>
-                        <span class="px-3 text-sm text-gray-500">{{ config('socialstream.prompt', 'Or Login Via') }}</span>
-                        <div class="flex-1 border-t border-gray-300"></div>
-                    </div>
-
-                    <div class="mt-4 flex flex-wrap justify-center gap-2">
-                        @foreach (config('socialstream.providers', []) as $provider)
-                            {{-- config('socialstream.providers') is a list of slug strings, not objects. --}}
-                            <a href="{{ route('oauth.redirect', ['provider' => $provider]) }}"
-                               class="inline-flex items-center px-4 py-2 bg-white border border-gray-300 rounded-md font-semibold text-xs text-gray-700 uppercase tracking-widest shadow-sm hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2 transition ease-in-out duration-150">
-                                {{ \Illuminate\Support\Str::headline($provider) }}
-                            </a>
-                        @endforeach
-                    </div>
-                </div>
-            @endif
+    <form method="POST" action="{{ route('login') }}" class="ce-auth-form">
+        @csrf
+        <div>
+            <label for="email">{{ __('Email') }}</label>
+            <input id="email" type="email" name="email" value="{{ old('email') }}" required autocomplete="username">
         </div>
-    </div>
+        <div>
+            <label for="password">{{ __('Password') }}</label>
+            <input id="password" type="password" name="password" required autocomplete="current-password">
+        </div>
+        <div class="ce-auth-options">
+            <label for="remember_me"><input id="remember_me" type="checkbox" name="remember">{{ __('Remember me') }}</label>
+            <a href="{{ route('password.request') }}">{{ __('Forgot your password?') }}</a>
+        </div>
+        <button type="submit">{{ __('Sign in') }}</button>
+    </form>
+
+    @if (count(config('socialstream.providers', [])) > 0)
+        <nav class="ce-auth-social" aria-label="{{ __('Other sign in options') }}">
+            @foreach (config('socialstream.providers', []) as $provider)
+                <a href="{{ route('oauth.redirect', ['provider' => $provider]) }}">{{ __('Continue with :provider', ['provider' => \Illuminate\Support\Str::headline($provider)]) }}</a>
+            @endforeach
+        </nav>
+    @endif
+    <a class="ce-auth-back" href="{{ route('home') }}">{{ __('Back to home') }}</a>
 @endsection

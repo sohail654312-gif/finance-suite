@@ -14,7 +14,6 @@ use Filament\Pages\Dashboard;
 use Filament\Panel;
 use Filament\PanelProvider;
 use Filament\Widgets\AccountWidget;
-use Filament\Widgets\FilamentInfoWidget;
 use Illuminate\Cookie\Middleware\AddQueuedCookiesToResponse;
 use Illuminate\Cookie\Middleware\EncryptCookies;
 use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
@@ -34,7 +33,10 @@ class AdminPanelProvider extends PanelProvider
             ->id('admin')
             ->path('admin')
             ->defaultAvatarProvider(LocalAvatarProvider::class)
-            ->brandName('Liberu Accounting')
+            ->brandName('Codeedge Finance Suite')
+            ->brandLogo(fn (): string => asset('brand/codeedge.svg'))
+            ->brandLogoHeight('2.25rem')
+            ->favicon(fn (): string => asset('brand/codeedge-icon.svg'))
             ->login()
             ->colors(app(ThemeColors::class)->forSite())
             ->navigationGroups([
@@ -63,7 +65,6 @@ class AdminPanelProvider extends PanelProvider
             ->discoverWidgets(in: app_path('Filament/Widgets'), for: 'App\Filament\Widgets')
             ->widgets([
                 AccountWidget::class,
-                FilamentInfoWidget::class,
             ])
             ->tenant(Team::class, ownershipRelationship: 'team')
             ->tenantMiddleware([

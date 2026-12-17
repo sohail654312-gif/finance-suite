@@ -35,7 +35,10 @@ class VendorPanelProvider extends PanelProvider
             ->defaultAvatarProvider(LocalAvatarProvider::class)
             ->authGuard('vendor')
             ->login()
-            ->brandName('Vendor Portal')
+            ->brandName('Codeedge Vendor Portal')
+            ->brandLogo(fn (): string => asset('brand/codeedge.svg'))
+            ->brandLogoHeight('2.25rem')
+            ->favicon(fn (): string => asset('brand/codeedge-icon.svg'))
             ->colors([
                 'primary' => Color::Amber,
             ])

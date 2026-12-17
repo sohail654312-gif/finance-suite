@@ -36,7 +36,10 @@ class CustomerPanelProvider extends PanelProvider
             ->defaultAvatarProvider(LocalAvatarProvider::class)
             ->authGuard('customer')
             ->login(CustomerLogin::class)
-            ->brandName('Customer Portal')
+            ->brandName('Codeedge Customer Portal')
+            ->brandLogo(fn (): string => asset('brand/codeedge.svg'))
+            ->brandLogoHeight('2.25rem')
+            ->favicon(fn (): string => asset('brand/codeedge-icon.svg'))
             ->colors([
                 'primary' => Color::Emerald,
             ])

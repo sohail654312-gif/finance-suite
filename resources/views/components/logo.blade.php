@@ -1,1 +1,1 @@
-<img src="{{ asset('build/images/logo.png') }}" class="mr-3 h-8 rounded-lg" alt="{{ config('app.name') }}" />
+<img src="{{ asset('brand/codeedge.svg') }}" width="128" height="32" alt="Codeedge" class="h-8 w-auto shrink-0" />

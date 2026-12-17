@@ -1,39 +1,29 @@
-@extends('layouts.app')
+@extends('layouts.finance-auth')
+
+@section('title', __('Reset password'))
 
 @section('content')
-    <div class="h-full flex flex-col sm:justify-center items-center pt-3 sm:pt-0 my-8">
-        <div class="cs-card w-full sm:max-w-md px-6 py-4 bg-white shadow-md overflow-hidden sm:rounded-lg">
+    <h1>{{ __('Reset password') }}</h1>
+    <p class="ce-subtle">{{ __('Enter your work email to request a password reset link.') }}</p>
 
-            <div class="mb-4 text-sm text-gray-600">
-                {{ __('Forgot your password? No problem. Just let us know your email address and we will email you a password reset link that will allow you to choose a new one.') }}
-            </div>
+    @session('status')
+        <p class="ce-auth-success" role="status">{{ $value }}</p>
+    @endsession
+    @if ($errors->any())
+        <ul class="ce-auth-errors" role="alert">
+            @foreach ($errors->all() as $error)
+                <li>{{ $error }}</li>
+            @endforeach
+        </ul>
+    @endif
 
-            @session('status')
-                <div class="mb-4 font-medium text-sm text-green-600">
-                    {{ $value }}
-                </div>
-            @endsession
-
-            <x-validation-errors class="mb-4" />
-
-            <form method="POST" action="{{ route('password.email') }}">
-                @csrf
-
-                <div class="block">
-                    <x-label for="email" value="{{ __('Email') }}" />
-                    <x-input id="email" class="block mt-1 w-full" type="email" name="email" :value="old('email')"
-                        required autofocus autocomplete="username" />
-                </div>
-
-                <div class="flex items-center justify-end mt-4">
-                    <x-button>
-                        {{ __('Email Password Reset Link') }}
-                    </x-button>
-                </div>
-            </form>
-
-            <a href="{{ route('home') }}">Back to home</a>
+    <form method="POST" action="{{ route('password.email') }}" class="ce-auth-form">
+        @csrf
+        <div>
+            <label for="email">{{ __('Email') }}</label>
+            <input id="email" type="email" name="email" value="{{ old('email') }}" required autocomplete="username">
         </div>
-    </div>
-
+        <button type="submit">{{ __('Email password reset link') }}</button>
+    </form>
+    <a class="ce-auth-back" href="{{ route('login') }}">{{ __('Back to sign in') }}</a>
 @endsection

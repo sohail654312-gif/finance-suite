@@ -2,6 +2,7 @@
 
 namespace App\Providers\Filament;
 
+use App\Filament\App\Widgets\WorkspaceOverview;
 use App\Filament\ModulePlugins;
 use App\Http\Middleware\EnsureAccountingSetup;
 use App\Http\Middleware\EnsurePremiumAccess;
@@ -14,8 +15,7 @@ use Filament\Http\Middleware\DispatchServingFilamentEvent;
 use Filament\Pages\Dashboard;
 use Filament\Panel;
 use Filament\PanelProvider;
-use Filament\Widgets\AccountWidget;
-use Filament\Widgets\FilamentInfoWidget;
+use Filament\Support\Assets\Css;
 use Illuminate\Cookie\Middleware\AddQueuedCookiesToResponse;
 use Illuminate\Cookie\Middleware\EncryptCookies;
 use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
@@ -33,7 +33,10 @@ class AppPanelProvider extends PanelProvider
             ->id('app')
             ->path('app')
             ->defaultAvatarProvider(LocalAvatarProvider::class)
-            ->brandName('Liberu Accounting')
+            ->brandName('Codeedge Finance Suite')
+            ->brandLogo(fn (): string => asset('brand/codeedge.svg'))
+            ->brandLogoHeight('2.25rem')
+            ->favicon(fn (): string => asset('brand/codeedge-icon.svg'))
             ->colors(app(ThemeColors::class)->forSite())
             ->navigationGroups([
                 'Overview',
@@ -55,11 +58,8 @@ class AppPanelProvider extends PanelProvider
             ->pages([
                 Dashboard::class,
             ])
-            ->discoverWidgets(in: app_path('Filament/App/Widgets'), for: 'App\Filament\App\Widgets')
-            ->widgets([
-                AccountWidget::class,
-                FilamentInfoWidget::class,
-            ])
+            ->widgets([WorkspaceOverview::class])
+            ->assets([Css::make('codeedge-finance', asset('brand/finance-suite.css'))])
             ->middleware([
                 EncryptCookies::class,
                 AddQueuedCookiesToResponse::class,
