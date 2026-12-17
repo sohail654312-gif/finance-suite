@@ -2,14 +2,14 @@
 
 use Illuminate\Support\Str;
 
-// These pages 500'd before the Clear Signal auth components were published
-// (the Jetstream auth components were never installed). Each must now render.
-
-it('renders the login page in the Clear Signal style', function () {
+it('renders the Codeedge login without changing where the user signs in', function () {
     $this->get('/login')
         ->assertOk()
-        ->assertSee('cs-card', false)          // shared Clear Signal card
-        ->assertSee('Back to home', false);    // shared authentication-card chrome
+        ->assertSee('Sign in | Codeedge Finance Suite')
+        ->assertSee('/brand/codeedge.svg')
+        ->assertSee('ce-auth-shell', false)
+        ->assertSee(route('login'))
+        ->assertSee('Back to home');
 });
 
 it('renders the registration page in the Clear Signal style', function () {
@@ -19,14 +19,21 @@ it('renders the registration page in the Clear Signal style', function () {
         ->assertSee('Back to home', false);
 });
 
-it('renders the forgot-password page', function () {
+it('renders the branded forgot-password page', function () {
     $this->get('/forgot-password')
         ->assertOk()
-        ->assertSee('cs-card', false);
+        ->assertSee('Reset password | Codeedge Finance Suite')
+        ->assertSee('ce-auth-shell', false)
+        ->assertSee(route('password.email'))
+        ->assertSee('Back to sign in');
 });
 
-it('renders the reset-password page', function () {
-    $this->get('/reset-password/'.Str::random(40))
+it('renders the branded reset-password page without dropping its token', function () {
+    $token = Str::random(40);
+    $this->get('/reset-password/'.$token)
         ->assertOk()
-        ->assertSee('cs-card', false);
+        ->assertSee('Choose a new password | Codeedge Finance Suite')
+        ->assertSee('ce-auth-shell', false)
+        ->assertSee(route('password.update'))
+        ->assertSee('name="token" value="'.$token.'"', false);
 });

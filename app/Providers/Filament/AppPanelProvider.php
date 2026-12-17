@@ -15,7 +15,6 @@ use Filament\Http\Middleware\DispatchServingFilamentEvent;
 use Filament\Pages\Dashboard;
 use Filament\Panel;
 use Filament\PanelProvider;
-use Filament\Support\Colors\Color;
 use Filament\View\PanelsRenderHook;
 use Illuminate\Contracts\View\View;
 use Illuminate\Cookie\Middleware\AddQueuedCookiesToResponse;
@@ -39,7 +38,7 @@ class AppPanelProvider extends PanelProvider
             ->brandLogo(fn (): string => asset('brand/codeedge.svg'))
             ->brandLogoHeight('2.25rem')
             ->favicon(fn (): string => asset('brand/codeedge-icon.svg'))
-            ->colors(array_replace(app(ThemeColors::class)->forSite(), ['primary' => Color::Blue]))
+            ->colors(app(ThemeColors::class)->forSite())
             ->navigationGroups([
                 'Overview',
                 'Sales',
