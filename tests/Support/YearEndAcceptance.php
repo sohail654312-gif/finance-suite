@@ -57,6 +57,7 @@ final class YearEndAcceptance
             'accounting.financial-statements.read', 'accounting.year-end.read', 'accounting.year-end.write',
             'accounting.audit-support.read', 'accounting.audit-support.write'];
         $token = fn (User $user): string => $user->createToken('synthetic-year-end', $abilities)->plainTextToken;
+        $ownerToken = $token($owner);
         $accountantToken = $token($accountant);
         $viewerToken = $viewer->createToken('synthetic-year-end-viewer',
             ['accounting.periods.read', 'accounting.periods.write', 'accounting.audit-support.read', 'accounting.year-end.read'])->plainTextToken;
@@ -163,13 +164,16 @@ final class YearEndAcceptance
         $test->getJson($periodPath)->assertOk()->assertJsonCount(0, 'data');
         $test->postJson($transition, ['state' => 'open', 'reason' => 'Foreign reopen'])->assertForbidden();
         $login($accountantToken);
+        $test->postJson($transition, ['state' => 'open', 'reason' => 'Accountant is not the owner'])->assertForbidden();
+        $login($ownerToken);
         $test->postJson($transition, ['state' => 'open'])->assertUnprocessable();
         expect($periods[2026]->fresh()->getRawOriginal())->toBe($beforeReopen);
 
         $test->travelTo(new DateTimeImmutable('2027-01-01T09:00:00Z'));
         $test->postJson($transition, ['state' => 'open', 'reason' => 'Record omitted synthetic expense'])->assertOk()
-            ->assertJsonPath('data.attributes.reopened_by', (string) $accountant->getKey())
+            ->assertJsonPath('data.attributes.reopened_by', (string) $owner->getKey())
             ->assertJsonPath('data.attributes.reopen_reason', 'Record omitted synthetic expense');
+        $login($accountantToken);
         $post($adjustment);
         $test->postJson($transition, ['state' => 'soft_closed', 'reason' => 'Reconciled after adjustment'])->assertOk();
         expect($sale->fresh()->getRawOriginal())->toBe($saleHeader)->and($lineEvidence($sale))->toBe($saleLines);
@@ -201,7 +205,7 @@ final class YearEndAcceptance
         expect($periods[2026]->fresh()->getRawOriginal())->toBe($locked);
         $periodEvidence = $periods[2026]->fresh()->evidence;
         expect(array_column($periodEvidence, 'to'))->toBe(['soft_closed', 'open', 'soft_closed', 'hard_closed'])
-            ->and($periodEvidence[1])->toMatchArray(['actor' => (string) $accountant->getKey(),
+            ->and($periodEvidence[1])->toMatchArray(['actor' => (string) $owner->getKey(),
                 'reason' => 'Record omitted synthetic expense', 'at' => '2027-01-01T09:00:00+00:00']);
 
         $test->travelTo(new DateTimeImmutable('2027-01-02T09:00:00Z'));
