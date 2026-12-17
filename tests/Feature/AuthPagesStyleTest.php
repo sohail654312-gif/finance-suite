@@ -12,11 +12,13 @@ it('renders the Codeedge login without changing where the user signs in', functi
         ->assertSee('Back to home');
 });
 
-it('renders the registration page in the Clear Signal style', function () {
+it('renders the branded sign-up page with a return to sign in', function () {
     $this->get('/register')
         ->assertOk()
-        ->assertSee('cs-card', false)
-        ->assertSee('Back to home', false);
+        ->assertSee('Sign up | Codeedge Finance Suite')
+        ->assertSee('ce-auth-shell', false)
+        ->assertSee(route('login'))
+        ->assertSee('Create account');
 });
 
 it('renders the branded forgot-password page', function () {

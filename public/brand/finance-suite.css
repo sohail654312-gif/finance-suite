@@ -40,3 +40,7 @@
 .ce-overview-title { font-size:17px; font-weight:720; margin:0 0 9px; }
 .dark .ce-overview { --ce-surface:#17263b; --ce-ink:#f0f6ff; --ce-muted:#bdd0eb; --ce-line:#3a4f6c; }
 @media(max-width:640px) { .ce-auth-shell { grid-template-columns:1fr;width:calc(100% - 28px);margin:14px auto; } .ce-auth-brand { padding:23px; } .ce-eyebrow { margin-top:15px; } .ce-auth-product { font-size:2.9rem;margin:2px 0 8px; }.ce-auth-product br { display:none; } .ce-auth-product br::after { content:' '; } .ce-auth-content { padding:25px 23px; } }
+.ce-auth-switch { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px 14px; border-top:1px solid var(--ce-line); padding-top:15px; margin-top:20px; }
+.ce-auth-switch p { font-size:14px; color:var(--ce-muted); margin:0; }
+.ce-auth-switch a { display:inline-flex; align-items:center; justify-content:center; min-height:42px; padding:7px 15px; border:1px solid #9db6d7; border-radius:8px; font-size:14px; font-weight:700; text-decoration:none; }
+.ce-auth-switch a:hover { background:#edf5ff; border-color:#397bcb; }

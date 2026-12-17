@@ -45,5 +45,11 @@
             @endforeach
         </nav>
     @endif
+    @if (\Laravel\Fortify\Features::enabled(\Laravel\Fortify\Features::registration()) && \Illuminate\Support\Facades\Route::has('register'))
+        <div class="ce-auth-switch">
+            <p>{{ __('New to Finance Suite?') }}</p>
+            <a href="{{ route('register') }}">{{ __('Sign up') }}</a>
+        </div>
+    @endif
     <a class="ce-auth-back" href="{{ route('home') }}">{{ __('Back to home') }}</a>
 @endsection

@@ -1,78 +1,52 @@
-@extends('layouts.app')
+@extends('layouts.finance-auth')
+
+@section('title', __('Sign up'))
 
 @section('content')
-    <div class="min-h-full flex flex-col sm:justify-center items-center pt-6 sm:pt-0">
+    <h1>{{ __('Sign up') }}</h1>
+    <p class="ce-subtle">{{ __('Create your account and set up a new workspace for your business.') }}</p>
 
-        <div class="cs-card w-full sm:max-w-md mt-6 px-6 py-4 bg-white shadow-md overflow-hidden sm:rounded-lg">
-            <x-validation-errors class="mb-4" />
-        
-            <form method="POST" action="{{ route('register') }}">
-                @csrf
+    @if ($errors->any())
+        <ul class="ce-auth-errors" role="alert">
+            @foreach ($errors->all() as $error)
+                <li>{{ $error }}</li>
+            @endforeach
+        </ul>
+    @endif
 
-                <div>
-                    <x-label for="name" value="{{ __('Name') }}" />
-                    <x-input id="name" class="block mt-1 w-full" type="text" name="name" :value="old('name')" required autofocus />
-                </div>
-
-                <div class="mt-4">
-                    <x-label for="email" value="{{ __('Email') }}" />
-                    <x-input id="email" class="block mt-1 w-full" type="email" name="email" :value="old('email')" required />
-                </div>
-
-                <div class="mt-4">
-                    <x-label for="password" value="{{ __('Password') }}" />
-                    <x-input id="password" class="block mt-1 w-full" type="password" name="password" required autocomplete="new-password" />
-                </div>
-
-                <div class="mt-4">
-                    <x-label for="password_confirmation" value="{{ __('Confirm Password') }}" />
-                    <x-input id="password_confirmation" class="block mt-1 w-full" type="password" name="password_confirmation" required />
-                </div>
-
-                <div class="mt-4">
-                    <x-label for="role" value="{{ __('Role') }}" />
-                    <select id="role" name="role" class="block mt-1 w-full border-gray-300 focus:border-indigo-300 focus:ring focus:ring-indigo-200 focus:ring-opacity-50 rounded-md shadow-sm" required>
-                        <option value="">Select a role</option>
-                        <option value="tenant">Tenant</option>
-                        <option value="buyer">Buyer</option>
-                        <option value="seller">Seller</option>
-                        <option value="landlord">Landlord</option>
-                        <option value="contractor">Contractor</option>
-                    </select>
-                </div>
-
-                <div class="flex items-center justify-end mt-4">
-                    <a class="underline text-sm text-gray-600 hover:text-gray-900" href="{{ route('login') }}">
-                        {{ __('Already registered?') }}
-                    </a>
-
-                    <x-button class="inline-flex items-center px-4 py-2 bg-green-800 border border-transparent rounded-md font-semibold text-xs text-white uppercase tracking-widest hover:bg-green-700 active:bg-green-900 focus:outline-none focus:border-green-900 focus:ring ring-green-300 disabled:opacity-25 transition ease-in-out duration-150 ml-4">
-                        {{ __('Register') }}
-                    </x-button>
-                </div>
-            </form>
-
-            <a href="{{ route('home') }}">Back to home</a>
-
-            @if (count(config('socialstream.providers', [])) > 0)
-                <div class="mt-4">
-                    <div class="flex items-center">
-                        <div class="flex-1 border-t border-gray-300"></div>
-                        <span class="px-3 text-sm text-gray-500">{{ __('Or register via') }}</span>
-                        <div class="flex-1 border-t border-gray-300"></div>
-                    </div>
-
-                    <div class="mt-4 flex flex-wrap justify-center gap-2">
-                        @foreach (config('socialstream.providers', []) as $provider)
-                            {{-- config('socialstream.providers') is a list of slug strings, not objects. --}}
-                            <a href="{{ route('oauth.redirect', ['provider' => $provider]) }}"
-                               class="inline-flex items-center px-4 py-2 bg-white border border-gray-300 rounded-md font-semibold text-xs text-gray-700 uppercase tracking-widest shadow-sm hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2 transition ease-in-out duration-150">
-                                {{ \Illuminate\Support\Str::headline($provider) }}
-                            </a>
-                        @endforeach
-                    </div>
-                </div>
-            @endif
+    <form method="POST" action="{{ route('register') }}" class="ce-auth-form">
+        @csrf
+        <div>
+            <label for="name">{{ __('Full name') }}</label>
+            <input id="name" type="text" name="name" value="{{ old('name') }}" required autocomplete="name">
         </div>
+        <div>
+            <label for="email">{{ __('Work email') }}</label>
+            <input id="email" type="email" name="email" value="{{ old('email') }}" required autocomplete="email">
+        </div>
+        <div>
+            <label for="password">{{ __('Password') }}</label>
+            <input id="password" type="password" name="password" required autocomplete="new-password">
+        </div>
+        <div>
+            <label for="password_confirmation">{{ __('Confirm password') }}</label>
+            <input id="password_confirmation" type="password" name="password_confirmation" required autocomplete="new-password">
+        </div>
+
+        @if (\Laravel\Jetstream\Jetstream::hasTermsAndPrivacyPolicyFeature())
+            <div class="ce-auth-options">
+                <label for="terms"><input id="terms" type="checkbox" name="terms" value="1" required @checked(old('terms'))>{{ __('I agree to the terms of service and privacy policy') }}</label>
+                @if (\Illuminate\Support\Facades\Route::has('terms.show') && \Illuminate\Support\Facades\Route::has('policy.show'))
+                    <a href="{{ route('terms.show') }}">{{ __('Terms of service') }}</a>
+                    <a href="{{ route('policy.show') }}">{{ __('Privacy policy') }}</a>
+                @endif
+            </div>
+        @endif
+        <button type="submit">{{ __('Create account') }}</button>
+    </form>
+
+    <div class="ce-auth-switch">
+        <p>{{ __('Already have an account?') }}</p>
+        <a href="{{ route('login') }}">{{ __('Sign in') }}</a>
     </div>
 @endsection
