@@ -8,6 +8,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Routing\Controller;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\ValidationException;
 use Liberu\Accounting\Periods\Actions\CreatePeriod;
@@ -62,7 +63,7 @@ final class AccountingPeriodController extends Controller
         Gate::authorize('update', $model);
         $data = $request->validate(['state' => ['required', 'in:open,soft_closed,hard_closed'], 'reason' => ['nullable', 'string', 'max:2000']]);
         try {
-            return new AccountingPeriodResource($transition->handle($model, PeriodState::from($data['state']), $request->user()?->getAuthIdentifier() === null ? null : (string) $request->user()->getAuthIdentifier(), $data['reason'] ?? null));
+            return new AccountingPeriodResource($transition->handle($model, PeriodState::from($data['state']), $request->user(), $data['reason'] ?? null));
         } catch (InvalidPeriodTransition $e) {
             throw ValidationException::withMessages(['state' => $e->getMessage()]);
         }
@@ -85,7 +86,7 @@ final class AccountingPeriodController extends Controller
         Gate::authorize('update', $model);
         $reason = $request->validate(['reason' => ['required', 'string', 'max:2000']])['reason'];
         try {
-            return new AccountingPeriodResource($unlock->handle($model, (string) $request->user()->getAuthIdentifier(), $reason));
+            return new AccountingPeriodResource($unlock->handle($model, $request->user(), $reason));
         } catch (InvalidPeriodTransition $e) {
             throw ValidationException::withMessages(['reason' => $e->getMessage()]);
         }
@@ -102,10 +103,12 @@ final class AccountingPeriodController extends Controller
 
     public function destroy(string $period): Response
     {
-        $model = AccountingPeriod::findOrFail($period);
-        Gate::authorize('update', $model);
-        abort_if($model->state !== PeriodState::Open, 409, 'Only open periods may be deleted.');
-        $model->delete();
+        DB::transaction(function () use ($period): void {
+            $model = AccountingPeriod::query()->lockForUpdate()->findOrFail($period);
+            Gate::authorize('update', $model);
+            abort_if($model->state !== PeriodState::Open || ! empty($model->evidence) || $model->reopened_by !== null, 409, 'Only open periods without lifecycle history may be deleted.');
+            $model->delete();
+        });
 
         return response()->noContent();
     }

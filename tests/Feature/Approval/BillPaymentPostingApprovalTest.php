@@ -586,3 +586,39 @@ it('shows that an ordinary synthetic supplier review could not be submitted when
         ->and(JournalEntry::count())->toBe(1);
     Http::assertNothingSent();
 });
+
+it('fails closed at submission and posting when pilot review is mandatory and no matching rule exists', function (string $change): void {
+    config(['finance-suite.require_supplier_payment_review' => true]);
+    $payment = $this->paymentReviewBill->recordPayment($this->paymentReviewData);
+    match ($change) {
+        'inactive' => $this->paymentReviewRule->update(['is_active' => false]),
+        'threshold' => $this->paymentReviewRule->update(['min_amount' => '500.00']),
+    };
+
+    expect(fn () => $payment->submitForApproval())->toThrow(ApprovalDeniedException::class, 'active independent supplier payment review rule');
+    expect(fn () => app(BillPaymentPostingService::class)->post($payment))->toThrow(ApprovalDeniedException::class, 'active independent supplier payment review rule');
+    expect($payment->approvalRequest()->exists())->toBeFalse()
+        ->and($payment->fresh()->journal_entry_id)->toBeNull()
+        ->and(JournalEntry::count())->toBe(1);
+    Http::assertNothingSent();
+})->with(['inactive', 'threshold']);
+
+it('enforces independent pilot review even when the recorder is the workspace owner and holds the reviewer role', function (): void {
+    config(['finance-suite.require_supplier_payment_review' => true]);
+    $this->paymentReviewMaker->assignRole('manager');
+    $payment = reviewedSupplierPayment($this);
+    $step = $payment->approvalRequest()->sole()->steps()->sole();
+    $service = app(ApprovalService::class);
+
+    expect($service->canAct($step, $this->paymentReviewMaker))->toBeFalse();
+    expect(fn () => $service->approve($step, $this->paymentReviewMaker))->toThrow(ApprovalDeniedException::class);
+    expect($step->fresh()->status)->toBe('pending');
+    $service->approve($step, $this->paymentReviewChecker);
+    $post = app(BillPaymentPostingService::class)->post($payment);
+
+    expect($payment->fresh()->approved_by)->toBe($this->paymentReviewChecker->getKey())
+        ->and($post->is_posted)->toBeTrue()
+        ->and(app(BillPaymentPostingService::class)->post($payment)->getKey())->toBe($post->getKey())
+        ->and(JournalEntry::count())->toBe(2);
+    Http::assertNothingSent();
+});

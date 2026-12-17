@@ -115,7 +115,7 @@ it('reconciles an owned synthetic ledger from onboarding through statements peri
     expect($draft->fresh()->status)->toBe(JournalStatus::Draft);
     Sanctum::actingAs($owner, financialLifecycleAbilities());
 
-    app(TransitionPeriod::class)->handle($january, PeriodState::SoftClosed, (string) $owner->id);
+    app(TransitionPeriod::class)->handle($january, PeriodState::SoftClosed, $owner);
     expect(fn () => app(PostJournal::class)->handle($draft, (string) $owner->id))->toThrow(InvalidPeriodTransition::class);
     expect($draft->fresh()->status)->toBe(JournalStatus::Draft);
 

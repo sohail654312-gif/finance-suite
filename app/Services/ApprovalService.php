@@ -47,6 +47,7 @@ class ApprovalService
             }
             $pending = $this->requests($source)->where('status', ApprovalRequest::STATUS_PENDING)->lockForUpdate()->get();
             $rule = $this->currentRule($source, lock: true);
+            $this->requireSupplierPaymentPolicy($source, $rule);
             $snapshot = $rule === null ? null : $this->snapshots->capture($source, $rule);
             foreach ($pending as $request) {
                 if ($snapshot !== null && $this->matches($request, $snapshot)) {
@@ -152,6 +153,7 @@ class ApprovalService
     private function assertEvidence(Model $source): void
     {
         $rule = $this->currentRule($source, lock: true);
+        $this->requireSupplierPaymentPolicy($source, $rule);
         if ($rule === null) {
             return;
         }
@@ -230,6 +232,13 @@ class ApprovalService
             $this->assertApproved($source);
             $source->markApproved();
         });
+    }
+
+    private function requireSupplierPaymentPolicy(Model $source, ?ApprovalRule $rule): void
+    {
+        if ($source instanceof BillPayment && $rule === null && config('finance-suite.require_supplier_payment_review')) {
+            throw new ApprovalDeniedException('An active independent supplier payment review rule is required before submission or posting.');
+        }
     }
 
     private function currentRule(Model $source, bool $lock = false): ?ApprovalRule
