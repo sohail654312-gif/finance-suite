@@ -1,0 +1,47 @@
+name: Finance final exact coverage
+
+on:
+  push:
+    branches: [review/finance-pilot-acceptance-ci-20261217]
+
+permissions:
+  contents: read
+
+jobs:
+  exact-coverage:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - uses: shivammathur/setup-php@f3e473d116dcccaddc5834248c87452386958240
+        with:
+          php-version: '8.5'
+          extensions: mbstring, pdo, pdo_sqlite, bcmath, opcache, zip, gd, intl, dom, curl, pcntl, posix, sockets
+          coverage: pcov
+          ini-values: pcov.enabled=1, pcov.directory=${{ github.workspace }}/app, zend.assertions=-1
+      - name: Install locked dependencies and validate formatting
+        run: |
+          composer validate --strict
+          composer audit --locked
+          cp .env.testing .env
+          composer install --no-interaction --prefer-dist --optimize-autoloader
+          git restore --source=HEAD --worktree -- modules themes
+          php artisan key:generate
+          vendor/bin/pint --test
+      - name: Run all tests with parallel PCOV
+        id: full_tests
+        run: php artisan test --parallel --processes=2 --compact --coverage --min=100 --coverage-clover=coverage.xml --log-junit=junit.xml
+      - name: Independently require exactly every covered host line
+        if: always() && steps.full_tests.outcome != 'skipped'
+        run: php scripts/verify-host-coverage.php coverage.xml
+      - name: Preserve synthetic test reports
+        if: always() && hashFiles('coverage.xml') != ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: exact-finance-coverage-${{ github.sha }}
+          path: |
+            coverage.xml
+            junit.xml
+          retention-days: 1
