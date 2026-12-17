@@ -31,9 +31,16 @@
         <button type="submit">{{ __('Sign in') }}</button>
     </form>
 
-    @if (count(config('socialstream.providers', [])) > 0)
+    @php
+        $loginProviders = config('finance-suite.demo') ? collect() : collect(config('socialstream.providers', []))
+            ->filter(fn ($provider) => is_string($provider)
+                && filled(config("services.{$provider}.client_id"))
+                && filled(config("services.{$provider}.client_secret"))
+                && filled(config("services.{$provider}.redirect")));
+    @endphp
+    @if ($loginProviders->isNotEmpty())
         <nav class="ce-auth-social" aria-label="{{ __('Other sign in options') }}">
-            @foreach (config('socialstream.providers', []) as $provider)
+            @foreach ($loginProviders as $provider)
                 <a href="{{ route('oauth.redirect', ['provider' => $provider]) }}">{{ __('Continue with :provider', ['provider' => \Illuminate\Support\Str::headline($provider)]) }}</a>
             @endforeach
         </nav>
