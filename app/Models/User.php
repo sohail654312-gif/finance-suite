@@ -163,6 +163,12 @@ class User extends Authenticatable implements ConnectedAccountOwner, FilamentUse
         return ($tenant instanceof Team || $tenant instanceof FoundationTeam) && $this->belongsToTeam($tenant);
     }
 
+    /** Treat an unselected optional theme preference as the default theme. */
+    protected function themePreference(): Attribute
+    {
+        return Attribute::get(static fn (?string $value): ?string => $value);
+    }
+
     public function canAccessPanel(Panel $panel): bool
     {
         if ($panel->getId() === 'admin') {
